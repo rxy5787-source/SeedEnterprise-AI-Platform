@@ -1,0 +1,92 @@
+<template>
+  <ContentWrap>
+    <h2>业务待办工作台</h2>
+    <p class="text-gray-500">查看本人可领取、处理中及已完成的业务任务。</p>
+    <el-tabs v-model="scope" @tab-change="reload">
+      <el-tab-pane label="我的待办" name="mine" />
+      <el-tab-pane label="可领取任务" name="available" />
+      <el-tab-pane label="已完成" name="done" />
+    </el-tabs>
+    <el-button :disabled="loading" @click="reload">刷新</el-button>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-3" />
+    <el-table v-loading="loading" :data="rows" row-key="id" empty-text="暂无任务">
+      <el-table-column label="业务任务" min-width="160">
+        <template #default="{ row }">{{ labels[row.action] || row.action }}</template>
+      </el-table-column>
+      <el-table-column prop="biz_id" label="业务编号" min-width="130" />
+      <el-table-column prop="create_time" label="创建时间" min-width="160" />
+      <el-table-column label="状态" width="110">
+        <template #default="{ row }">{{ states[row.status] || row.status }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="160">
+        <template #default="{ row }">
+          <el-button v-if="scope === 'available'" link type="primary" :disabled="busy !== ''" @click="claim(row)">领取</el-button>
+          <el-button v-else link type="primary" @click="inspect(row)">查看业务</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+    <el-button v-if="cursor" class="mt-3" :loading="loading" @click="load(true)">加载更多</el-button>
+    <el-drawer v-model="drawer" title="业务详情" size="min(680px, 95%)">
+      <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
+      <el-descriptions v-loading="detailLoading" :column="1" border>
+        <el-descriptions-item v-for="(value, key) in detail" :key="key" :label="String(key)">
+          {{ typeof value === 'object' ? JSON.stringify(value) : value }}
+        </el-descriptions-item>
+      </el-descriptions>
+    </el-drawer>
+  </ContentWrap>
+</template>
+<script setup lang="ts">
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ElMessage } from 'element-plus'
+import { taskPage, claimTask, businessDetail } from '@/api/seed/business'
+import type { SeedTask, TaskScope, BusinessRow } from '@/api/seed/business'
+defineOptions({ name: 'SeedTaskWorkbench' })
+const scope = ref<TaskScope>('mine')
+const rows = ref<SeedTask[]>([])
+const cursor = ref<string | null>(null)
+const loading = ref(false), error = ref(''), busy = ref('')
+const drawer = ref(false), detailLoading = ref(false), detailError = ref('')
+const detail = ref<BusinessRow>({})
+let generation = 0, detailGeneration = 0
+const labels: Record<string,string> = {
+  'plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记',
+  'report:submit':'质量检验','report:review':'质量审核','exception:handle':'异常处置',
+  'exception:decide':'处置决策','receipt:confirm':'仓储入库'
+}
+const states: Record<string,string> = { OPEN:'待领取', CLAIMED:'处理中', DONE:'已完成' }
+const resources: Record<string,string> = { plan:'plans', production_batch:'production-batches', processing_batch:'processing-batches', report:'reports', exception:'exceptions', release:'releases' }
+async function load(append = false) {
+  const token = ++generation
+  loading.value = true; error.value = ''
+  try {
+    const result = await taskPage(scope.value, append ? cursor.value || undefined : undefined)
+    if (token !== generation) return
+    rows.value = append ? [...rows.value, ...result.items] : result.items
+    cursor.value = result.nextCursor
+  } catch {
+    if (token === generation) error.value = '任务查询失败，请刷新重试。'
+  } finally { if (token === generation) loading.value = false }
+}
+function reload() { rows.value = []; cursor.value = null; void load() }
+async function claim(row: SeedTask) {
+  if (busy.value) return
+  busy.value = row.id
+  try { await claimTask(row); ElMessage.success('任务已领取'); scope.value = 'mine'; reload() }
+  catch { ElMessage.error('领取失败，请刷新任务状态'); reload() }
+  finally { busy.value = '' }
+}
+async function inspect(row: SeedTask) {
+  const token = ++detailGeneration
+  drawer.value = true; detail.value = {}; detailError.value = ''; detailLoading.value = true
+  try {
+    const resource = resources[row.biz_type]
+    if (!resource) throw new Error('Unsupported resource')
+    const result = await businessDetail(resource, row.biz_id)
+    if (token === detailGeneration) detail.value = result
+  } catch { if (token === detailGeneration) detailError.value = '无法读取业务详情，请确认权限。' }
+  finally { if (token === detailGeneration) detailLoading.value = false }
+}
+onMounted(reload)
+onBeforeUnmount(() => { generation++; detailGeneration++ })
+</script>
