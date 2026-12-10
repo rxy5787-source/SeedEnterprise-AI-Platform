@@ -78,7 +78,7 @@ public class SeedQualityAnalysisController {
   if(token==null||token.length()<32)return List.of();
   String question="种子质量检测及复核操作规范："+standard.get("name")+" "+standard.get("crop");
   try{
-   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/quality/evidence")).timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("tenant",actor.tenantId(),"owner",actor.userId(),"question",question)))).build();
+   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/quality/evidence")).timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("tenant",actor.tenantId(),"owner",actor.userId(),"department",actor.deptId(),"question",question)))).build();
    var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
    try(var stream=response.body()){
     byte[] bytes=stream.readNBytes(65537);
