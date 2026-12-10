@@ -1,37 +1,42 @@
 <template>
-  <ContentWrap>
-    <h1>AI能力中心</h1>
-    <p>统一查看模型、可复用能力及业务助手任务配置。</p>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-button :loading="busy" @click="load">刷新能力目录</el-button>
+  <SeedPage title="AI能力中心" description="统一查看模型、共享能力与业务助手任务配置" :loading="busy" :error="error">
+    <template #actions><el-button :loading="busy" @click="load"><Icon icon="ep:refresh" />刷新能力目录</el-button></template>
     <template v-if="data">
-      <p>{{ data.access === 'technical' ? '技术管理视图 · 只读' : '产品经理视图 · 只读' }}</p>
-      <h2>模型配置</h2>
-      <el-table :data="data.models">
-        <el-table-column prop="name" label="模型" min-width="180" />
-        <el-table-column prop="purpose" label="用途" />
-        <el-table-column prop="status" label="安装检测" />
-      </el-table>
-      <p>安装检测不代表推理质量或运行验收通过。</p>
-      <h2>共享能力目录</h2>
-      <el-table :data="data.capabilities">
-        <el-table-column prop="name" label="能力" min-width="150" />
-        <el-table-column v-if="data.access === 'technical'" prop="implementation" label="代码实现" min-width="140" />
-        <el-table-column label="复用场景" min-width="220">
-          <template #default="{ row }">{{ row.consumers.join('、') }}</template>
-        </el-table-column>
-      </el-table>
-      <h2>业务助手任务配置</h2>
-      <el-table :data="data.assistants">
-        <el-table-column prop="name" label="助手" min-width="150" />
-        <el-table-column prop="task" label="任务约束" min-width="240" />
-      </el-table>
-      <h2>后续管理能力</h2>
-      <p>Prompt版本管理、动态Skill注册、配置审批及发布尚未实现。当前配置由代码维护。</p>
+      <el-alert :title="data.access === 'technical' ? '技术管理视图 · 只读' : '产品经理视图 · 只读'" type="info" :closable="false" />
+      <div class="inventory-metrics">
+        <SeedMetric label="模型数量" :value="data.models.length" />
+        <SeedMetric label="共享能力" :value="data.capabilities.length" />
+        <SeedMetric label="业务助手" :value="data.assistants.length" />
+      </div>
+      <SeedPanel title="模型配置" description="安装检测不代表推理质量或运行验收通过">
+        <el-table :data="data.models" stripe>
+          <el-table-column prop="name" label="模型" min-width="180" />
+          <el-table-column prop="purpose" label="用途" />
+          <el-table-column label="安装检测"><template #default="{ row }"><el-tag :type="row.status === '已安装' ? 'success' : 'info'">{{ row.status }}</el-tag></template></el-table-column>
+        </el-table>
+      </SeedPanel>
+      <SeedPanel title="共享能力目录">
+        <el-table :data="data.capabilities" stripe>
+          <el-table-column prop="name" label="能力" min-width="150" />
+          <el-table-column v-if="data.access === 'technical'" prop="implementation" label="代码实现" min-width="140" />
+          <el-table-column label="复用场景" min-width="220"><template #default="{ row }">{{ row.consumers.join('、') }}</template></el-table-column>
+        </el-table>
+      </SeedPanel>
+      <SeedPanel title="业务助手任务配置">
+        <el-table :data="data.assistants" stripe>
+          <el-table-column prop="name" label="助手" min-width="150" />
+          <el-table-column prop="task" label="任务约束" min-width="240" />
+        </el-table>
+      </SeedPanel>
+      <el-alert title="当前配置由代码维护；Prompt版本、动态Skill注册、审批及发布尚未实现。" type="info" :closable="false" />
     </template>
-  </ContentWrap>
+    <el-empty v-else-if="!busy && !error" description="暂无能力目录" />
+  </SeedPage>
 </template>
 <script setup lang="ts">
+import SeedPage from './components/SeedPage.vue'
+import SeedPanel from './components/SeedPanel.vue'
+import SeedMetric from './components/SeedMetric.vue'
 import { getAccessToken, getTenantId } from '@/utils/auth'
 type Inventory = {
   access: 'technical' | 'product'
@@ -62,3 +67,7 @@ async function load() {
 }
 onMounted(load)
 </script>
+
+<style scoped>
+.inventory-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 16px; }
+</style>
