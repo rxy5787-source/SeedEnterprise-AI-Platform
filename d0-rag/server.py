@@ -1,4 +1,5 @@
 """Loopback-only D0 RAG service using the existing Python runtime."""
+import hashlib
 import json
 import math
 import re
@@ -43,6 +44,25 @@ def database():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
+
+
+def migrate(connection):
+    connection.executescript(SCHEMA)
+    fields = {
+        "library": {"description": "TEXT NOT NULL DEFAULT ''", "category": "TEXT NOT NULL DEFAULT '未分类'",
+                    "created_at": "TEXT"},
+        "document": {"created_at": "TEXT", "content_hash": "TEXT"}
+    }
+    with connection:
+        for table, columns in fields.items():
+            existing = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for name, definition in columns.items():
+                if name not in existing:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+        for row in connection.execute("SELECT id, content FROM document WHERE content_hash IS NULL").fetchall():
+            connection.execute("UPDATE document SET content_hash=? WHERE id=?",
+                               (hashlib.sha256(row[1].encode("utf-8")).hexdigest(), row[0]))
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_document_library_hash ON document(library_id, content_hash)")
 
 
 def local_json(url, body=None, headers=None, timeout=90):
@@ -118,11 +138,24 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/d0-rag-api/libraries":
                 if self.command == "GET":
                     return [dict(row) for row in connection.execute(
-                        "SELECT id, name FROM library WHERE tenant=? AND owner=? ORDER BY id", identity
+                        "SELECT l.id, l.name, l.description, l.category, l.created_at, (SELECT count(*) FROM document d WHERE d.library_id=l.id) AS document_count FROM library l WHERE tenant=? AND owner=? ORDER BY id", identity
                     )]
+                payload = json.loads(self.body(8192))
+                if not isinstance(payload, dict):
+                    raise Problem(400, "无效知识库信息")
+                name = payload.get("name")
+                description = payload.get("description", "")
+                category = payload.get("category", "未分类")
+                if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+                    raise Problem(400, "知识库名称无效")
+                if not isinstance(description, str) or len(description) > 300:
+                    raise Problem(400, "知识库说明最多300字")
+                if category not in ("未分类", "研发育种", "质量检测", "生产经营", "制度培训"):
+                    raise Problem(400, "知识库分类无效")
                 with connection:
-                    cursor = connection.execute("INSERT INTO library(tenant,owner,name) VALUES(?,?,?)",
-                                                (*identity, self.json_text("name", 100)))
+                    cursor = connection.execute(
+                        "INSERT INTO library(tenant,owner,name,description,category,created_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+                        (*identity, name.strip(), description.strip(), category))
                     return {"id": cursor.lastrowid}
             route = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/(documents|ask)", url.path)
             if not route:
@@ -132,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
             if route[2] == "documents":
                 if self.command == "GET":
                     return [dict(row) for row in connection.execute(
-                        "SELECT id,name FROM document WHERE library_id=? ORDER BY id", (library,)
+                        "SELECT d.id,d.name,d.created_at,length(CAST(d.content AS BLOB)) AS size_bytes,(SELECT count(*) FROM chunk c WHERE c.document_id=d.id) AS chunks FROM document d WHERE library_id=? ORDER BY id DESC", (library,)
                     )]
                 return self.upload(connection, library, parse_qs(url.query).get("name", [""])[0])
             if self.command != "POST":
@@ -145,12 +178,18 @@ class Handler(BaseHTTPRequestHandler):
         content = self.body(64 * 1024).decode("utf-8-sig")
         if not content.strip() or "\x00" in content:
             raise Problem(400, "文件没有可索引文本")
+        digest = hashlib.sha256(content.encode('utf-8')).hexdigest()
+        if connection.execute('SELECT 1 FROM document WHERE library_id=? AND content_hash=?', (library, digest)).fetchone():
+            raise Problem(409, '该知识库已存在相同内容的文档')
         ranges = [(start, min(start + 700, len(content))) for start in range(0, len(content), 580)]
         ranges = [(start, end) for start, end in ranges if content[start:end].strip()]
         vectors = embeddings([content[start:end] for start, end in ranges])
         with connection:
-            cursor = connection.execute("INSERT INTO document(library_id,name,content) VALUES(?,?,?)",
-                                        (library, name, content))
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM document WHERE library_id=? AND content_hash=?", (library, digest)).fetchone():
+                raise Problem(409, "该知识库已存在相同内容的文档")
+            cursor = connection.execute("INSERT INTO document(library_id,name,content,content_hash,created_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
+                                        (library, name, content, digest))
             document = cursor.lastrowid
             connection.executemany("INSERT INTO chunk VALUES(?,?,?,?,?)",
                                    [(document, number, start, end, json.dumps(vector))
@@ -231,5 +270,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
     with closing(database()) as connection:
-        connection.executescript(SCHEMA)
+        migrate(connection)
     ThreadingHTTPServer(("127.0.0.1", 48181), Handler).serve_forever()
