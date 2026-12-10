@@ -84,4 +84,53 @@ public class SeedQualityReportService {
     private String encode(Object value){
         try{return json.writeValueAsString(value);}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
     }
+
+    public record Review(int expectedVersion,long taskId,int taskVersion,String decision,String reason,long nextDeptId){}
+    public String review(String key,long id,Review b){
+        if(b==null||id<=0||b.taskId()<=0||b.decision()==null||!Set.of("approve","return","reject").contains(b.decision())||
+            (!"approve".equals(b.decision())&&(b.reason()==null||b.reason().isBlank()))) throw new IllegalArgumentException("INVALID_INPUT");
+        var a=access.require("report:review");
+        return idem.execute("report:review",key,encode(List.of(id,b)),()->{
+            var t=jdbc.queryForMap("SELECT assignee_id,candidate_dept_id,candidate_role FROM seed_task WHERE tenant_id=? AND id=? AND biz_type='report' AND biz_id=? AND action='report:review'",a.tenantId(),b.taskId(),id);
+            if(!Objects.equals(t.get("assignee_id"),a.userId())||!Objects.equals(t.get("candidate_dept_id"),a.deptId())||!a.roles().contains(t.get("candidate_role"))) throw new org.springframework.security.access.AccessDeniedException("Task unavailable");
+        },()->{
+            Long batchId=jdbc.queryForObject("SELECT batch_id FROM seed_quality_report WHERE tenant_id=? AND id=?",Long.class,a.tenantId(),id);
+            var batch=jdbc.queryForMap("SELECT status,output_qty,dept_id FROM seed_processing_batch WHERE tenant_id=? AND id=? FOR UPDATE",a.tenantId(),batchId);
+            var report=jdbc.queryForMap("SELECT * FROM seed_quality_report WHERE tenant_id=? AND id=? FOR UPDATE",a.tenantId(),id);
+            if(!"PENDING_REVIEW".equals(batch.get("status"))) throw new IllegalArgumentException("STATE_CONFLICT");
+            SeedRules.version(((Number)report.get("version")).intValue(),b.expectedVersion());
+            long tester=((Number)report.get("tester_id")).longValue();
+            SeedRules.independentReview(tester,a.userId());
+            SeedRules.qualityDecision("PASS".equals(report.get("rule_result")),b.decision());
+            String next=SeedRules.transition("report",(String)report.get("status"),b.decision());
+            String batchNext=switch(b.decision()){case "approve"->"RELEASED";case "reject"->"QUARANTINED";default->"PENDING_TEST";};
+            String action=switch(b.decision()){case "approve"->"receipt:confirm";case "reject"->"exception:handle";default->"report:submit";};
+            String role="approve".equals(b.decision())?"seed_warehouse_operator":"seed_quality_operator";
+            long dept=routing.resolve("report:review",b.nextDeptId(),role,action);
+            jdbc.update("INSERT INTO seed_approval(tenant_id,dept_id,creator,biz_type,biz_id,submission_revision,submitter_id,reviewer_id,decision,reason,reviewed_at) VALUES(?,?,?,'report',?,?,?,?,?,?,CURRENT_TIMESTAMP)",a.tenantId(),a.deptId(),Long.toString(a.userId()),id,report.get("revision"),tester,a.userId(),b.decision(),b.reason());
+            int n=jdbc.update("UPDATE seed_quality_report SET status=?,version=version+1,updater=? WHERE tenant_id=? AND id=? AND version=?",next,Long.toString(a.userId()),a.tenantId(),id,b.expectedVersion());
+            if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
+            jdbc.update("UPDATE seed_processing_batch SET status=?,version=version+1,updater=? WHERE tenant_id=? AND id=?",batchNext,Long.toString(a.userId()),a.tenantId(),batchId);
+            workflow.finish("report:review",b.taskId(),b.taskVersion(),"report",id);
+            workflow.history("report:review",a.deptId(),"report",id,b.decision(),"PENDING_REVIEW",next,b.reason());
+            long event=workflow.history("report:review",((Number)batch.get("dept_id")).longValue(),"processing_batch",batchId,b.decision(),"PENDING_REVIEW",batchNext,b.reason());
+            if("return".equals(b.decision())){
+                workflow.enqueue("report:review",event,"processing_batch",batchId,action,role,dept);
+            }else{
+                var holder=new GeneratedKeyHolder();
+                boolean release="approve".equals(b.decision());
+                jdbc.update(c->{var ps=c.prepareStatement(release?
+                    "INSERT INTO seed_quality_release(tenant_id,dept_id,creator,batch_id,report_id,released_qty,unit,reviewer_id,released_at,status) VALUES(?,?,?,?,?,?,'kg',?,CURRENT_TIMESTAMP,'ACTIVE')":
+                    "INSERT INTO seed_quality_exception(tenant_id,dept_id,creator,batch_id,report_id,reason,owner_id,status) VALUES(?,?,?,?,?,?,?,'OPEN')",Statement.RETURN_GENERATED_KEYS);
+                    Object[] args={a.tenantId(),a.deptId(),Long.toString(a.userId()),batchId,id,release?batch.get("output_qty"):b.reason(),a.userId()};
+                    for(int i=0;i<args.length;i++)ps.setObject(i+1,args[i]);return ps;},holder);
+                long target=Objects.requireNonNull(holder.getKey()).longValue();
+                String type=release?"release":"exception";
+                long created=workflow.history("report:review",a.deptId(),type,target,"create",null,release?"ACTIVE":"OPEN",b.reason());
+                workflow.enqueue("report:review",created,type,target,action,role,dept);
+            }
+            return Long.toString(id);
+        });
+    }
+
 }
