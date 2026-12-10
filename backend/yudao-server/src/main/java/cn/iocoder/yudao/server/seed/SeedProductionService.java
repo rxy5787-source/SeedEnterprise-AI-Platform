@@ -14,8 +14,9 @@ public class SeedProductionService {
     private final SeedIdempotency idem;
     private final SeedWorkflow workflow;
     private final ObjectMapper json;
-    public SeedProductionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,ObjectMapper json){
-        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.json=json;
+    private final SeedTaskRouting routing;
+    public SeedProductionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,ObjectMapper json,SeedTaskRouting routing){
+        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.json=json;this.routing=routing;
     }
     public record Plan(String planNo,long varietyId,long siteId,String quantity,LocalDate startDate,LocalDate endDate){}
     public String create(String key,Plan body){
@@ -40,4 +41,46 @@ public class SeedProductionService {
             return Long.toString(id);
         });
     }
+
+    public record Submit(int expectedVersion,long reviewerDeptId){}
+    public String submit(String key,long id,Submit body){
+        if(body==null||id<=0||body.reviewerDeptId()<=0) throw new IllegalArgumentException("INVALID_INPUT");
+        var actor=access.require("plan:submit");
+        return idem.execute("plan:submit",key,encode(java.util.List.of(id,body)),
+            ()->ownPlan(actor,id),()->{
+            var row=jdbc.queryForMap("SELECT * FROM seed_production_plan WHERE tenant_id=? AND id=? FOR UPDATE",actor.tenantId(),id);
+            access.requireOwnDepartment(actor,actor.tenantId(),number(row,"dept_id"));
+            SeedRules.version(((Number)row.get("version")).intValue(),body.expectedVersion());
+            String old=(String)row.get("status");
+            String next=SeedRules.transition("plan",old,"submit");
+            for(String table:new String[]{"seed_variety","seed_site"}){
+                long master=number(row,table.equals("seed_variety")?"variety_id":"site_id");
+                if(!"ACTIVE".equals(jdbc.queryForObject("SELECT status FROM "+table+" WHERE tenant_id=? AND id=? FOR UPDATE",String.class,actor.tenantId(),master)))
+                    throw new IllegalArgumentException("STATE_CONFLICT");
+            }
+            long dept=routing.resolve("plan:submit",body.reviewerDeptId(),"seed_production_reviewer","plan:review");
+            int revision=((Number)row.get("revision")).intValue()+1;
+            var snapshot=new java.util.LinkedHashMap<String,Object>();
+            for(String field:new String[]{"id","plan_no","variety_id","site_id","planned_qty","unit","owner_id","start_date","end_date","dept_id"})
+                snapshot.put(field,Objects.toString(row.get(field),null));
+            snapshot.put("revision",revision);
+            jdbc.update("INSERT INTO seed_plan_submission(tenant_id,dept_id,creator,plan_id,revision,submitter_id,snapshot_json) VALUES(?,?,?,?,?,?,?)",
+                actor.tenantId(),actor.deptId(),Long.toString(actor.userId()),id,revision,actor.userId(),encode(snapshot));
+            int n=jdbc.update("UPDATE seed_production_plan SET status=?,revision=?,version=version+1,updater=? WHERE tenant_id=? AND id=? AND version=?",
+                next,revision,Long.toString(actor.userId()),actor.tenantId(),id,body.expectedVersion());
+            if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
+            long event=workflow.history("plan:submit",actor.deptId(),"plan",id,"submit",old,next,null);
+            workflow.enqueue("plan:submit",event,"plan",id,"plan:review","seed_production_reviewer",dept);
+            return Long.toString(id);
+        });
+    }
+    private void ownPlan(SeedAccess.Actor actor,long id){
+        Long dept=jdbc.queryForObject("SELECT dept_id FROM seed_production_plan WHERE tenant_id=? AND id=?",Long.class,actor.tenantId(),id);
+        access.requireOwnDepartment(actor,actor.tenantId(),Objects.requireNonNull(dept));
+    }
+    private static long number(java.util.Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
+    private String encode(Object value){
+        try{return json.writeValueAsString(value);}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
+    }
+
 }
