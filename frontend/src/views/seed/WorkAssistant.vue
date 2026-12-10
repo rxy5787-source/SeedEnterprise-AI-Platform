@@ -180,7 +180,13 @@
    <el-table :data="Object.entries(draft.fields).map(([field,value])=>({field,value}))">
     <el-table-column prop="field" label="字段"/>
     <el-table-column label="提取内容"><template #default="{row}"><pre style="white-space:pre-wrap">{{typeof row.value==='string'?row.value:JSON.stringify(row.value,null,2)}}</pre></template></el-table-column>
+    <el-table-column v-if="draft.draftExecutionId" label="人工核对" min-width="240"><template #default="{row}">
+     <el-button v-for="v in fieldVerdicts" :key="v.value" size="small" :disabled="busy||fieldReviewBusy||!!fieldReviews[row.field]" @click="reviewField(row.field,v.value)">{{v.label}}</el-button>
+     <span v-if="fieldReviews[row.field]">已记录</span>
+    </template></el-table-column>
    </el-table>
+   <p v-if="fieldReviewError">{{fieldReviewError}}</p>
+   <p>字段评价仅表示人工核对意见，不代表业务已保存。</p>
    <p v-for="issue in draft.issues" :key="issue">{{issue}}</p>
    <p v-for="item in draft.clarification?.questions||[]" :key="item.field">{{item.question}}</p>
    <el-input v-model="supplement" type="textarea" :disabled="busy" maxlength="8000" placeholder="补充缺失信息或明确更正原始描述"/>
@@ -197,7 +203,7 @@ import {stageDraft,type AssistantDraft} from './assistantHandoff'
 import StatisticsPanel from './StatisticsPanel.vue'
 type Candidate={taskId:string;businessId:string;businessType:string;taskVersion:number}
 type Plan={routeExecutionId?:string;status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
-type Draft=AssistantDraft & {clarification?:{questions:{field:string;question:string}[]}}
+type Draft=AssistantDraft & {draftExecutionId?:string;clarification?:{questions:{field:string;question:string}[]}}
 const router=useRouter()
 const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库',knowledge:'企业知识问答'}
 const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
@@ -206,7 +212,18 @@ const draftVersions=ref<{version:number;fields:Record<string,unknown>}[]>([])
 const showDraftVersions=ref(false),compareVersion=ref<number>()
 let draftSequence=0
 function clearDraftVersions(){draftVersions.value=[];compareVersion.value=undefined;showDraftVersions.value=false;draftSequence=0}
+const fieldVerdicts=[{value:'CORRECT',label:'正确'},{value:'INCORRECT',label:'错误'},{value:'UNSURE',label:'待核实'}]
+const fieldReviews=ref<Record<string,string>>({}),fieldReviewBusy=ref(false),fieldReviewError=ref('')
+async function reviewField(field:string,verdict:string){
+ const id=draft.value?.draftExecutionId
+ if(!id||fieldReviewBusy.value||fieldReviews.value[field])return
+ fieldReviewBusy.value=true;fieldReviewError.value=''
+ try{await request.post({url:'/seed/assistant/snapshots/'+id+'/field-feedback',data:{field,verdict}});if(draft.value?.draftExecutionId===id)fieldReviews.value={...fieldReviews.value,[field]:verdict}}
+ catch{if(draft.value?.draftExecutionId===id)fieldReviewError.value='评价保存失败或字段已评价'}
+ finally{fieldReviewBusy.value=false}
+}
 function recordDraft(value:Draft){
+ fieldReviews.value={};fieldReviewError.value=''
  draftVersions.value=[...draftVersions.value,{version:++draftSequence,fields:JSON.parse(JSON.stringify(value.fields))}].slice(-10)
  draft.value=value
 }
