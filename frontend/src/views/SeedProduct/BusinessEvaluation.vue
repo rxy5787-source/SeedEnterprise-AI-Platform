@@ -74,6 +74,18 @@
    <el-table-column label="已核实一致率"><template #default="{row}">{{rate(row.correct,row.correct+row.incorrect)}}</template></el-table-column>
   </el-table>
   <p>仅统计本人主动评价的字段；待核实不计入一致率，未评价字段不计入样本。不代表总体准确率或最终业务保存结果。</p>
+  <h3>正式业务保存结果对照（最近7天）</h3>
+  <el-button :loading="outcomeBusy" @click="loadOutcomes">刷新业务结果</el-button>
+  <el-alert v-if="outcomeError" :title="outcomeError" type="warning" :closable="false"/>
+  <div v-for="scene in outcomes" :key="scene.skill">
+   <h4>{{names[scene.skill]||scene.skill}}：{{scene.samples}} 份关联业务记录</h4>
+   <p v-if="scene.truncated||scene.invalidSamples">统计最多最近1000份；{{scene.truncated?'存在截断；':''}}无法解析样本 {{scene.invalidSamples}} 份。</p>
+   <el-table :data="outcomeRows(scene)" empty-text="暂无实际保存结果">
+    <el-table-column prop="field" label="字段或记录类型"/>
+    <el-table-column v-for="status in outcomeStates" :key="status.key" :label="status.label"><template #default="{row}">{{row.counts[status.key]??0}}</template></el-table-column>
+   </el-table>
+  </div>
+  <p>仅统计本人已关联统一助手草稿的正式业务保存结果；一致不等于正确，修改不等于错误。多行记录按行或字段计数，不与业务记录份数混用。未映射项不一定由人工新增。</p>
  </SeedPanel>
 </template>
 <script setup lang="ts">
@@ -131,6 +143,17 @@ async function loadAssistant(){
   if(results.some(r=>r.status==='rejected'))assistantError.value='部分助手统计不可用，请检查权限及V010、V013、V014迁移。'
  }finally{assistantBusy.value=false}
 }
-onMounted(()=>{void load();void loadSkills();void loadTiming();void loadFields();void loadAssistant()})
+type OutcomeScene={skill:string;samples:number;truncated:boolean;invalidSamples:number;fields:Record<string,Record<string,number>>}
+const outcomes=ref<OutcomeScene[]>([]),outcomeBusy=ref(false),outcomeError=ref('')
+const outcomeStates=[{key:'UNCHANGED',label:'一致'},{key:'CHANGED',label:'修改'},{key:'NOT_EXTRACTED',label:'未提取'},{key:'REMOVED',label:'移除'},{key:'RETAINED',label:'保留'},{key:'UNMATCHED',label:'未匹配'},{key:'UNMAPPED_FINAL',label:'最终未映射'}]
+function outcomeRows(scene:OutcomeScene){return Object.entries(scene.fields).map(([field,counts])=>({field,counts}))}
+async function loadOutcomes(){
+ if(outcomeBusy.value)return
+ outcomeBusy.value=true;outcomeError.value='';outcomes.value=[]
+ try{outcomes.value=await request.get<OutcomeScene[]>({url:'/seed/assistant/outcomes/metrics'})}
+ catch{outcomeError.value='业务结果统计不可用，请检查V018至V022迁移及权限。'}
+ finally{outcomeBusy.value=false}
+}
+onMounted(()=>{void load();void loadSkills();void loadTiming();void loadFields();void loadAssistant();void loadOutcomes()})
 </script>
 <style scoped>.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}</style>
