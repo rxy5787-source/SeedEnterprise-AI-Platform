@@ -20,6 +20,20 @@
    </el-card>
    <p>知识参考不自动填入业务实测值，请核对原文。</p>
   </section>
+  <el-button :disabled="busy" @click="loadMetrics">我的运行统计</el-button>
+  <el-dialog v-model="metricsVisible" title="最近7天助手运行统计">
+   <el-alert v-if="metricsError" :title="metricsError" type="warning" :closable="false"/>
+   <el-table :data="metrics" v-loading="metricsBusy" empty-text="暂无真实执行记录">
+    <el-table-column label="操作"><template #default="{row}">{{operationLabels[row.operation]||row.operation}}</template></el-table-column>
+    <el-table-column prop="total" label="调用"/>
+    <el-table-column prop="returned_count" label="正常返回"/>
+    <el-table-column prop="failed_count" label="失败"/>
+    <el-table-column prop="unknown_count" label="未知"/>
+    <el-table-column prop="running_count" label="执行中"/>
+    <el-table-column label="平均返回耗时"><template #default="{row}">{{row.avg_return_ms==null?'—':(Number(row.avg_return_ms)/1000).toFixed(2)+' 秒'}}</template></el-table-column>
+   </el-table>
+   <p>统计来自本人服务端执行记录，不代表意图准确率、业务保存成功率或实际提效。</p>
+  </el-dialog>
   <el-button :disabled="busy" @click="loadHistory">我的执行历史</el-button>
   <el-dialog v-model="historyVisible" title="我的最近执行记录" width="min(850px, 95vw)">
    <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"/>
@@ -148,6 +162,15 @@ type Execution={id:string;operation:string;status:string;started_at:string;durat
 const historyVisible=ref(false),historyBusy=ref(false),historyError=ref(''),history=ref<Execution[]>([])
 const operationLabels:Record<string,string>={plan:'意图识别',draft:'草稿生成',knowledge:'知识检索与回答',document:'文件解析'}
 const statusLabels:Record<string,string>={RUNNING:'执行中',SUCCEEDED:'正常返回',FAILED:'执行失败',UNKNOWN:'结果未知'}
+type Metric={operation:string;total:number;returned_count:number;failed_count:number;unknown_count:number;running_count:number;avg_return_ms:number|null}
+const metricsVisible=ref(false),metricsBusy=ref(false),metricsError=ref(''),metrics=ref<Metric[]>([])
+async function loadMetrics(){
+ if(metricsBusy.value)return
+ metricsVisible.value=true;metricsBusy.value=true;metricsError.value='';metrics.value=[]
+ try{metrics.value=await request.get<Metric[]>({url:'/seed/assistant/metrics'})}
+ catch{metricsError.value='运行统计暂不可用'}
+ finally{metricsBusy.value=false}
+}
 let historyEpoch=0
 async function loadHistory(){
  if(historyBusy.value)return
