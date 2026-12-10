@@ -14,10 +14,36 @@ public class SeedAssistantController {
  private final SeedAccess access;
  private final ObjectMapper json;
  private final SeedTaskService tasks;
+ private final SeedDraftController drafts;
  private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
  private static final Map<String,String> PERMISSIONS=Map.of("production","plan:write","processing","processing:complete","field_records","harvest:complete","inspection","report:submit","receipt","receipt:confirm");
- public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks){this.access=access;this.json=json;this.tasks=tasks;}
+ public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks,SeedDraftController drafts){this.access=access;this.json=json;this.tasks=tasks;this.drafts=drafts;}
  public record Intent(String text){}
+ public record DraftRequest(String skill,String businessId,String taskId,String text){}
+ @PostMapping("/draft")
+ public CommonResult<Map> draft(@RequestBody DraftRequest body){
+  return SeedErrors.invoke(()->{
+   if(body==null||body.skill()==null||!PERMISSIONS.containsKey(body.skill())||body.text()==null||body.text().isBlank()||body.text().length()>8000)throw new IllegalArgumentException("INVALID_INPUT");
+   access.require(PERMISSIONS.get(body.skill()));
+   if("production".equals(body.skill())){
+    if(body.businessId()!=null||body.taskId()!=null)throw new IllegalArgumentException("INVALID_INPUT");
+    return drafts.planDraft(new SeedDraftController.PlanDraft(body.text()));
+   }
+   long id=positiveId(body.businessId()),task=positiveId(body.taskId());
+   var request=new SeedDraftController.Draft(task,body.text());
+   return switch(body.skill()){
+    case "processing" -> drafts.draft(id,request);
+    case "receipt" -> drafts.receiptDraft(id,request);
+    case "field_records" -> drafts.fieldDraft(id,request);
+    case "inspection" -> drafts.inspectionDraft(id,request);
+    default -> throw new IllegalArgumentException("INVALID_INPUT");
+   };
+  });
+ }
+ private long positiveId(String value){
+  if(value==null||!value.matches("[1-9][0-9]{0,18}"))throw new IllegalArgumentException("INVALID_INPUT");
+  try{return Long.parseLong(value);}catch(NumberFormatException e){throw new IllegalArgumentException("INVALID_INPUT");}
+ }
  private static final Map<String,String> TYPES=Map.of("processing","production_batch","field_records","plan","inspection","processing_batch","receipt","release");
  @GetMapping("/skills/{skill}/tasks")
  public CommonResult<Map<String,Object>> candidates(@PathVariable("skill") String skill,@RequestParam(value="before",defaultValue="9223372036854775807") long before){
