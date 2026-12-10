@@ -18,6 +18,12 @@ public class SeedTaskRouting {
         var actor=access.require(initiatingPermission);
         if(departmentId<=0 || role==null || action==null)
             throw new IllegalArgumentException("INVALID_INPUT");
+        Integer allowed=jdbc.queryForObject("""
+            SELECT COUNT(*) FROM seed_department_route
+            WHERE tenant_id=? AND source_dept_id=? AND initiating_action=?
+              AND target_action=? AND target_dept_id=? AND enabled=1
+            """,Integer.class,actor.tenantId(),actor.deptId(),initiatingPermission,action,departmentId);
+        if(allowed==null||allowed!=1) throw new IllegalArgumentException("TASK_ROUTE_UNAVAILABLE");
         List<Long> candidates=jdbc.queryForList("""
             SELECT DISTINCT u.id FROM system_users u
             JOIN system_user_role ur ON ur.user_id=u.id AND ur.tenant_id=u.tenant_id
