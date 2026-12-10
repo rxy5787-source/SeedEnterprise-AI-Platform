@@ -88,7 +88,7 @@ def main():
         raise SystemExit("Cancelled")
     # A single mysql session holds the advisory lock through all DDL. MySQL DDL
     # auto-commits; an APPLYING marker intentionally survives a partial failure.
-    sql = ["SET @seed_lock=GET_LOCK(CONCAT('seed-migrate:',SHA2(DATABASE(),224)),0);",
+    sql = ["SET @seed_lock=GET_LOCK(CONCAT('seed-migrate:',LEFT(SHA2(DATABASE(),256),51)),0);",
            "SET @seed_guard=IF(@seed_lock=1,'SELECT 1','SELECT * FROM information_schema.seed_lock_unavailable');",
            "PREPARE seed_guard FROM @seed_guard; EXECUTE seed_guard; DEALLOCATE PREPARE seed_guard;",
            "CREATE TABLE IF NOT EXISTS seed_schema_migration (version VARCHAR(4) PRIMARY KEY,checksum CHAR(64) NOT NULL,status VARCHAR(16) NOT NULL,applied_at DATETIME(3) NULL) ENGINE=InnoDB;"]
@@ -97,7 +97,7 @@ def main():
         sql.append(f"INSERT INTO seed_schema_migration(version,checksum,status) VALUES('{version}','{checksum}','APPLYING');")
         sql.append(data.decode("utf-8-sig"))
         sql.append(f"UPDATE seed_schema_migration SET status='APPLIED',applied_at=CURRENT_TIMESTAMP(3) WHERE version='{version}' AND status='APPLYING';")
-    sql.append("SELECT RELEASE_LOCK(CONCAT('seed-migrate:',SHA2(DATABASE(),224)));")
+    sql.append("SELECT RELEASE_LOCK(CONCAT('seed-migrate:',LEFT(SHA2(DATABASE(),256),51)));")
     try:
         query("\n".join(sql))
     except subprocess.CalledProcessError:
