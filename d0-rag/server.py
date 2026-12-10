@@ -150,6 +150,36 @@ class Handler(BaseHTTPRequestHandler):
     def routes(self):
         url = urlsplit(self.path)
         identity, roles = self.identity()
+        if url.path == "/d0-rag-api/libraries/evaluation":
+            if not roles.intersection({"super_admin", "seed_technical_admin", "seed_ai_product_manager", "seed_department_lead"}):
+                raise Problem(403, "当前角色无权查看效果评估")
+            if self.command != "GET":
+                raise Problem(405, "评估接口仅支持查看")
+            # Until departmental sharing is implemented, preserve owner isolation.
+            with closing(database()) as connection:
+                rows = connection.execute("""
+                    SELECT s.assistant_key, s.library_id, t.sources, t.answer,
+                           t.elapsed_ms, t.feedback
+                    FROM chat_turn t JOIN chat_session s ON s.id=t.session_id
+                    JOIN library l ON l.id=s.library_id
+                    WHERE l.tenant=? AND l.owner=?
+                """, identity).fetchall()
+            def summarize(items):
+                count = len(items)
+                rated = sum(row["feedback"] in ("helpful", "unhelpful") for row in items)
+                helpful = sum(row["feedback"] == "helpful" for row in items)
+                cited = sum(bool(json.loads(row["sources"])) for row in items)
+                return {"turns": count, "rated": rated, "helpful": helpful,
+                        "cited": cited, "no_answer": sum(row["answer"] == NO_ANSWER for row in items),
+                        "avg_ms": round(sum(row["elapsed_ms"] for row in items) / count) if count else None,
+                        "libraries": len({row["library_id"] for row in items})}
+            groups = [{"key": key, "name": name, **summarize([row for row in rows if row["assistant_key"] == key])}
+                      for key, name in [(None, "AI智能问答")] + [(k, v[0]) for k, v in ASSISTANTS.items()]]
+            reuse = {}
+            for row in rows:
+                reuse.setdefault(row["library_id"], set()).add(row["assistant_key"])
+            return {"scope": "本人知识库的全部已保存问答", "total": summarize(rows), "groups": groups,
+                    "reused_libraries": sum(len(keys) > 1 for keys in reuse.values())}
         if url.path == "/d0-rag-api/libraries/capabilities":
             if not roles.intersection({"super_admin", "seed_technical_admin", "seed_ai_product_manager"}):
                 raise Problem(403, "当前角色无权查看AI能力中心")
