@@ -1,0 +1,42 @@
+package cn.iocoder.yudao.server.seed;
+
+import org.springframework.stereotype.Component;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.function.Supplier;
+import java.util.Map;
+import java.util.List;
+
+@Component
+public class SeedAssistantRuntime {
+ private final JdbcTemplate jdbc;
+ private final TransactionTemplate tx;
+ private final SeedAccess access;
+ public SeedAssistantRuntime(JdbcTemplate jdbc,TransactionTemplate tx,SeedAccess access){
+  this.jdbc=jdbc;this.tx=tx;this.access=access;
+ }
+ public <T> T execute(String operation,Supplier<T> work){
+  var actor=access.current();
+  long window=System.currentTimeMillis()/3600000L;
+  Long id=tx.execute(status->{
+   jdbc.update("INSERT INTO seed_assistant_budget(tenant_id,actor_id,window_start,calls) VALUES(?,?,?,0) ON DUPLICATE KEY UPDATE calls=calls",actor.tenantId(),actor.userId(),window);
+   int changed=jdbc.update("UPDATE seed_assistant_budget SET calls=calls+1 WHERE tenant_id=? AND actor_id=? AND window_start=? AND calls<60",actor.tenantId(),actor.userId(),window);
+   if(changed!=1)throw new cn.iocoder.yudao.framework.common.exception.ServiceException(429,"助手每小时调用额度已用完");
+   jdbc.update("INSERT INTO seed_assistant_execution(tenant_id,actor_id,dept_id,operation,status) VALUES(?,?,?,?,'RUNNING')",actor.tenantId(),actor.userId(),actor.deptId(),operation);
+   return jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+  });
+  long start=System.nanoTime();
+  String outcome="FAILED";
+  try{
+   T result=work.get();
+   outcome="SUCCEEDED";
+   return result;
+  }finally{
+   jdbc.update("UPDATE seed_assistant_execution SET status=?,finished_at=CURRENT_TIMESTAMP(3),duration_ms=? WHERE id=? AND tenant_id=? AND actor_id=? AND status='RUNNING'",outcome,(System.nanoTime()-start)/1000000L,id,actor.tenantId(),actor.userId());
+  }
+ }
+ public List<Map<String,Object>> recent(){
+  var actor=access.current();
+  return jdbc.queryForList("SELECT CAST(id AS CHAR) AS id,operation,status,started_at,finished_at,duration_ms FROM seed_assistant_execution WHERE tenant_id=? AND actor_id=? AND dept_id=? ORDER BY id DESC LIMIT 50",actor.tenantId(),actor.userId(),actor.deptId());
+ }
+}
