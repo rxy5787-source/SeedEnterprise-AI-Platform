@@ -108,6 +108,11 @@ export const setTenantId = (tenantId: number) => {
 }
 
 export const getVisitTenantId = () => {
+  // 种业产品不使用跨租户访问上下文，避免旧浏览器缓存继续影响请求。
+  if (import.meta.env.VITE_SEED_PRODUCT !== 'false') {
+    wsCache.delete(CACHE_KEY.VisitTenantId)
+    return undefined
+  }
   return wsCache.get(CACHE_KEY.VisitTenantId)
 }
 
