@@ -42,10 +42,11 @@
 import {ref,onBeforeUnmount} from 'vue'
 import {useRouter} from 'vue-router'
 import request from '@/config/axios'
+import {stageDraft,type AssistantDraft} from './assistantHandoff'
 import StatisticsPanel from './StatisticsPanel.vue'
 type Candidate={taskId:string;businessId:string;businessType:string;taskVersion:number}
 type Plan={status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
-type Draft={fields:Record<string,unknown>;issues:string[];clarification?:{questions:{field:string;question:string}[]}}
+type Draft=AssistantDraft & {clarification?:{questions:{field:string;question:string}[]}}
 const router=useRouter()
 const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库'}
 const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
@@ -61,6 +62,6 @@ function loadTasks(append:boolean){return run(async token=>{const p=await reques
 function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
 function generate(){return run(async token=>{draft.value=undefined;const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
 function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}question.value=combined;supplement.value='';return generate()}
-function openBusiness(){const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId}})}
+function openBusiness(){if(draft.value&&['production','processing','receipt'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
 onBeforeUnmount(()=>{epoch++})
 </script>
