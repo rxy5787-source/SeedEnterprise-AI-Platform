@@ -6,10 +6,11 @@
   <el-button type="primary" :loading="busy" :disabled="!question.trim()" @click="identify">识别工作需求</el-button>
   <el-button :loading="busy" :disabled="!question.trim()||question.length>500" @click="searchKnowledge">检索企业知识</el-button>
   <section v-if="knowledge">
-   <h3>授权知识参考</h3>
+   <h3>企业知识回答</h3>
+   <p style="white-space:pre-wrap">{{knowledge.answer}}</p>
    <p v-if="!knowledge.evidence.length">未找到相关证据，请调整关键词或联系知识库管理员。</p>
    <el-card v-for="item in knowledge.evidence" :key="item.evidenceId" shadow="never">
-    <strong>{{item.name}}</strong>
+    <strong>{{item.name}} {{knowledge.citationIds.includes(item.evidenceId)?'（已引用）':''}}</strong>
     <p>原文位置：{{item.startChar}}–{{item.endChar}} · 相关度 {{item.score}}</p>
     <p style="white-space:pre-wrap">{{item.excerpt}}</p>
    </el-card>
@@ -33,7 +34,7 @@
    <el-button v-if="plan.nextCursor" :disabled="busy" @click="loadTasks(true)">加载更多</el-button>
    <el-button :disabled="busy" @click="router.push('/seed/tasks')">前往待办</el-button>
   </template>
-  <el-button v-if="skill && plan" type="primary" :loading="busy" :disabled="plan.requiresTask&&!selected" @click="generate">生成业务草稿</el-button>
+  <el-button v-if="skill && skill!=='knowledge' && plan" type="primary" :loading="busy" :disabled="plan.requiresTask&&!selected" @click="generate">生成业务草稿</el-button>
   <template v-if="draft">
    <h3>待确认草稿</h3>
    <el-alert title="以下为AI提取结果，不代表业务数据已保存。" type="warning" :closable="false"/>
@@ -59,19 +60,21 @@ type Candidate={taskId:string;businessId:string;businessType:string;taskVersion:
 type Plan={status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
 type Draft=AssistantDraft & {clarification?:{questions:{field:string;question:string}[]}}
 const router=useRouter()
-const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库'}
+const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库',knowledge:'企业知识问答'}
 const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
 const options=ref<string[]>([]),plan=ref<Plan>(),candidates=ref<Candidate[]>([]),selected=ref<Candidate>(),draft=ref<Draft>()
 type Evidence={evidenceId:string;name:string;startChar:number;endChar:number;score:number;excerpt:string}
-const knowledge=ref<{status:string;evidence:Evidence[]}>()
-function searchKnowledge(){return run(async token=>{knowledge.value=undefined;const result=await request.post<{status:string;evidence:Evidence[]}>({url:'/seed/assistant/knowledge',data:{text:question.value}});if(token===epoch)knowledge.value=result})}
+type Knowledge={status:string;evidence:Evidence[];answer:string;citationIds:string[]}
+const knowledge=ref<Knowledge>()
+function searchKnowledge(){return run(fetchKnowledge)}
+async function fetchKnowledge(token:number){if(question.value.length>500){notice.value='知识问题请精简至500字以内';return;}knowledge.value=undefined;const result=await request.post<Knowledge>({url:'/seed/assistant/knowledge',data:{text:question.value}});if(token===epoch)knowledge.value=result}
 let epoch=0
 async function run(action:(token:number)=>Promise<void>){if(busy.value)return;const token=++epoch;busy.value=true;error.value='';try{await action(token)}catch(e){if(token===epoch)error.value=e instanceof Error?e.message:'请求失败，请重试'}finally{if(token===epoch)busy.value=false}}
 function clearDraft(){draft.value=undefined;supplement.value=''}
 function reset(){knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
-function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
-function identify(){return run(async token=>{knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p)})}
-function choose(){clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;return loadTasks(false)}
+function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
+function identify(){return run(async token=>{knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token)})}
+function choose(){clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
 function loadTasks(append:boolean){return run(async token=>{const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch)apply(p,append)})}
 function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
 function generate(){return run(async token=>{draft.value=undefined;const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
