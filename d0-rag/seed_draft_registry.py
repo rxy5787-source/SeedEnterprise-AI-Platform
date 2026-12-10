@@ -11,8 +11,8 @@ SKILLS = {
     },
     "receipt": {
         "description": "入库登记",
-        "fields": ("receiptNo", "qty"),
-        "required": ("receiptNo", "qty"),
+        "fields": ("receiptNo", "qty", "warehouseName"),
+        "required": ("receiptNo", "qty", "warehouseName"),
         "quantities": ("qty",),
     },
     "production": {
