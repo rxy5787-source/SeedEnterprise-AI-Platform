@@ -240,7 +240,8 @@ const getList = async () => {
   loading.value = true
   try {
     const data = await MenuApi.getMenuList(queryParams)
-    list.value = handleTree(data)
+    const tree = handleTree(data)
+    list.value = import.meta.env.VITE_SEED_PRODUCT === 'false' ? tree : tree.filter((item: MenuVO) => !['会员中心','MALL 商城系统','MALL商城系统','CRM 系统','CRM系统','ERP 系统','ERP系统','WMS 系统','WMS系统','MES 系统','MES系统','OA 办公协同','OA办公协同','HRM 人力资源','HRM人力资源','FMS 财务管理','FMS财务管理','PMS 项目管理','PMS项目管理','AI Agent 平台（SpringAI）','AI Agent 平台 (SpringAI)','IoT 物联网','IoT物联网','IM 即时通讯','IM即时通讯','MP 公众号管理','MP公众号管理'].includes(item.name))
   } finally {
     loading.value = false
   }
