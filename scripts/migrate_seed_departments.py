@@ -54,7 +54,7 @@ def main():
     print("Backup:",target,flush=True)
     statements = ["START TRANSACTION"]
     for i,old,new in changes:
-        statements.append(f"UPDATE system_dept SET name={literal(new)} WHERE tenant_id=1 AND deleted=0 AND id={int(i)} AND name={literal(old)}")
+        statements.append(f"UPDATE system_dept SET name={literal(new)} WHERE tenant_id=1 AND deleted=0 AND id={int(i)} AND BINARY name=BINARY {literal(old)}")
     statements += ["COMMIT","SELECT id,parent_id,name,status FROM system_dept WHERE tenant_id=1 AND deleted=0 ORDER BY id"]
     print(query("; ".join(statements)))
     print("Department names migrated; IDs, hierarchy, users, roles and audit logs retained.")
