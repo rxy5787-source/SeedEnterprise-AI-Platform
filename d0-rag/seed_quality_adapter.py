@@ -1,4 +1,5 @@
 """Standalone loopback-only quality report analysis. No business write tools."""
+from seed_draft_agent import generate_draft
 import os
 import json
 import hmac
@@ -79,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_POST(self):
-        if self.path != "/internal/quality/analyze":
+        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate"):
             return self.reply(404, {"error": "NOT_FOUND"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + TOKEN).encode()):
             return self.reply(403, {"error": "FORBIDDEN"})
@@ -91,6 +92,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= LIMIT:
                 raise ValueError("INVALID_INPUT")
             snapshot = json.loads(self.rfile.read(size))
+            if self.path == '/internal/draft/generate':
+                if not isinstance(snapshot, dict) or set(snapshot) != {'text', 'skill'}:
+                    raise ValueError('INVALID_INPUT')
+                return self.reply(200, generate_draft(snapshot['text'], snapshot['skill']))
             result = analyze(snapshot)
             self.reply(200, {"model": MODEL, "promptVersion": PROMPT_VERSION, "output": result})
         except ValueError as exc:
