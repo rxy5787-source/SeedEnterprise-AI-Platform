@@ -2,21 +2,43 @@
 
 
   <ContentWrap v-if="seedProductEnabled">
-    <h2 class="text-lg font-bold mb-12px">产品功能入口</h2>
-    <el-alert type="info" :closable="false" title="业务入口由产品路由及角色规则维护；下方系统权限菜单来自数据库，两者不能混用。" />
-    <el-table :data="productEntries" class="mt-12px">
-      <el-table-column prop="title" label="功能名称" />
-      <el-table-column prop="path" label="访问路径" />
-      <el-table-column prop="scope" label="访问范围" />
-      <el-table-column label="管理方式"><template #default>产品配置（只读）</template></el-table-column>
-    </el-table>
-  </ContentWrap>
-  <ContentWrap v-if="seedProductEnabled">
-    <h2 class="text-lg font-bold">系统权限菜单</h2>
-    <p>仅展示本产品使用的系统管理菜单及操作权限。其他框架菜单保留在数据库中，不在此处展示。</p>
+    <h2 class="text-xl font-bold">功能与权限管理</h2>
+    <p class="text-gray-500">查看平台功能与角色访问规则。系统权限的实际分配请在角色管理中完成。</p>
+    <el-button type="primary" plain @click="router.push('/system/role')">前往角色管理</el-button>
+    <el-tabs v-model="activeTab" class="mt-16px">
+      <el-tab-pane label="功能清单" name="features">
+        <el-table :data="productEntries">
+          <el-table-column label="功能名称" min-width="150">
+            <template #default="{ row }"><Icon :icon="row.icon" class="mr-8px" />{{ row.title }}</template>
+          </el-table-column>
+          <el-table-column prop="description" label="用途" min-width="220" />
+          <el-table-column prop="scope" label="访问范围" min-width="240" />
+        </el-table>
+      </el-tab-pane>
+      <el-tab-pane label="角色权限矩阵" name="matrix">
+        <el-alert type="info" :closable="false" title="此表根据产品前端路由规则实时计算，展示单一角色的入口访问范围，不代表后端接口授权或用户实际权限。" />
+        <el-table :data="matrixRows" class="mt-12px">
+          <el-table-column prop="title" label="功能" min-width="150" fixed />
+          <el-table-column v-for="role in matrixRoles" :key="role.code" :label="role.label" min-width="105" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.allowed[role.code] ? 'success' : 'info'" effect="plain">{{ row.allowed[role.code] ? '可访问' : '不可访问' }}</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="text-gray-500">知识库创建与上传等操作另有权限规则；系统管理还依赖数据库菜单授权。</p>
+      </el-tab-pane>
+      <el-tab-pane label="技术配置" name="technical">
+        <el-alert type="info" :closable="false" title="只读技术配置。业务路由与数据库系统菜单分别维护。" />
+        <el-table :data="productEntries" class="mt-12px">
+          <el-table-column prop="title" label="功能名称" />
+          <el-table-column prop="path" label="访问路径" />
+        </el-table>
+        <h3 class="mt-16px">系统权限菜单</h3>
+      </el-tab-pane>
+    </el-tabs>
   </ContentWrap>
   <!-- 搜索工作栏 -->
-  <ContentWrap>
+  <ContentWrap v-if="!seedProductEnabled || activeTab === 'technical'">
     <el-form
       ref="queryFormRef"
       :inline="true"
@@ -80,7 +102,7 @@
   </ContentWrap>
 
   <!-- 列表 -->
-  <ContentWrap>
+  <ContentWrap v-if="!seedProductEnabled || activeTab === 'technical'" v-loading="loading">
     <el-auto-resizer>
       <template #default="{ width }">
         <el-table-v2
@@ -88,7 +110,7 @@
           :columns="columns"
           :data="list"
           :expand-column-key="String(columns[0].key)"
-          :height="1000"
+          :height="seedProductEnabled ? 520 : 1000"
           :width="width"
           fixed
           row-key="id"
@@ -102,8 +124,8 @@
 </template>
 <script lang="tsx" setup>
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
-import { seedNavigation, seedProductEnabled } from '@/router/seedProduct'
-import { seedSystemSections, seedLogSections } from '@/router/seedAccess'
+import { seedNavigation, seedProductEnabled, seedRouteAllowed } from '@/router/seedProduct'
+import { seedSystemSections, seedLogSections, seedRoles } from '@/router/seedAccess'
 import { handleTree } from '@/utils/tree'
 import * as MenuApi from '@/api/system/menu'
 import { MenuVO } from '@/api/system/menu'
@@ -119,8 +141,23 @@ import type { VNode } from 'vue'
 defineOptions({ name: 'SystemMenu' })
 
 // 虚拟列表表格（Column<T> 的 T 为单元格数据 cellData 的类型，各列取自 MenuVO 不同字段）
-const productEntries = seedNavigation.map((entry) => ({
-  title: entry.title, path: entry.path,
+const router = useRouter()
+const activeTab = ref('features')
+const descriptions = ['企业业务概览与功能导航', '管理资料与知识沉淀', '基于知识库的检索问答', '辅助研发、质检及经营业务', '查看模型与AI服务能力', '分析AI使用与反馈情况']
+const matrixRoles = [
+  { code: seedRoles.employee, label: '普通员工' },
+  { code: seedRoles.knowledge, label: '知识管理员' },
+  { code: seedRoles.lead, label: '部门负责人' },
+  { code: seedRoles.product, label: 'AI产品经理' },
+  { code: seedRoles.technical, label: '技术管理员' },
+  { code: 'super_admin', label: '超级管理员' }
+]
+const matrixRows = [...seedNavigation.map(entry => ({ title: entry.title, path: entry.path })), { title: '菜单管理', path: '/system/menu' }].map(entry => ({
+  title: entry.title,
+  allowed: Object.fromEntries(matrixRoles.map(role => [role.code, seedRouteAllowed(entry.path, [role.code])]))
+}))
+const productEntries = seedNavigation.map((entry, index) => ({
+  title: entry.title, path: entry.path, icon: entry.icon, description: descriptions[index],
   scope: !('access' in entry) ? '已登录用户' : entry.access === 'capabilities'
     ? '超级管理员、技术管理员、AI产品经理'
     : '超级管理员、技术管理员、AI产品经理、部门负责人'
