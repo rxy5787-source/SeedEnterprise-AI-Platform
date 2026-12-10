@@ -1,0 +1,97 @@
+<template>
+ <ContentWrap>
+  <h2>仓储与库存管理</h2>
+  <el-tabs v-model="tab" @tab-change="reload"><el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label"/></el-tabs>
+  <el-button @click="reload">刷新</el-button>
+  <el-button v-if="tab==='warehouses'" type="primary" @click="openWarehouse">新增仓库</el-button>
+  <el-alert v-if="error" :title="error" type="error" :closable="false"/>
+  <el-table v-loading="loading" :data="rows" row-key="id">
+   <el-table-column prop="id" label="ID" width="100"/>
+   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"/>
+   <el-table-column v-if="tab==='releases'" label="操作" width="120"><template #default="{row}">
+    <el-button v-if="['ACTIVE','PARTIAL'].includes(row.status)" link type="primary" @click="openReceipt(row)">入库登记</el-button>
+   </template></el-table-column>
+  </el-table>
+  <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
+  <el-dialog v-model="visible" :title="mode==='warehouse'?'新增仓库':'入库登记'" width="min(600px,95%)" :close-on-click-modal="false">
+   <el-form label-position="top" @submit.prevent>
+    <template v-if="mode==='warehouse'">
+     <el-form-item label="仓库编码" required><el-input v-model="warehouse.code" maxlength="64"/></el-form-item>
+     <el-form-item label="仓库名称" required><el-input v-model="warehouse.name" maxlength="128"/></el-form-item>
+     <el-form-item label="仓库地址" required><el-input v-model="warehouse.address" maxlength="255"/></el-form-item>
+    </template>
+    <template v-else>
+     <p>放行记录：{{source?.id}}；剩余可入库：{{source?.remaining_qty}} kg</p>
+     <el-form-item label="入库任务" required><el-select v-model="receipt.taskId"><el-option v-for="t in tasks" :key="t.id" :label="'任务 '+t.id" :value="t.id"/></el-select></el-form-item>
+     <el-form-item label="目标仓库" required><el-select v-model="receipt.warehouseId" filterable><el-option v-for="w in warehouses" :key="String(w.id)" :label="String(w.name)" :value="String(w.id)"/></el-select></el-form-item>
+     <el-form-item label="入库单号" required><el-input v-model="receipt.receiptNo" maxlength="64"/></el-form-item>
+     <el-form-item label="入库数量（kg）" required><el-input v-model="receipt.qty"/></el-form-item>
+    </template>
+   </el-form>
+   <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
+   <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">确认保存</el-button></template>
+  </el-dialog>
+ </ContentWrap>
+</template>
+<script setup lang="ts">
+import {ref,onMounted,onBeforeUnmount} from 'vue'
+import {ElMessage} from 'element-plus'
+import {businessPage,businessDetail,businessWrite,taskPage} from '@/api/seed/business'
+import type {BusinessRow,SeedTask} from '@/api/seed/business'
+defineOptions({name:'SeedWarehouseManagement'})
+const tabs=[{key:'releases',label:'放行及待入库'},{key:'warehouses',label:'仓库档案'},{key:'receipts',label:'入库记录'},{key:'inventory',label:'库存批次'}]
+const columns:Record<string,string[][]>={
+ releases:[['batch_id','加工批次ID'],['released_qty','放行量（kg）'],['remaining_qty','剩余待入库（kg）'],['status','状态']],
+ warehouses:[['code','仓库编码'],['name','名称'],['address','地址'],['status','状态']],
+ receipts:[['receipt_no','入库单号'],['release_id','放行ID'],['warehouse_id','仓库ID'],['qty','入库量（kg）'],['received_at','入库时间']],
+ inventory:[['warehouse_id','仓库ID'],['processing_batch_id','加工批次ID'],['on_hand','在库量（kg）'],['reserved','预留量（kg）'],['status','状态']]
+}
+const tab=ref('releases'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null),loading=ref(false),error=ref('')
+const visible=ref(false),saving=ref(false),formError=ref(''),mode=ref<'warehouse'|'receipt'>('warehouse')
+const warehouse=ref({code:'',name:'',address:''}),receipt=ref({taskId:'',warehouseId:'',receiptNo:'',qty:''})
+const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),warehouses=ref<BusinessRow[]>([])
+let generation=0,opening=0,pendingPayload='',pendingKey=''
+async function load(append=false){
+ const token=++generation;loading.value=true;error.value=''
+ try{const p=await businessPage(tab.value,append?cursor.value||undefined:undefined);if(token!==generation)return;rows.value=append?[...rows.value,...p.items]:p.items;cursor.value=p.nextCursor}
+ catch{if(token===generation)error.value='查询失败，请检查业务权限。'}
+ finally{if(token===generation)loading.value=false}
+}
+function reload(){rows.value=[];cursor.value=null;void load()}
+function reset(){formError.value='';pendingPayload='';pendingKey='';visible.value=true}
+function openWarehouse(){opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
+async function openReceipt(row:BusinessRow){
+ const token=++opening
+ try{
+  const d=await businessDetail('releases',String(row.id))
+  const found:SeedTask[]=[];let before:string|undefined
+  for(let i=0;i<50;i++){const p=await taskPage('mine',before);found.push(...p.items.filter(t=>t.biz_type==='release'&&t.biz_id===String(row.id)&&t.action==='receipt:confirm'&&t.status==='CLAIMED'));if(found.length||!p.nextCursor)break;before=p.nextCursor}
+  if(token!==opening)return
+  if(!found.length){ElMessage.warning('请先领取对应入库任务');return}
+  const list:BusinessRow[]=[];before=undefined
+  for(let i=0;i<50;i++){const p=await businessPage('warehouses',before);list.push(...p.items.filter(w=>w.status==='ACTIVE'));if(!p.nextCursor)break;before=p.nextCursor}
+  if(token!==opening)return
+  source.value=d;tasks.value=found;warehouses.value=list;receipt.value={taskId:found[0].id,warehouseId:'',receiptNo:'',qty:''};mode.value='receipt';reset()
+ }catch{ElMessage.error('无法读取入库任务或仓库')}
+}
+function grams(s:string):bigint|null{if(!/^\d{1,15}(\.\d{1,3})?$/.test(s))return null;const [a,b='']=s.split('.');return BigInt(a)*BigInt(1000)+BigInt(b.padEnd(3,'0'))}
+async function save(){
+ if(saving.value)return
+ formError.value=''
+ let path='warehouses',data:Record<string,unknown>={...warehouse.value}
+ if(mode.value==='warehouse'){
+  if(Object.values(warehouse.value).some(v=>!v.trim())){formError.value='请填写完整仓库信息';return}
+ }else{
+  const f=receipt.value,t=tasks.value.find(x=>x.id===f.taskId),q=grams(f.qty),remaining=grams(String(source.value?.remaining_qty))
+  if(!source.value||!t||!f.warehouseId||!f.receiptNo.trim()||q===null||remaining===null||q<=BigInt(0)||q>remaining){formError.value='请检查任务、仓库、单号及剩余可入库数量';return}
+  path='releases/'+source.value.id+'/receipts';data={...f,expectedVersion:source.value.version,taskVersion:t.version}
+ }
+ const payload=JSON.stringify([path,data]);if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
+ saving.value=true
+ try{await businessWrite(path,data,pendingKey);visible.value=false;ElMessage.success('保存成功');reload()}
+ catch{formError.value='保存失败，请检查权限及业务版本；相同内容重试沿用请求编号。'}
+ finally{saving.value=false}
+}
+onMounted(reload)
+onBeforeUnmount(()=>{generation++;opening++})
+</script>
