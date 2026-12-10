@@ -64,6 +64,7 @@ const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),warehouses=re
 let generation=0,opening=0,pendingPayload='',pendingKey=''
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiToken=0
+let openedAt=0,usedAI=false
 const usageId=ref('')
 let applied:Record<string,string>={}
 async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
@@ -94,6 +95,7 @@ async function generateReceipt(){
   }else notes.push('请核实目标仓库')
   const q=grams(receipt.value.qty),remaining=grams(String(source.value.remaining_qty))
   if(q===null||remaining===null||q<=BigInt(0)||q>remaining)notes.push('入库数量无效或超过剩余可入库量')
+  if(Object.keys(applied).length)usedAI=true;
   aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={receiptNo:'入库单号',qty:'入库数量',warehouseName:'仓库'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
@@ -107,7 +109,7 @@ async function load(append=false){
  finally{if(token===generation)loading.value=false}
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
-function reset(){resetAI();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
+function reset(){openedAt=performance.now();usedAI=false;resetAI();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
 function openWarehouse(){opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
 async function openReceipt(row:BusinessRow){
  const token=++opening
@@ -137,7 +139,7 @@ async function save(){
  }
  const payload=JSON.stringify([path,data]);if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{await businessWrite(path,data,pendingKey);if(mode.value==='receipt'&&usageId.value&&Object.keys(applied).length){try{await recordUsage('CONFIRMED')}catch{ElMessage.warning('业务已保存，但AI使用反馈未记录')}}visible.value=false;ElMessage.success('保存成功');reload()}
+ try{const receiptId=await businessWrite(path,data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(mode.value==='receipt'&&openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing/receipt',data:{receiptId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}if(mode.value==='receipt'&&usageId.value&&Object.keys(applied).length){try{await recordUsage('CONFIRMED')}catch{ElMessage.warning('业务已保存，但AI使用反馈未记录')}}visible.value=false;ElMessage.success('保存成功');reload()}
  catch{formError.value='保存失败，请检查权限及业务版本；相同内容重试沿用请求编号。'}
  finally{saving.value=false}
 }
