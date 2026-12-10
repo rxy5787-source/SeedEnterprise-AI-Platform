@@ -32,10 +32,16 @@ def main():
         raise SystemExit("Build backend jar first")
     if not (ROOT/"frontend/node_modules").is_dir():
         raise SystemExit("Install locked frontend dependencies first")
-    corepack=shutil.which("corepack")
-    if not corepack or not shutil.which("java"):
-        raise SystemExit("Java and Corepack required")
+    node=shutil.which("node")
+    vite=ROOT/"frontend/node_modules/vite/bin/vite.js"
+    if not node or not shutil.which("java") or not vite.is_file():
+        raise SystemExit("Java, Node and installed Vite required")
+    # Use the actual installed JS entrypoint, avoiding Windows .cmd wrappers.
+    env["VITE_BASE_URL"]="http://127.0.0.1:48180"
+    env["VITE_API_URL"]="/admin-api"
     env.setdefault("SEED_AI_INTERNAL_TOKEN",secrets.token_hex(32))
+    # Check migration ledger without applying SQL before launching services.
+    subprocess.run([sys.executable,str(ROOT/"scripts/migrate_seed_business.py"),"--require-current"],cwd=ROOT,env=env,check=True)
     if len(env["SEED_AI_INTERNAL_TOKEN"])<32:
         raise SystemExit("Internal token must contain at least 32 characters")
     # Existing launcher changes master file storage by default. Do not do so here.
@@ -45,7 +51,7 @@ def main():
         ("backend",[sys.executable,str(ROOT/"scripts/start_backend.py")],ROOT,48180),
         ("rag",[sys.executable,str(ROOT/"d0-rag/server.py")],ROOT,48181),
         ("agent",[sys.executable,str(ROOT/"d0-rag/seed_quality_adapter.py")],ROOT,48182),
-        ("frontend",[corepack,"pnpm","exec","vite","--mode","env.local","--host","127.0.0.1","--port","45173","--strictPort"],ROOT/"frontend",45173),
+        ("frontend",[node,str(vite),"--mode","env.local","--host","127.0.0.1","--port","45173","--strictPort"],ROOT/"frontend",45173),
     ]
     processes=[]
     try:
