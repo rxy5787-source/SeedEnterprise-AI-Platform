@@ -36,7 +36,10 @@ FILES = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--require-current", action="store_true", help="Fail if any migration is pending; never apply SQL")
     args = parser.parse_args()
+    if args.require_current and args.apply:
+        parser.error("--require-current cannot be combined with --apply")
     db = os.getenv("SEED_MYSQL_DATABASE", "seed_d0")
     if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", db):
         raise SystemExit("Invalid database name")
@@ -77,6 +80,8 @@ def main():
         else:
             pending.append((name,data,checksum))
             print(version,"PENDING",name)
+    if args.require_current and pending:
+        raise SystemExit("Pending business migrations; review migration instructions before startup")
     if not args.apply or not pending:
         return
     if input("Confirm backup exists, services stopped, and no concurrent migration. Type "+db+": ") != db:
