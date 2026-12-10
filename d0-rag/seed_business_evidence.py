@@ -4,7 +4,7 @@ import math
 from contextlib import closing
 from server import database, embeddings, cosine
 
-def retrieve(tenant, owner, department, question):
+def retrieve(tenant, owner, department, question, *, all_categories=False):
     if type(tenant) is not int or type(owner) is not int or min(tenant,owner)<=0:
         raise ValueError("INVALID_INPUT")
     if type(department) is not int or department<=0:
@@ -19,9 +19,9 @@ def retrieve(tenant, owner, department, question):
           FROM chunk c JOIN document d ON d.id=c.document_id
           JOIN library l ON l.id=d.library_id
           LEFT JOIN library_share s ON s.library_id=l.id
-          WHERE l.tenant=? AND (l.owner=? OR s.scope='TENANT' OR (s.scope='DEPARTMENT' AND s.dept_id=?)) AND l.category IN ('质量检测','制度培训')
+          WHERE l.tenant=? AND (l.owner=? OR s.scope='TENANT' OR (s.scope='DEPARTMENT' AND s.dept_id=?)) AND (?=1 OR l.category IN ('质量检测','制度培训'))
           ORDER BY d.id,c.number LIMIT 2001
-        """,(tenant,owner,department)).fetchall()
+        """,(tenant,owner,department,int(all_categories))).fetchall()
     if len(rows)>2000:
         raise ValueError("RETRIEVAL_LIMIT")
     if not rows:
