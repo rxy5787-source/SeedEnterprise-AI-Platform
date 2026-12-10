@@ -1,5 +1,6 @@
 <template>
  <ContentWrap>
+    <StatisticsPanel :allowed-kinds="['quality']" class="mb-4"/>
   <h2>质量管理</h2>
   <el-tabs v-model="tab" @tab-change="reload"><el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label"/></el-tabs>
   <el-button @click="reload">刷新</el-button>
@@ -51,6 +52,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import StatisticsPanel from '../StatisticsPanel.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
