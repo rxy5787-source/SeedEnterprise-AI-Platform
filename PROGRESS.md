@@ -40,3 +40,9 @@
 本节为当前开发入口，前文D0保留为历史。分支 feature/b0-business-foundation。
 B0–B8设计初稿已提交，非实际功能验收。B9.0迁移SQL及CI已提交（5aa27c6a），MySQL运行结果未取得。B9.1已有SeedRules、SeedAccess、SeedIdempotency、SeedWorkflow、SeedTaskService；规则测试与Java CI提交 bcfc5b50、687e5300，未取得运行结果。统一异常处理、权限分页、SQL字段与框架兼容、角色配置、事务并发测试仍待完成。B9.2–B11未完成。
 下一步：先检查实际CI结果与当前代码，运行可用规则测试及编译，修复基础层缺陷，再按GOAL.md自动推进。不得将上述提交视为通过。用户本地数据库未迁移。
+
+## 自主开发检查点 2026-12-11
+- 基线 7f4f53c1：GitHub Actions schema run 48619029084 job 149411884816 success，静态检查、MySQL迁移、22表/24外键、重复品种编号测试通过。Java run 48619029201 rules job 149411885623 success（19项规则）；backend job 149411884910 查询时仍运行。
+- 630df3ca：SeedTaskService 增加有界扫描游标、部门SQL过滤、字符串ID，未编译验证。
+- 新增 SeedErrors：已知业务异常映射，待API接入与编译验证。
+- B9.0仍缺跨租户、回滚测试；B9.1仍缺真实编译、角色配置、事务并发、候选路由及API接入。下一步补齐并查询最新CI，再实现B9.2。未修改本地库，未达到B11。
