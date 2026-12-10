@@ -1,72 +1,66 @@
 <template>
  <ContentWrap>
   <h2>AI工作助手</h2>
-  <p>描述工作需求，选择实际业务任务，再进入已有智能表单。助手不会自动提交业务。</p>
-  <el-input v-model="question" type="textarea" :rows="4" maxlength="8000" placeholder="例如：我要录入质检报告，或者统计本月加工损耗"/>
-  <el-button type="primary" @click="routeIntent">识别工作需求</el-button>
+  <p>描述业务需求，选择真实任务，生成待人工确认的草稿。不会自动提交业务。</p>
+  <el-input v-model="question" type="textarea" :rows="4" maxlength="8000" :disabled="busy" placeholder="例如：登记加工记录，投入500公斤，产出480公斤"/>
+  <el-button type="primary" :loading="busy" :disabled="!question.trim()" @click="identify">识别工作需求</el-button>
+  <el-button :disabled="busy" @click="reset">重新开始</el-button>
+  <el-button :disabled="busy" @click="showStats=!showStats">业务统计</el-button>
+  <StatisticsPanel v-if="showStats" :allowed-kinds="['production','processing','quality','receipt']"/>
   <el-alert v-if="notice" :title="notice" type="info" :closable="false"/>
-  <el-select v-model="intent" placeholder="选择工作类型">
-   <el-option v-for="item in options" :key="item.id" :label="item.label" :value="item.id"/>
-  </el-select>
-  <el-button v-if="intent==='plan'" @click="go('/seed/production')">打开生产计划</el-button>
-  <template v-else-if="intent==='stats'">
-   <StatisticsPanel :allowed-kinds="['production','processing','quality','receipt']"/>
+  <el-alert v-if="error" :title="error" type="error" :closable="false"/>
+  <template v-if="options.length">
+   <el-select v-model="skill" :disabled="busy" placeholder="确认业务类型" @change="choose">
+    <el-option v-for="item in options" :key="item" :label="labels[item]||item" :value="item"/>
+   </el-select>
   </template>
-  <template v-else-if="intent">
-   <el-button :loading="loading" @click="load">查询我的对应待办</el-button>
-   <el-table :data="tasks" empty-text="暂无已领取的匹配任务">
-    <el-table-column prop="biz_id" label="业务编号"/>
-    <el-table-column prop="create_time" label="创建时间"/>
-    <el-table-column label="操作"><template #default="{row}"><el-button link type="primary" @click="openTask(row)">办理</el-button></template></el-table-column>
+  <template v-if="plan?.requiresTask">
+   <el-table :data="candidates" highlight-current-row @current-change="selectTask" empty-text="暂无匹配的已领取任务">
+    <el-table-column prop="businessId" label="业务编号"/>
+    <el-table-column prop="taskId" label="任务编号"/>
    </el-table>
-   <el-button v-if="cursor" :loading="loading" @click="loadMore">加载更多</el-button>
-   <el-button @click="go('/seed/tasks')">查看或领取其他任务</el-button>
+   <el-button v-if="plan.nextCursor" :disabled="busy" @click="loadTasks(true)">加载更多</el-button>
+   <el-button :disabled="busy" @click="router.push('/seed/tasks')">前往待办</el-button>
+  </template>
+  <el-button v-if="skill && plan" type="primary" :loading="busy" :disabled="plan.requiresTask&&!selected" @click="generate">生成业务草稿</el-button>
+  <template v-if="draft">
+   <h3>待确认草稿</h3>
+   <el-alert title="以下为AI提取结果，不代表业务数据已保存。" type="warning" :closable="false"/>
+   <el-table :data="Object.entries(draft.fields).map(([field,value])=>({field,value}))">
+    <el-table-column prop="field" label="字段"/>
+    <el-table-column label="提取内容"><template #default="{row}"><pre style="white-space:pre-wrap">{{typeof row.value==='string'?row.value:JSON.stringify(row.value,null,2)}}</pre></template></el-table-column>
+   </el-table>
+   <p v-for="issue in draft.issues" :key="issue">{{issue}}</p>
+   <p v-for="item in draft.clarification?.questions||[]" :key="item.field">{{item.question}}</p>
+   <el-input v-model="supplement" type="textarea" :disabled="busy" maxlength="8000" placeholder="补充缺失信息或明确更正原始描述"/>
+   <el-button :loading="busy" :disabled="!supplement.trim()" @click="refine">补充并重新生成</el-button>
+   <el-button :disabled="busy" @click="openBusiness">前往业务表单核对</el-button>
   </template>
  </ContentWrap>
 </template>
 <script setup lang="ts">
-import {ref,watch,onBeforeUnmount} from 'vue'
+import {ref,onBeforeUnmount} from 'vue'
 import {useRouter} from 'vue-router'
-import {taskPage} from '@/api/seed/business'
-import type {SeedTask} from '@/api/seed/business'
+import request from '@/config/axios'
 import StatisticsPanel from './StatisticsPanel.vue'
+type Candidate={taskId:string;businessId:string;businessType:string;taskVersion:number}
+type Plan={status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
+type Draft={fields:Record<string,unknown>;issues:string[];clarification?:{questions:{field:string;question:string}[]}}
 const router=useRouter()
-const options=[
- {id:'plan',label:'生成生产计划',pattern:/生产计划|种植计划/},
- {id:'harvest:complete',label:'田间记录及收获',pattern:/田间|收获|播种|灌溉/},
- {id:'processing:complete',label:'加工登记',pattern:/加工|损耗/},
- {id:'report:submit',label:'质量检测录入',pattern:/质检|检测|检验/},
- {id:'receipt:confirm',label:'仓储入库',pattern:/入库|仓储/},
- {id:'stats',label:'业务统计',pattern:/统计|汇总|图表|报表|多少/}
-]
-const question=ref(''),intent=ref(''),notice=ref(''),loading=ref(false),tasks=ref<SeedTask[]>([]),cursor=ref<string|null>(null)
-let generation=0
-watch(intent,()=>{generation++;tasks.value=[];cursor.value=null;loading.value=false})
-function routeIntent(){
- const matches=options.filter(x=>x.pattern.test(question.value))
- if(matches.some(x=>x.id==='stats'))intent.value='stats'
- else if(matches.length===1)intent.value=matches[0].id
- else{intent.value='';notice.value='无法唯一识别，请选择工作类型。';return}
- notice.value='已识别工作类型，请核对并选择实际任务。'
-}
-async function query(append:boolean){
- if(loading.value||!intent.value)return
- const token=++generation,action=intent.value;loading.value=true
- try{
-  const page=await taskPage('mine',append?cursor.value||undefined:undefined)
-  if(token!==generation)return
-  const matched=page.items.filter(t=>t.status==='CLAIMED'&&t.action===action)
-  tasks.value=append?[...tasks.value,...matched]:matched;cursor.value=page.nextCursor
-  notice.value='仅展示已领取且匹配的任务；可继续加载或前往待办领取。'
- }catch{if(token===generation)notice.value='任务查询失败，请检查权限。'}
- finally{if(token===generation)loading.value=false}
-}
-function load(){void query(false)}
-function loadMore(){void query(true)}
-function go(path:string){void router.push(path)}
-function openTask(row:SeedTask){
- const path=row.action==='processing:complete'?'/seed/processing':row.action==='receipt:confirm'?'/seed/warehouse':'/seed/tasks'
- void router.push({path,query:{taskId:row.id,bizId:row.biz_id}})
-}
-onBeforeUnmount(()=>{generation++})
+const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库'}
+const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
+const options=ref<string[]>([]),plan=ref<Plan>(),candidates=ref<Candidate[]>([]),selected=ref<Candidate>(),draft=ref<Draft>()
+let epoch=0
+async function run(action:(token:number)=>Promise<void>){if(busy.value)return;const token=++epoch;busy.value=true;error.value='';try{await action(token)}catch(e){if(token===epoch)error.value=e instanceof Error?e.message:'请求失败，请重试'}finally{if(token===epoch)busy.value=false}}
+function clearDraft(){draft.value=undefined;supplement.value=''}
+function reset(){epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
+function identify(){return run(async token=>{clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p)})}
+function choose(){clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;return loadTasks(false)}
+function loadTasks(append:boolean){return run(async token=>{const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch)apply(p,append)})}
+function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
+function generate(){return run(async token=>{draft.value=undefined;const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
+function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}question.value=combined;supplement.value='';return generate()}
+function openBusiness(){const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId}})}
+onBeforeUnmount(()=>{epoch++})
 </script>
