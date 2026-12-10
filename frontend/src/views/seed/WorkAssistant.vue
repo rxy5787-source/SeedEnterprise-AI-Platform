@@ -23,6 +23,8 @@
   <el-button :disabled="busy" @click="reset">重新开始</el-button>
   <el-button :disabled="busy" @click="showStats=!showStats">业务统计</el-button>
   <StatisticsPanel v-if="showStats" :allowed-kinds="['production','processing','quality','receipt']"/>
+  <el-alert v-if="phase!=='idle'" :title="phaseLabels[phase]+' · 本次工作已调用 '+calls+' / 20 次接口'" type="info" :closable="false"/>
+  <el-button v-if="failed && !busy && calls<20 && retryAction" @click="retry">重试失败步骤</el-button>
   <el-alert v-if="notice" :title="notice" type="info" :closable="false"/>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <template v-if="options.length">
@@ -69,7 +71,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
-import {ref,onBeforeUnmount} from 'vue'
+import {ref,onBeforeUnmount,watch} from 'vue'
 import {useRouter} from 'vue-router'
 import request from '@/config/axios'
 import {stageDraft,type AssistantDraft} from './assistantHandoff'
@@ -85,13 +87,13 @@ type Evidence={evidenceId:string;name:string;startChar:number;endChar:number;sco
 type Knowledge={status:string;evidence:Evidence[];answer:string;citationIds:string[]}
 const knowledge=ref<Knowledge>()
 function searchKnowledge(){return run(fetchKnowledge)}
-async function fetchKnowledge(token:number){if(question.value.length>500){notice.value='知识问题请精简至500字以内';return;}knowledge.value=undefined;const result=await request.post<Knowledge>({url:'/seed/assistant/knowledge',data:{text:question.value}});if(token===epoch)knowledge.value=result}
+async function fetchKnowledge(token:number){if(question.value.length>500){notice.value='知识问题请精简至500字以内';return;}knowledge.value=undefined;budget('knowledge');const result=await request.post<Knowledge>({url:'/seed/assistant/knowledge',data:{text:question.value}});if(token===epoch)knowledge.value=result}
 const guidance=ref<Knowledge>(),guidanceError=ref('')
 async function fetchGuidance(token:number){
  const current=skill.value
  guidance.value=undefined;guidanceError.value=''
  try{
-  const result=await request.get<Knowledge>({url:'/seed/assistant/skills/'+current+'/guidance'})
+  budget('guidance');const result=await request.get<Knowledge>({url:'/seed/assistant/skills/'+current+'/guidance'})
   if(token===epoch&&skill.value===current)guidance.value=result
  }catch{if(token===epoch)guidanceError.value='业务规范暂不可用，可继续人工核对草稿。'}
 }
@@ -103,7 +105,7 @@ function importDocument(event:Event){
  if(!/\.(xlsx|docx|pdf|png|jpg|jpeg|txt|csv|tsv)$/i.test(file.name)||file.size>8*1024*1024||!file.size){error.value='文件格式或大小不符合要求';return}
  return run(async token=>{
   const data=new FormData();data.append('file',file)
-  const result=await request.post<{text:string}>({url:'/seed/assistant/document',data,headers:{'Content-Type':'multipart/form-data'}})
+  budget('document');const result=await request.post<{text:string}>({url:'/seed/assistant/document',data,headers:{'Content-Type':'multipart/form-data'}})
   if(token!==epoch)return
   if(typeof result.text!=='string'||!result.text.trim())throw Error('未提取到有效文本')
   const combined=[question.value,result.text].filter(Boolean).join('\n')
@@ -111,19 +113,33 @@ function importDocument(event:Event){
   question.value=combined;documentName.value=file.name
   clearDraft();plan.value=undefined;skill.value='';options.value=[];selected.value=undefined;candidates.value=[];knowledge.value=undefined;guidance.value=undefined;guidanceError.value=''
   notice.value='资料已提取，请核对原件并补充办理需求，再识别工作意图。'
- })
+ },'document')
 }
+type Phase='idle'|'routing'|'planning'|'knowledge'|'guidance'|'document'|'draft'|'ready'|'failed'
+const phase=ref<Phase>('idle'),calls=ref(0),failed=ref(false)
+const phaseLabels:Record<Phase,string>={idle:'待输入',routing:'识别意图',planning:'匹配任务',knowledge:'检索并回答',guidance:'检索规范',document:'解析文件',draft:'生成草稿',ready:'等待人工操作',failed:'执行失败'}
 let epoch=0
-async function run(action:(token:number)=>Promise<void>){if(busy.value)return;const token=++epoch;busy.value=true;error.value='';try{await action(token)}catch(e){if(token===epoch)error.value=e instanceof Error?e.message:'请求失败，请重试'}finally{if(token===epoch)busy.value=false}}
+let retryAction:((token:number)=>Promise<void>)|undefined
+let retryPhase:Phase='idle'
+function budget(next:Phase){if(calls.value>=20)throw Error('本次工作已达到20次接口调用上限，请重新开始');calls.value++;phase.value=next}
+async function run(action:(token:number)=>Promise<void>,kind:Phase='planning'){
+ if(busy.value)return
+ const token=++epoch;busy.value=true;error.value='';failed.value=false;retryAction=undefined;phase.value=kind
+ try{await action(token);if(token===epoch)phase.value='ready'}
+ catch(e){if(token===epoch){phase.value='failed';failed.value=true;retryAction=kind==='document'?undefined:action;retryPhase=kind;error.value=e instanceof Error?e.message:'请求失败，请重试'}}
+ finally{if(token===epoch)busy.value=false}
+}
+function retry(){if(retryAction)void run(retryAction,retryPhase)}
+watch(question,()=>{if(!busy.value){clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
 function clearDraft(){draft.value=undefined;supplement.value=''}
-function reset(){documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function reset(){calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
-function identify(){return run(async token=>{guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
+function identify(){return run(async token=>{guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
 function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
-function loadTasks(append:boolean){return run(async token=>{const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch){apply(p,append);if(!append)await fetchGuidance(token)}})}
+function loadTasks(append:boolean){return run(async token=>{budget('planning');const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch){apply(p,append);if(!append)await fetchGuidance(token)}})}
 function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
-function generate(){return run(async token=>{draft.value=undefined;const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
-function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}question.value=combined;supplement.value='';return generate()}
+function generate(){return run(async token=>{draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
+function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}return run(async token=>{question.value=combined;supplement.value='';draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result},'draft')}
 function openBusiness(){if(draft.value&&['production','processing','receipt','field_records','inspection'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
 onBeforeUnmount(()=>{epoch++})
 </script>
