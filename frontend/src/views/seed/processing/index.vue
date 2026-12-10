@@ -59,6 +59,8 @@
 </template>
 <script setup lang="ts">
 import {useDraftUsage} from '../draftUsage'
+import {takeDraft,type AssistantDraft} from '../assistantHandoff'
+import {useRoute} from 'vue-router'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import request from '@/config/axios'
 import { ref,onMounted,onBeforeUnmount,watch } from 'vue'
@@ -88,14 +90,17 @@ async function generate(){
   const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/production-batches/'+source.value.id+'/ai-draft',data:{taskId:taskId.value,text:aiText.value}})
   if(token!==aiGeneration||!visible.value)return
   if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已被修改，请重新生成以避免覆盖。';return}
+  applyDraft(draft)
+ }catch{if(token===aiGeneration)aiNotice.value='AI服务暂不可用，可继续手动填写。'}
+ finally{if(token===aiGeneration)aiLoading.value=false}
+}
+function applyDraft(draft:AssistantDraft){
   const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
   const changed:string[]=[];const baseline:Record<string,string>={}
   for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field);baseline[field]=value}}
   if(changed.length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
   const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
   aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
- }catch{if(token===aiGeneration)aiNotice.value='AI服务暂不可用，可继续手动填写。'}
- finally{if(token===aiGeneration)aiLoading.value=false}
 }
 watch(visible,v=>{if(!v){aiGeneration++;aiLoading.value=false}})
 let generation=0,opening=0
@@ -149,6 +154,7 @@ async function save(){
  catch{formError.value='登记失败，请检查权限、数据或任务版本；相同内容重试将沿用请求编号。'}
  finally{saving.value=false}
 }
-onMounted(reload)
+const route=useRoute()
+onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(route.query.assistant!=='1'||typeof id!=='string'||typeof task!=='string')return;const draft=takeDraft('processing',id,task);if(!draft)return;await open({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){taskId.value=task;await import('vue').then(v=>v.nextTick());applyDraft(draft)}else ElMessage.warning('原任务不可用，未填入AI草稿')})
 onBeforeUnmount(()=>{generation++;opening++;aiGeneration++})
 </script>
