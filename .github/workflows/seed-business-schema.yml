@@ -42,3 +42,15 @@ jobs:
             echo 'Duplicate accepted'; exit 1
           fi
           grep -q 'ERROR 1062' duplicate.log
+      - name: Verify tenant isolation and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          sql() { mysql -h127.0.0.1 -uroot seed_schema_ci "$@"; }
+          sql -e "INSERT INTO seed_site(tenant_id,dept_id,creator,code,name,address,status) VALUES(2,1,'ci','SITE','Synthetic','Demo','ACTIVE');"
+          if sql -e "INSERT INTO seed_production_plan(tenant_id,dept_id,creator,plan_no,variety_id,site_id,planned_qty,unit,owner_id,start_date,end_date,status,revision) SELECT 2,1,'ci','CROSS',v.id,s.id,100,'kg',1,'2026-01-01','2026-02-01','DRAFT',0 FROM seed_variety v CROSS JOIN seed_site s WHERE v.tenant_id=1 AND s.tenant_id=2;" 2> cross.log; then
+            echo 'Cross tenant reference accepted'; exit 1
+          fi
+          grep -q 'ERROR 1452' cross.log
+          sql -e "START TRANSACTION; INSERT INTO seed_variety(tenant_id,dept_id,creator,code,name,crop,status,owner_id) VALUES(1,1,'ci','ROLLBACK','Synthetic','Demo','ACTIVE',1); ROLLBACK;"
+          test "$(sql -Nse "SELECT COUNT(*) FROM seed_variety WHERE code='ROLLBACK'")" = 0
