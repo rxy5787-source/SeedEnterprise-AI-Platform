@@ -37,13 +37,14 @@ public class SeedQualityAnalysisController {
    standards.stream().filter(s->Objects.equals(s.get("id"),item.get("standard_item_id"))).findFirst().ifPresent(s->metric.put("standard",s));
    metrics.add(metric);
   }
-  var snapshot=Map.of("report",report,"metrics",metrics,"standard",standard);
-  String input,hash;
-  try{input=json.writeValueAsString(snapshot);hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8)));}
+  var evidence=retrieve(actor,standard);
+  var snapshot=Map.of("report",report,"metrics",metrics,"standard",standard,"evidence",evidence);
+  String input,hash,evidenceJson;
+  try{input=json.writeValueAsString(snapshot);evidenceJson=json.writeValueAsString(evidence);hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8)));}
   catch(Exception e){throw new IllegalArgumentException("INVALID_INPUT");}
   if(input.getBytes(StandardCharsets.UTF_8).length>65536)throw new IllegalArgumentException("INVALID_INPUT");
   int version=((Number)report.get("version")).intValue();
-  int inserted=jdbc.update("INSERT INTO seed_ai_execution(tenant_id,dept_id,actor_id,report_id,report_version,snapshot_hash,prompt_version,model,request_key,input_snapshot,evidence_json,status) VALUES(?,?,?,?,?,?,'quality-v1','qwen3:1.7b',?,?,'[]','RUNNING') ON DUPLICATE KEY UPDATE id=id",actor.tenantId(),actor.deptId(),actor.userId(),id,version,hash,key,input);
+  int inserted=jdbc.update("INSERT INTO seed_ai_execution(tenant_id,dept_id,actor_id,report_id,report_version,snapshot_hash,prompt_version,model,request_key,input_snapshot,evidence_json,status) VALUES(?,?,?,?,?,?,'quality-v2','qwen3:1.7b',?,?,?,'RUNNING') ON DUPLICATE KEY UPDATE id=id",actor.tenantId(),actor.deptId(),actor.userId(),id,version,hash,key,input,evidenceJson);
   var row=jdbc.queryForMap("SELECT id,report_id,report_version,snapshot_hash,status FROM seed_ai_execution WHERE tenant_id=? AND actor_id=? AND request_key=?",actor.tenantId(),actor.userId(),key);
   long execution=((Number)row.get("id")).longValue();
   if(((Number)row.get("report_id")).longValue()!=id||!hash.equals(row.get("snapshot_hash")))throw new IllegalArgumentException("INVALID_INPUT");
@@ -59,7 +60,7 @@ public class SeedQualityAnalysisController {
     byte[] bytes=stream.readNBytes(65537);
     if(response.statusCode()==200&&bytes.length<=65536){
      var result=json.readTree(bytes);
-     if(result.path("output").isObject()&&"quality-v1".equals(result.path("promptVersion").asText())&&"qwen3:1.7b".equals(result.path("model").asText())){output=json.writeValueAsString(result.path("output"));status="SUCCEEDED";error=null;}
+     if(result.path("output").isObject()&&"quality-v2".equals(result.path("promptVersion").asText())&&"qwen3:1.7b".equals(result.path("model").asText())){output=json.writeValueAsString(result.path("output"));status="SUCCEEDED";error=null;}
      else{status="INVALID_OUTPUT";error="INVALID_OUTPUT";}
     }
    }
@@ -72,11 +73,28 @@ public class SeedQualityAnalysisController {
  }
  @GetMapping("/{id}/ai-analyses/{execution}")
  public CommonResult<Map<String,Object>> detail(@PathVariable("id") long id,@PathVariable("execution") long execution){return CommonResult.success(SeedErrors.invoke(()->read(id,execution)));}
+ private List<?> retrieve(SeedAccess.Actor actor,Map<String,Object> standard){
+  String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
+  if(token==null||token.length()<32)return List.of();
+  String question="种子质量检测及复核操作规范："+standard.get("name")+" "+standard.get("crop");
+  try{
+   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/quality/evidence")).timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("tenant",actor.tenantId(),"owner",actor.userId(),"question",question)))).build();
+   var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
+   try(var stream=response.body()){
+    byte[] bytes=stream.readNBytes(65537);
+    if(response.statusCode()!=200||bytes.length>65536)return List.of();
+    var data=json.readValue(bytes,Map.class);
+    if(data.get("evidence") instanceof List<?> list&&list.size()<=5)return list;
+   }
+  }catch(InterruptedException e){Thread.currentThread().interrupt();}
+  catch(Exception e){return List.of();}
+  return List.of();
+ }
  private Map<String,Object> read(long id,long execution){
   var actor=access.current();var report=query.detail("reports",id);
-  var row=jdbc.queryForMap("SELECT id,report_version,status,error_code,output_json,model,prompt_version,elapsed_ms,create_time,finish_time FROM seed_ai_execution WHERE tenant_id=? AND report_id=? AND id=? AND actor_id=?",actor.tenantId(),id,execution,actor.userId());
+  var row=jdbc.queryForMap("SELECT id,report_version,status,error_code,output_json,evidence_json,model,prompt_version,elapsed_ms,create_time,finish_time FROM seed_ai_execution WHERE tenant_id=? AND report_id=? AND id=? AND actor_id=?",actor.tenantId(),id,execution,actor.userId());
   row.put("id",String.valueOf(row.get("id")));
-  if(!Objects.equals(String.valueOf(report.get("version")),String.valueOf(row.get("report_version")))){row.put("status","STALE");row.put("output_json",null);}
+  if(!Objects.equals(String.valueOf(report.get("version")),String.valueOf(row.get("report_version")))){row.put("status","STALE");row.put("output_json",null);row.put("evidence_json",null);}
   return row;
  }
  @GetMapping("/{id}/ai-analyses")
