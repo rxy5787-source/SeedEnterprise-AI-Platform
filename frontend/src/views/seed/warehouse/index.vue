@@ -30,6 +30,7 @@
       <el-button :loading="aiLoading" :disabled="!aiText.trim()||!receipt.taskId||saving" @click="generateReceipt">生成入库草稿</el-button>
       <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
       <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
+      <el-button v-if="usageId" :disabled="aiLoading||saving" @click="discardDraft">放弃本次AI草稿</el-button>
      </el-card>
      <el-form-item label="目标仓库" required><el-select v-model="receipt.warehouseId" filterable><el-option v-for="w in warehouses" :key="String(w.id)" :label="String(w.name)" :value="String(w.id)"/></el-select></el-form-item>
      <el-form-item label="入库单号" required><el-input v-model="receipt.receiptNo" maxlength="64"/></el-form-item>
@@ -63,23 +64,32 @@ const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),warehouses=re
 let generation=0,opening=0,pendingPayload='',pendingKey=''
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiToken=0
+const usageId=ref('')
+let applied:Record<string,string>={}
+async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
+ if(!usageId.value)return
+ const fields=Object.keys(applied),id=usageId.value
+ await request.post({url:'/seed/skill-executions/'+id+'/usage',data:{decision,appliedFields:decision==='CONFIRMED'?fields.length:0,modifiedFields:decision==='CONFIRMED'?fields.filter(k=>String(receipt.value[k as keyof typeof receipt.value])!==applied[k]).length:0}})
+ usageId.value='';applied={}
+}
+async function discardDraft(){try{await recordUsage('DISCARDED');aiApplied.value=false;aiConfirmed.value=false;receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='已放弃草稿，请手动填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 watch(receipt,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
-function resetAI(){aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+function resetAI(){usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generateReceipt(){
  if(aiLoading.value||!source.value||!receipt.value.taskId||mode.value!=='receipt')return
  const token=++aiToken,initial=JSON.stringify(receipt.value)
  aiLoading.value=true;aiNotice.value=''
  try{
-  const draft=await request.post<{fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/releases/'+source.value.id+'/ai-draft',data:{taskId:receipt.value.taskId,text:aiText.value}})
+  const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/releases/'+source.value.id+'/ai-draft',data:{taskId:receipt.value.taskId,text:aiText.value}})
   if(token!==aiToken||!visible.value)return
   if(initial!==JSON.stringify(receipt.value)){aiNotice.value='表单已修改，请重新生成。';return}
-  const notes:string[]=[]
-  for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim())receipt.value[k]=v}
+  const notes:string[]=[];usageId.value=draft.executionId;applied={}
+  for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim()){receipt.value[k]=v;applied[k]=v}}
   const name=draft.fields?.warehouseName
   if(typeof name==='string'&&name.trim()){
    const matches=warehouses.value.filter(w=>String(w.name)===name.trim()||String(w.code)===name.trim())
-   if(matches.length===1)receipt.value.warehouseId=String(matches[0].id)
+   if(matches.length===1){receipt.value.warehouseId=String(matches[0].id);applied.warehouseId=receipt.value.warehouseId}
    else{receipt.value.warehouseId='';notes.push('仓库未唯一匹配，请手动选择')}
   }else notes.push('请核实目标仓库')
   const q=grams(receipt.value.qty),remaining=grams(String(source.value.remaining_qty))
@@ -127,7 +137,7 @@ async function save(){
  }
  const payload=JSON.stringify([path,data]);if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{await businessWrite(path,data,pendingKey);visible.value=false;ElMessage.success('保存成功');reload()}
+ try{await businessWrite(path,data,pendingKey);if(mode.value==='receipt'&&usageId.value&&Object.keys(applied).length){try{await recordUsage('CONFIRMED')}catch{ElMessage.warning('业务已保存，但AI使用反馈未记录')}}visible.value=false;ElMessage.success('保存成功');reload()}
  catch{formError.value='保存失败，请检查权限及业务版本；相同内容重试沿用请求编号。'}
  finally{saving.value=false}
 }
