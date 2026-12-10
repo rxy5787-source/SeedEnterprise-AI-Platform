@@ -1,4 +1,5 @@
 """Start the existing Spring Boot monolith with loopback-only D0 settings."""
+import argparse
 import json
 import os
 import subprocess
@@ -38,10 +39,21 @@ COMMIT;
              "-D", name, "--default-character-set=utf8mb4"]
     subprocess.run(mysql, input=sql.encode("utf-8"),
                    env=dict(os.environ, MYSQL_PWD=os.environ.get("SEED_MYSQL_PASSWORD", "")), check=True)
+    verify = subprocess.run(mysql + ["--batch", "--skip-column-names", "-e",
+        "SELECT id,storage,name FROM infra_file_config WHERE deleted=b'0' AND master=b'1'"],
+        env=dict(os.environ, MYSQL_PWD=os.environ.get("SEED_MYSQL_PASSWORD", "")),
+        capture_output=True, text=True, check=True)
+    rows = verify.stdout.strip().splitlines()
+    if len(rows) != 1 or rows[0].split("\t")[1:] != ["10", "Seed demo local storage"]:
+        raise SystemExit("Local storage verification failed; check database configuration.")
+    print("Verified master file storage:", rows[0])
     print("Local demo file storage:", uploads)
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--configure-storage-only", action="store_true", help="Configure local file storage without restarting Java")
+    args = parser.parse_args()
     host = os.environ.get("SEED_MYSQL_HOST", "127.0.0.1")
     port = os.environ.get("SEED_MYSQL_PORT", "3306")
     name = os.environ.get("SEED_MYSQL_DATABASE", "seed_d0")
@@ -52,8 +64,10 @@ def main():
     }
     runtime = ROOT / "runtime"
     runtime.mkdir(exist_ok=True)
-    if os.environ.get("SEED_LOCAL_STORAGE", "1") == "1":
+    if args.configure_storage_only or os.environ.get("SEED_LOCAL_STORAGE", "1") == "1":
         configure_local_storage(runtime, host, port, name, int(os.environ.get("SEED_SERVER_PORT", "48180")))
+    if args.configure_storage_only:
+        return
     redis = {
         "host": "127.0.0.1",
         "port": int(os.environ.get("SEED_REDIS_PORT", "6379")),
