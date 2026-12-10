@@ -24,6 +24,26 @@
 - `database/` 含脱敏 MySQL 种子和 SQLite 结构。后端的基础结构、Quartz 建表脚本和上游迁移位于 `backend/sql/`。非 MySQL 方言以结构参考为主，D0 启动仅验证 MySQL。
 - `fixtures/` 为明确标注的合成测试文本及上传失败样本。
 
+## B9 统一启动（开发初版，未验收）
+
+先完成下方基础环境准备、后端打包、前端依赖安装及 Ollama 模型下载。
+业务数据库按 [迁移说明](docs/business/B9-database-migration.md) 单独处理。
+如需本地文件存储，明确确认后执行 `python scripts/start_backend.py --configure-storage-only`；统一启动不会修改存储配置。
+
+从仓库根目录执行：
+
+```sh
+python scripts/start_seed_platform.py
+```
+
+MySQL、Redis、两个 Ollama 实例须事先启动。应用端口固定为 48180、48181、48182、45173。
+内部通信令牌由启动器生成或读取 SEED_AI_INTERNAL_TOKEN，不写入仓库。
+各服务输出位于 runtime/launcher-*.log；Ctrl+C 关闭本次启动的应用进程。
+端口监听不等于功能可用，B10 仍需验证登录、数据库迁移、模型、业务流程及 Windows 进程清理。
+启动器不会自动迁移数据库、安装依赖或下载模型。
+
+以下为原 D0 基础环境准备说明，模块状态表仅反映历史基线，不代表 B9 最新功能。
+
 ## 本地启动
 
 需要 JDK 17、Maven、Python 3.10+、MySQL 8、Redis、Ollama，以及 Node.js 22.22.1 至 22.x 或 24.11+。前端使用项目锁定的 pnpm 10.28.0。以下命令从仓库根目录开始，每个长期运行进程用单独终端启动。
