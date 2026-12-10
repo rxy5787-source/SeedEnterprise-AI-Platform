@@ -33,7 +33,7 @@
         <el-button :loading="aiLoading" :disabled="!aiText.trim()||saving" @click="generatePlan">生成计划草稿</el-button>
         <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
-        <el-button v-if="usageId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
+        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
       </el-card>
       <el-form label-position="top" @submit.prevent>
         <el-form-item v-for="f in fields[resource]" :key="f.key" :label="f.label" required>
@@ -81,7 +81,7 @@ let openedAt=0,usedAI=false,pendingPayload='',pendingKey=''
 const usage=useDraftUsage()
 const usageId=usage.executionId
 const assistantExecutionId=ref('')
-async function discardDraft(){try{await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
