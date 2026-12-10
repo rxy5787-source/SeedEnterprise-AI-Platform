@@ -29,7 +29,7 @@ export const seedNavigation = [
   { path: '/business-assistants', name: 'SeedAssistants', title: '业务智能助手', icon: 'ep:briefcase',
     view: () => import('@/views/SeedProduct/Assistants.vue') },
   { path: '/ai-capabilities', name: 'SeedCapabilities', title: 'AI能力中心', icon: 'ep:cpu',
-    access: 'capabilities', description: '规划本地模型管理、能力配置和发布。' },
+    access: 'capabilities', view: () => import('@/views/SeedProduct/Capabilities.vue') },
   { path: '/effect-evaluation', name: 'SeedEvaluation', title: '效果评估中心', icon: 'ep:data-analysis',
     access: 'evaluation', description: '规划问答质量、引用准确性和使用反馈评估。' }
 ] as const
