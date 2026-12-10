@@ -39,8 +39,10 @@ public class SeedDepartmentRouteController {
  }
  @GetMapping("/destinations")
  public CommonResult<List<Map<String,Object>>> destinations(@RequestParam String initiatingAction,@RequestParam String targetAction){
+  return SeedErrors.invoke(()->{
   var a=access.require(initiatingAction);
   if(!EDGES.getOrDefault(initiatingAction,Set.of()).contains(targetAction))throw new IllegalArgumentException("INVALID_INPUT");
   return CommonResult.success(jdbc.queryForList("SELECT CAST(d.id AS CHAR) id,d.name FROM seed_department_route r JOIN system_dept d ON d.tenant_id=r.tenant_id AND d.id=r.target_dept_id WHERE r.tenant_id=? AND r.source_dept_id=? AND r.initiating_action=? AND r.target_action=? AND r.enabled=1 AND d.deleted=0 AND d.status=0 ORDER BY d.id LIMIT 500",a.tenantId(),a.deptId(),initiatingAction,targetAction));
+  });
  }
 }
