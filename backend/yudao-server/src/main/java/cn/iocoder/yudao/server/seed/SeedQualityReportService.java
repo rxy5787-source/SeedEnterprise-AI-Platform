@@ -20,7 +20,7 @@ public class SeedQualityReportService {
         this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.routing=routing;this.json=json;
     }
     public record Measurement(long standardItemId,String value,String unit){}
-    public record Report(int expectedVersion,long taskId,int taskVersion,long standardId,String reportNo,String sampleNo,LocalDateTime testedAt,List<Measurement> items,long reviewerDeptId){}
+    public record Report(int expectedVersion,long taskId,int taskVersion,long standardId,String reportNo,String sampleNo,LocalDateTime testedAt,List<Measurement> items,long reviewerDeptId,String draftExecutionId){}
     private record Evaluated(long id,BigDecimal value,String unit,String result){}
     public String submit(String key,long batchId,Report b){
         if(b==null||batchId<=0||b.taskId()<=0||b.standardId()<=0||!valid(b.reportNo())||!valid(b.sampleNo())||b.testedAt()==null||b.testedAt().isAfter(LocalDateTime.now())||b.items()==null||b.items().isEmpty()||b.items().size()>100)
@@ -37,7 +37,7 @@ public class SeedQualityReportService {
             String crop=jdbc.queryForObject("SELECT crop FROM seed_variety WHERE tenant_id=? AND id=?",String.class,a.tenantId(),batch.get("variety_id"));
             Integer applicable=jdbc.queryForObject("SELECT COUNT(*) FROM seed_quality_standard WHERE tenant_id=? AND id=? AND status='ACTIVE' AND crop=? AND effective_date<=? AND (expiry_date IS NULL OR expiry_date>=?)",Integer.class,a.tenantId(),b.standardId(),crop,java.sql.Date.valueOf(b.testedAt().toLocalDate()),java.sql.Date.valueOf(b.testedAt().toLocalDate()));
             if(!Objects.equals(applicable,1)) throw new IllegalArgumentException("STANDARD_INVALID");
-            var definitions=jdbc.queryForList("SELECT id,unit,min_value,max_value,CAST(required AS UNSIGNED) AS mandatory FROM seed_quality_standard_item WHERE tenant_id=? AND standard_id=?",a.tenantId(),b.standardId());
+            var definitions=jdbc.queryForList("SELECT id,metric_name,metric_code,unit,min_value,max_value,CAST(required AS UNSIGNED) AS mandatory FROM seed_quality_standard_item WHERE tenant_id=? AND standard_id=?",a.tenantId(),b.standardId());
             Map<Long,Measurement> supplied=new HashMap<>();
             for(Measurement m:b.items()){
                 if(m==null||supplied.putIfAbsent(m.standardItemId(),m)!=null) throw new IllegalArgumentException("INVALID_INPUT");
@@ -77,6 +77,42 @@ public class SeedQualityReportService {
             workflow.history("report:submit",((Number)batch.get("dept_id")).longValue(),"processing_batch",batchId,"submit_report","PENDING_TEST","PENDING_REVIEW",null);
             long event=workflow.history("report:submit",a.deptId(),"report",id,"submit",null,"PENDING_REVIEW",null);
             workflow.enqueue("report:submit",event,"report",id,"report:review","seed_quality_reviewer",reviewerDept);
+            if(b.draftExecutionId()!=null&&!b.draftExecutionId().isBlank()){
+                long executionId;
+                try{executionId=Long.parseLong(b.draftExecutionId());}catch(NumberFormatException e){throw new IllegalArgumentException("INVALID_INPUT");}
+                var snapshots=jdbc.queryForList("SELECT d.fields_json FROM seed_assistant_draft_snapshot d JOIN seed_assistant_execution e ON e.id=d.execution_id WHERE d.execution_id=? AND d.skill='inspection' AND d.business_id=? AND d.task_id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.status='SUCCEEDED' AND e.operation='draft' FOR UPDATE",executionId,batchId,b.taskId(),a.tenantId(),a.userId(),a.deptId());
+                if(snapshots.size()!=1)throw new org.springframework.security.access.AccessDeniedException("Draft unavailable");
+                try{
+                    var original=json.readTree(String.valueOf(snapshots.get(0).get("fields_json")));
+                    var comparison=json.createObjectNode();
+                    for(String field:List.of("reportNo","sampleNo","testedAt")){
+                        var node=original.get(field);
+                        if(node==null||!node.isTextual()||node.asText().isBlank()){comparison.put(field,"NOT_EXTRACTED");continue;}
+                        boolean equal;
+                        if("testedAt".equals(field)){try{equal=LocalDateTime.parse(node.asText()).equals(b.testedAt());}catch(java.time.format.DateTimeParseException ignored){equal=false;}}
+                        else equal=Objects.equals(node.asText(),"reportNo".equals(field)?b.reportNo():b.sampleNo());
+                        comparison.put(field,equal?"UNCHANGED":"CHANGED");
+                    }
+                    var rows=comparison.putArray("measurements");
+                    var matched=new HashSet<Long>();
+                    for(var metric:original.path("measurements")){
+                        var row=rows.addObject();
+                        String name=metric.path("name").asText(),unit=metric.path("unit").asText();
+                        var candidates=definitions.stream().filter(d->(name.equals(d.get("metric_name"))||name.equals(d.get("metric_code")))&&unit.equals(d.get("unit"))).toList();
+                        if(candidates.size()!=1){row.put("status","UNMATCHED");continue;}
+                        long metricId=((Number)candidates.get(0).get("id")).longValue();
+                        row.put("standardItemId",Long.toString(metricId));
+                        matched.add(metricId);
+                        var finalValue=evaluated.stream().filter(e->e.id()==metricId).findFirst();
+                        if(finalValue.isEmpty()){row.put("status","REMOVED");continue;}
+                        boolean equal;
+                        try{equal=new BigDecimal(metric.path("value").asText()).compareTo(finalValue.get().value())==0;}catch(NumberFormatException ignored){equal=false;}
+                        row.put("status",equal?"UNCHANGED":"CHANGED");
+                    }
+                    comparison.put("unmappedFinalMetrics",evaluated.stream().filter(e->!matched.contains(e.id())).count());
+                    jdbc.update("INSERT INTO seed_assistant_inspection_outcome(execution_id,report_id,tenant_id,comparison_json) VALUES(?,?,?,?)",executionId,id,a.tenantId(),json.writeValueAsString(comparison));
+                }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
+            }
             return Long.toString(id);
         });
     }
