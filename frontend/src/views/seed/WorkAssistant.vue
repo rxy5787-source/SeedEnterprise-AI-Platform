@@ -48,6 +48,20 @@
   </el-dialog>
   <el-button :disabled="busy||sessionBusy||!question.trim()" @click="saveSession">保存工作上下文</el-button>
   <el-button :disabled="busy||sessionBusy" @click="listSessions">历史工作</el-button>
+  <el-button v-if="session" :disabled="busy||sessionBusy" @click="loadRevisions">上下文版本</el-button>
+  <el-dialog v-model="revisionVisible" title="历史上下文版本">
+   <el-alert v-if="revisionError" :title="revisionError" type="warning" :closable="false"/>
+   <el-table :data="revisions" v-loading="sessionBusy">
+    <el-table-column prop="version" label="版本"/>
+    <el-table-column prop="created_at" label="保存时间"/>
+    <el-table-column label="操作"><template #default="{row}">
+     <el-popconfirm title="将历史文本载入编辑区？未保存的当前文本会被替换。" @confirm="restoreRevision(row.version)">
+      <template #reference><el-button :disabled="busy||sessionBusy">载入文本</el-button></template>
+     </el-popconfirm>
+    </template></el-table-column>
+   </el-table>
+   <p>载入不会覆盖数据库版本；核对后主动保存才会创建新版本。</p>
+  </el-dialog>
   <el-dialog v-model="sessionVisible" title="历史工作（仅本人）">
    <el-alert v-if="sessionError" :title="sessionError" type="warning" :closable="false"/>
    <el-table :data="sessions" v-loading="sessionBusy">
@@ -182,6 +196,26 @@ async function loadHistory(){
 }
 type SavedSession={id:string;version:number;updated_at?:string;input_text?:string}
 const session=ref<SavedSession>(),sessions=ref<SavedSession[]>([]),sessionBusy=ref(false),sessionVisible=ref(false),sessionError=ref('')
+const revisionVisible=ref(false),revisionError=ref(''),revisions=ref<{version:number;created_at:string}[]>([])
+async function loadRevisions(){
+ const current=session.value
+ if(!current||busy.value||sessionBusy.value)return
+ sessionBusy.value=true;revisionVisible.value=true;revisionError.value='';revisions.value=[]
+ try{const rows=await request.get<{version:number;created_at:string}[]>({url:'/seed/assistant/sessions/'+current.id+'/revisions'});if(session.value===current&&revisionVisible.value)revisions.value=rows}
+ catch{revisionError.value='历史版本暂不可用'}
+ finally{sessionBusy.value=false}
+}
+async function restoreRevision(version:number){
+ const current=session.value
+ if(!current||busy.value||sessionBusy.value)return
+ sessionBusy.value=true;revisionError.value=''
+ try{
+  const row=await request.get<{input_text:string}>({url:'/seed/assistant/sessions/'+current.id+'/revisions/'+version})
+  if(session.value!==current||!revisionVisible.value||typeof row.input_text!=='string')return
+  question.value=row.input_text;clearDraft();plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';knowledge.value=undefined;guidance.value=undefined;revisionVisible.value=false;notice.value='历史文本已载入，请重新识别需求；尚未保存'
+ }catch{revisionError.value='历史版本不可用'}
+ finally{sessionBusy.value=false}
+}
 async function saveSession(){
  if(busy.value||sessionBusy.value||!question.value.trim())return
  sessionBusy.value=true;error.value=''
