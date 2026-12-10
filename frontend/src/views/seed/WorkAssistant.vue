@@ -32,7 +32,21 @@
    </el-table>
    <p>正常返回仅表示接口执行结束，不代表业务已保存。结果未知的操作请重新核对，不会自动重放。</p>
   </el-dialog>
-  <el-button :disabled="busy" @click="reset">重新开始</el-button>
+  <el-button :disabled="busy||sessionBusy||!question.trim()" @click="saveSession">保存工作上下文</el-button>
+  <el-button :disabled="busy||sessionBusy" @click="listSessions">历史工作</el-button>
+  <el-dialog v-model="sessionVisible" title="历史工作（仅本人）">
+   <el-alert v-if="sessionError" :title="sessionError" type="warning" :closable="false"/>
+   <el-table :data="sessions" v-loading="sessionBusy">
+    <el-table-column prop="id" label="会话编号"/>
+    <el-table-column prop="updated_at" label="更新时间"/>
+    <el-table-column label="操作"><template #default="{row}">
+     <el-button :disabled="busy||sessionBusy" @click="restoreSession(row.id)">恢复</el-button>
+     <el-popconfirm title="确认删除此工作上下文？" @confirm="deleteSession(row)"><template #reference><el-button :disabled="busy||sessionBusy">删除</el-button></template></el-popconfirm>
+    </template></el-table-column>
+   </el-table>
+   <p>恢复后须重新识别需求和校验任务权限，不恢复旧模型回答或授权证据。</p>
+  </el-dialog>
+  <el-button :disabled="busy||sessionBusy" @click="reset">重新开始</el-button>
   <el-button :disabled="busy" @click="showStats=!showStats">业务统计</el-button>
   <StatisticsPanel v-if="showStats" :allowed-kinds="['production','processing','quality','receipt']"/>
   <el-alert v-if="phase!=='idle'" :title="phaseLabels[phase]+' · 本次工作已调用 '+calls+' / 20 次接口'" type="info" :closable="false"/>
@@ -143,6 +157,43 @@ async function loadHistory(){
  catch{if(token===historyEpoch)historyError.value='执行记录暂不可用'}
  finally{if(token===historyEpoch)historyBusy.value=false}
 }
+type SavedSession={id:string;version:number;updated_at?:string;input_text?:string}
+const session=ref<SavedSession>(),sessions=ref<SavedSession[]>([]),sessionBusy=ref(false),sessionVisible=ref(false),sessionError=ref('')
+async function saveSession(){
+ if(busy.value||sessionBusy.value||!question.value.trim())return
+ sessionBusy.value=true;error.value=''
+ const current=session.value,text=question.value
+ try{
+  const data={text,version:current?.version}
+  const result=current?await request.put<SavedSession>({url:'/seed/assistant/sessions/'+current.id,data}):await request.post<SavedSession>({url:'/seed/assistant/sessions',data})
+  if(question.value===text&&session.value===current){session.value=result;notice.value='工作上下文已保存'}
+ }catch{error.value='保存失败，请检查会话版本或重新打开'}
+ finally{sessionBusy.value=false}
+}
+async function listSessions(){
+ if(sessionBusy.value)return
+ sessionVisible.value=true;sessionBusy.value=true;sessionError.value='';sessions.value=[]
+ try{sessions.value=await request.get<SavedSession[]>({url:'/seed/assistant/sessions'})}
+ catch{sessionError.value='历史工作暂不可用'}
+ finally{sessionBusy.value=false}
+}
+async function restoreSession(id:string){
+ if(busy.value||sessionBusy.value)return
+ sessionBusy.value=true;sessionError.value=''
+ try{
+  const row=await request.get<SavedSession>({url:'/seed/assistant/sessions/'+id})
+  if(!sessionVisible.value||typeof row.input_text!=='string')return
+  reset();question.value=row.input_text;session.value=row;sessionVisible.value=false;notice.value='上下文已恢复，请重新识别工作需求'
+ }catch{sessionError.value='会话不可用'}
+ finally{sessionBusy.value=false}
+}
+async function deleteSession(row:SavedSession){
+ if(busy.value||sessionBusy.value)return
+ sessionBusy.value=true;sessionError.value=''
+ try{await request.delete({url:'/seed/assistant/sessions/'+row.id,params:{version:row.version}});sessions.value=sessions.value.filter(s=>s.id!==row.id);if(session.value?.id===row.id)session.value=undefined}
+ catch{sessionError.value='删除失败，请刷新历史记录'}
+ finally{sessionBusy.value=false}
+}
 let epoch=0
 let retryAction:((token:number)=>Promise<void>)|undefined
 let retryPhase:Phase='idle'
@@ -157,7 +208,7 @@ async function run(action:(token:number)=>Promise<void>,kind:Phase='planning'){
 function retry(){if(retryAction)void run(retryAction,retryPhase)}
 watch(question,()=>{if(!busy.value){clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
 function clearDraft(){draft.value=undefined;supplement.value=''}
-function reset(){calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function reset(){session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
 function identify(){return run(async token=>{guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
 function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
