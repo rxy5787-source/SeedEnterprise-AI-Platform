@@ -1,0 +1,55 @@
+package cn.iocoder.yudao.server.seed;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.AccessDeniedException;
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/seed")
+public class SeedDraftController {
+    private final SeedAccess access;
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+    public SeedDraftController(SeedAccess access,JdbcTemplate jdbc,ObjectMapper json){
+        this.access=access;this.jdbc=jdbc;this.json=json;
+    }
+    public record Draft(long taskId,String text){}
+    @PostMapping("/production-batches/{id}/ai-draft")
+    public CommonResult<Map> draft(@PathVariable("id") long id,@RequestBody Draft body){
+        return CommonResult.success(SeedErrors.invoke(()->generate(id,body)));
+    }
+    private Map generate(long id,Draft body){
+        var actor=access.require("processing:complete");
+        if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
+            throw new IllegalArgumentException("INVALID_INPUT");
+        authorize(actor,id,body.taskId());
+        String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
+        if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
+        try{
+            var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/draft/generate"))
+                .timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token)
+                .header("Content-Type","application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("skill","processing","text",body.text())))).build();
+            var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
+            try(var stream=response.body()){
+                byte[] bytes=stream.readNBytes(65537);
+                if(response.statusCode()!=200||bytes.length>65536)throw new IllegalArgumentException("INVALID_INPUT");
+                var result=json.readValue(bytes,Map.class);
+                authorize(access.require("processing:complete"),id,body.taskId());
+                return result;
+            }
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
+        catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
+    }
+    private void authorize(SeedAccess.Actor actor,long id,long taskId){
+        var rows=jdbc.queryForList("SELECT candidate_role FROM seed_task WHERE tenant_id=? AND id=? AND biz_type='production_batch' AND biz_id=? AND action='processing:complete' AND status='CLAIMED' AND assignee_id=? AND candidate_dept_id=?",actor.tenantId(),taskId,id,actor.userId(),actor.deptId());
+        if(rows.size()!=1||!actor.roles().contains(rows.get(0).get("candidate_role")))throw new AccessDeniedException("Task unavailable");
+    }
+}
