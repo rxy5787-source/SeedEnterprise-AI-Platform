@@ -49,17 +49,18 @@ const deptField=computed(()=>a.value==='harvest:complete'?'processingDeptId':a.v
 let openedAt=performance.now(),usedAI=false
 const usage=useDraftUsage()
 const usageId=usage.executionId
+const assistantExecutionId=ref('')
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiToken=0
 watch(records,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(()=>props.task.id,()=>{openedAt=performance.now();usedAI=false;usage.reset();tracked=[];aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false;aiText.value='';aiNotice.value='';records.value=[blank()]})
+watch(()=>props.task.id,()=>{openedAt=performance.now();usedAI=false;usage.reset();assistantExecutionId.value='';tracked=[];aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false;aiText.value='';aiNotice.value='';records.value=[blank()]})
 onBeforeUnmount(()=>{aiToken++})
 type FieldRow=ReturnType<typeof blank>
 let tracked:{row:FieldRow;index:number;original:FieldRow}[]=[]
 function finalFields(){const out:Record<string,string>={};for(const t of tracked){const row=records.value.find(r=>r===t.row);for(const k of ['recordType','occurredAt','description'] as const)if(t.original[k])out[t.index+':'+k]=row?.[k]??''}return out}
-async function discardDraft(){try{await usage.report('DISCARDED');records.value=records.value.filter(r=>!tracked.some(t=>t.row===r));tracked=[];if(!records.value.length)records.value=[blank()];aiApplied.value=false;aiConfirmed.value=false}catch{aiNotice.value='反馈失败，请重试'}}
+async function discardDraft(){try{await usage.report('DISCARDED');assistantExecutionId.value='';records.value=records.value.filter(r=>!tracked.some(t=>t.row===r));tracked=[];if(!records.value.length)records.value=[blank()];aiApplied.value=false;aiConfirmed.value=false}catch{aiNotice.value='反馈失败，请重试'}}
 async function generateRecords(){
- if(usageId.value){aiNotice.value='请先提交或放弃当前AI草稿';return}
+ if(usageId.value||assistantExecutionId.value){aiNotice.value='请先提交或放弃当前AI草稿';return}
  if(aiLoading.value||props.task.status!=='CLAIMED'||a.value!=='harvest:complete')return
  const token=++aiToken,initial=JSON.stringify(records.value)
  aiLoading.value=true;aiNotice.value=''
@@ -81,6 +82,7 @@ function applyDraft(draft:AssistantDraft){
   const baseline:Record<string,string>={}
   for(const t of tracked)for(const k of ['recordType','occurredAt','description'] as const)if(t.original[k])baseline[t.index+':'+k]=t.original[k]
   if(Object.keys(baseline).length)usedAI=true
+  assistantExecutionId.value=draft.draftExecutionId||''
   usage.capture(draft.executionId,baseline)
   aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...(draft.missing||[])].join('；')
@@ -101,7 +103,7 @@ async function save(){
  case 'exception:decide':path='exceptions/'+t.biz_id+'/decide';Object.assign(data,{decision:d,reason:reason.value,qualityDeptId:'0'});break
  case 'harvest:complete':
   if(!batchNo.value.trim()||!/^\d{1,15}(\.\d{1,3})?$/.test(quantity.value)||Number(quantity.value)<=0||!harvestDate.value||!records.value.length||records.value.some(r=>!r.recordType.trim()||!r.occurredAt||r.occurredAt.slice(0,10)>harvestDate.value||!r.description.trim())){error.value='请填写有效收获信息及田间记录';return}
-  path='plans/'+t.biz_id+'/harvest';Object.assign(data,{batchNo:batchNo.value,quantity:quantity.value,harvestDate:harvestDate.value,fieldRecords:records.value});break
+  path='plans/'+t.biz_id+'/harvest';Object.assign(data,{batchNo:batchNo.value,quantity:quantity.value,harvestDate:harvestDate.value,fieldRecords:records.value});if(assistantExecutionId.value){data.draftExecutionId=assistantExecutionId.value;data.draftRowMapping=tracked.map(t=>records.value.findIndex(row=>row===t.row))}break
  default:return
  }
  if(deptField.value)data[deptField.value]=dept.value
