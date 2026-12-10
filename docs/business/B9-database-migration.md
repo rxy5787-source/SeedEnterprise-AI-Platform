@@ -12,7 +12,7 @@ python scripts/migrate_seed_business.py
 python scripts/migrate_seed_business.py --apply
 ```
 
-第一条只读检查；第二条要求输入数据库名称确认。迁移清单包含 V001 至 V022，排除已退役的 V002__seed_workflow_support.sql。
+第一条只读检查；第二条要求输入数据库名称确认。迁移清单包含 V001 至 V023，排除已退役的 V002__seed_workflow_support.sql。
 manual/seed_role_init.sql 不属于自动迁移，需明确目标租户并独立审核执行，不自动分配员工角色。
 
 ## 已有环境
@@ -27,3 +27,5 @@ MySQL DDL 隐式提交，不能保证整批回滚。APPLYING 表示可能部分�
 ## B10 待验证
 空库完整迁移、重复执行、历史 checksum 变化、失败恢复、并发锁、已有库保护、角色初始化及业务端到端。
 本说明不代表上述验收已通过。
+
+统一启动使用 `python scripts/migrate_seed_business.py --require-current`，仅检查台账与文件校验值，不证明实际表结构完整。V023须配置部门流转规则。
