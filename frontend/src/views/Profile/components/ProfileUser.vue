@@ -71,7 +71,7 @@ const getUserInfo = async () => {
 watch(
   () => userStore.getUser.avatar,
   (newAvatar) => {
-    if (newAvatar && userInfo.value) {
+    if (userInfo.value) {
       userInfo.value.avatar = newAvatar
     }
   }
