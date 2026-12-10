@@ -145,7 +145,7 @@ async function loadAssistant(){
 }
 type OutcomeScene={skill:string;samples:number;truncated:boolean;invalidSamples:number;fields:Record<string,Record<string,number>>}
 const outcomes=ref<OutcomeScene[]>([]),outcomeBusy=ref(false),outcomeError=ref('')
-const outcomeStates=[{key:'UNCHANGED',label:'一致'},{key:'CHANGED',label:'修改'},{key:'NOT_EXTRACTED',label:'未提取'},{key:'REMOVED',label:'移除'},{key:'RETAINED',label:'保留'},{key:'UNMATCHED',label:'未匹配'},{key:'UNMAPPED_FINAL',label:'最终未映射'}]
+const outcomeStates=[{key:'UNCHANGED',label:'一致'},{key:'CHANGED',label:'修改'},{key:'NOT_EXTRACTED',label:'未提取'},{key:'REMOVED',label:'移除'},{key:'RETAINED',label:'保留'},{key:'UNMATCHED',label:'未匹配'},{key:'DUPLICATE',label:'重复指标'},{key:'UNMAPPED_FINAL',label:'最终未映射'}]
 function outcomeRows(scene:OutcomeScene){return Object.entries(scene.fields).map(([field,counts])=>({field,counts}))}
 async function loadOutcomes(){
  if(outcomeBusy.value)return
