@@ -43,3 +43,25 @@ def retrieve(tenant, owner, department, question):
                        "startChar":row["start_char"],"endChar":row["end_char"],
                        "excerpt":row["excerpt"],"score":round(score,4)})
     return result
+
+def authorize_evidence(tenant, owner, department, evidence):
+    if any(type(v) is not int or v<=0 for v in (tenant,owner,department)):
+        raise ValueError("INVALID_INPUT")
+    if not isinstance(evidence,list) or len(evidence)>5:
+        raise ValueError("INVALID_INPUT")
+    with closing(database()) as conn:
+        for item in evidence:
+            if not isinstance(item,dict):
+                return False
+            library,document,digest=(item.get(k) for k in ("libraryId","documentId","contentHash"))
+            if not all(isinstance(v,str) and v.isdigit() and 0<int(v)<2**63 for v in (library,document)) or not isinstance(digest,str) or len(digest)!=64:
+                return False
+            row=conn.execute("""
+                SELECT 1 FROM document d JOIN library l ON l.id=d.library_id
+                LEFT JOIN library_share s ON s.library_id=l.id
+                WHERE l.tenant=? AND l.id=? AND d.id=? AND d.content_hash=?
+                AND (l.owner=? OR s.scope='TENANT' OR (s.scope='DEPARTMENT' AND s.dept_id=?))
+            """,(tenant,int(library),int(document),digest,owner,department)).fetchone()
+            if not row:
+                return False
+    return True
