@@ -13,9 +13,11 @@ def generate_draft(text, skill):
         "仅返回JSON对象，字段必须属于以下白名单，缺失字段省略，不输出业务ID或提交指令："
         + json.dumps(spec["fields"], ensure_ascii=False)
     )
+    if skill == "field_records":
+        prompt += "。records为数组，每项仅含recordType、occurredAt、description。每项独立农事活动一行，最多50行。occurredAt仅在明确完整日期和时间时使用YYYY-MM-DDTHH:mm:ss，否则省略，禁止补造时间。保留实际活动细节，不推断农药、用量或操作结果。"
     for attempt in range(2):
         body = {"model": "qwen3:1.7b", "stream": False, "format": "json", "think": False,
-                "options": {"temperature": 0, "num_predict": 1024},
+                "options": {"temperature": 0, "num_predict": 4096 if skill == "field_records" else 1024},
                 "messages": [{"role": "system", "content": prompt + (" 上次输出不符合契约，请修正格式。" if attempt else "")},
                              {"role": "user", "content": text}]}
         req = urllib.request.Request("http://127.0.0.1:11434/api/chat",
