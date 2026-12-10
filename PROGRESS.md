@@ -130,3 +130,8 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - 6b0beee：迁移程序新增只读 --require-current 门槛；ac725d8：统一启动器直接使用 Node/Vite 并固定 API 地址。
 - 核对 Java 48180、RAG 48181、Agent 48182、Vue 45173、Ollama 11434/48134 源码配置；V001–V023 清单已包含 V023。
 - 未运行启动器或迁移；台账检查不等于实际结构校验。下一步整理最终 B9 检查点与 B10 验收清单，保留所有未验证事项。
+
+## B9 最终交接（2026-12-11）
+- 新增 docs/business/B9-final-checkpoint.md 与 B10-acceptance.md，汇总源码交付、遗留实现、12类验收任务和24项AI用例。
+- B9集中开发批次结束，不代表功能或验收完成；B10待执行，优先核对最新CI、完整构建及隔离迁移，再修复阻塞。B11未开始。
+- 本轮仅文档提交，未运行测试、未修改main或本地数据库。
