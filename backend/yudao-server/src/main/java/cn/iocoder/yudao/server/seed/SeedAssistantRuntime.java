@@ -37,6 +37,14 @@ public class SeedAssistantRuntime {
     @SuppressWarnings("unchecked") T wrapped=(T)cn.iocoder.yudao.framework.common.pojo.CommonResult.success(mutable);
     result=wrapped;
    }
+   if("knowledge".equals(operation)&&result instanceof cn.iocoder.yudao.framework.common.pojo.CommonResult<?> response&&response.getData() instanceof Map<?,?> data){
+    int count=data.get("citationIds") instanceof List<?> ids?ids.size():0;
+    jdbc.update("UPDATE seed_assistant_execution SET citation_count=? WHERE id=? AND tenant_id=? AND actor_id=?",count,id,actor.tenantId(),actor.userId());
+    @SuppressWarnings("unchecked") Map<String,Object> mutable=new java.util.LinkedHashMap<>((Map<String,Object>)data);
+    mutable.put("knowledgeExecutionId",Long.toString(id));
+    @SuppressWarnings("unchecked") T wrapped=(T)cn.iocoder.yudao.framework.common.pojo.CommonResult.success(mutable);
+    result=wrapped;
+   }
    outcome="SUCCEEDED";
    return result;
   }finally{
@@ -53,6 +61,23 @@ public class SeedAssistantRuntime {
    """,selected,id,a.tenantId(),a.userId(),a.deptId());
   var rows=jdbc.queryForList("SELECT f.selected_skill FROM seed_assistant_route_feedback f JOIN seed_assistant_execution e ON e.id=f.execution_id WHERE e.id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=?",id,a.tenantId(),a.userId(),a.deptId());
   if(rows.size()!=1||!selected.equals(rows.get(0).get("selected_skill")))throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409,"反馈不可用或已记录其他选择");
+ }
+ public void knowledgeFeedback(long id,String verdict,String citation){
+  var a=access.current();
+  if(!java.util.Set.of("HELPFUL","UNHELPFUL","INCORRECT").contains(verdict)||!java.util.Set.of("SUPPORTED","UNSUPPORTED","NOT_CHECKED").contains(citation))throw new IllegalArgumentException("INVALID_INPUT");
+  jdbc.update("""
+   INSERT INTO seed_assistant_knowledge_feedback(execution_id,verdict,citation_verdict)
+   SELECT id,?,? FROM seed_assistant_execution
+   WHERE id=? AND tenant_id=? AND actor_id=? AND dept_id=? AND operation='knowledge' AND status='SUCCEEDED'
+   AND citation_count IS NOT NULL AND (citation_count>0 OR ?='NOT_CHECKED')
+   ON DUPLICATE KEY UPDATE execution_id=execution_id
+   """,verdict,citation,id,a.tenantId(),a.userId(),a.deptId(),citation);
+  var rows=jdbc.queryForList("SELECT f.verdict,f.citation_verdict FROM seed_assistant_knowledge_feedback f JOIN seed_assistant_execution e ON e.id=f.execution_id WHERE e.id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=?",id,a.tenantId(),a.userId(),a.deptId());
+  if(rows.size()!=1||!verdict.equals(rows.get(0).get("verdict"))||!citation.equals(rows.get(0).get("citation_verdict")))throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409,"反馈不可用或已记录");
+ }
+ public List<Map<String,Object>> knowledgeMetrics(){
+  var a=access.current();
+  return jdbc.queryForList("SELECT f.verdict,f.citation_verdict,COUNT(*) AS sample_count FROM seed_assistant_knowledge_feedback f JOIN seed_assistant_execution e ON e.id=f.execution_id WHERE e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.started_at>=CURRENT_TIMESTAMP(3)-INTERVAL 7 DAY GROUP BY f.verdict,f.citation_verdict",a.tenantId(),a.userId(),a.deptId());
  }
  public Map<String,Object> routeMetrics(){
   var a=access.current();
