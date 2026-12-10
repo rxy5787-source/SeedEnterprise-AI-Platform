@@ -1,6 +1,7 @@
 <template>
   <SeedPage title="效果评估中心" description="基于实际问答记录观察技术表现、用户反馈和业务使用" :loading="busy" :error="error">
     <template #actions><el-button :loading="busy" @click="load"><Icon icon="ep:refresh" />刷新统计</el-button></template>
+    <BusinessEvaluation/>
     <template v-if="data">
       <el-alert :title="'统计范围：' + data.scope" description="累计已保存记录，不包含失败请求及未保存的旧接口调用。" type="info" :closable="false" />
       <el-empty v-if="!data.total.turns" description="暂无问答记录，请先使用智能问答或业务助手"><RouterLink to="/ai-qa">前往智能问答</RouterLink></el-empty>
@@ -47,6 +48,7 @@
   </SeedPage>
 </template>
 <script setup lang="ts">
+import BusinessEvaluation from './BusinessEvaluation.vue'
 import SeedPage from './components/SeedPage.vue'
 import SeedPanel from './components/SeedPanel.vue'
 import SeedMetric from './components/SeedMetric.vue'
