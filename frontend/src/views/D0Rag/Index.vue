@@ -287,8 +287,14 @@ onMounted(() => run('正在加载知识库…', async () => {
   const requested = Number(route.query.library)
   selected.value = libraries.value.find((item) => item.id === requested)?.id ?? libraries.value[0]?.id
   if (selected.value !== undefined) {
-    if (askOnly.value) await refreshSessions()
-    else await refreshDocuments()
+    if (askOnly.value) {
+      await refreshSessions()
+      const session = Number(route.query.session)
+      if (sessions.value.some(item => item.id === session)) {
+        turns.value = await request<Turn[]>(sessionPath() + '/' + session)
+        activeSession.value = session
+      }
+    } else await refreshDocuments()
   }
 }))
 </script>
