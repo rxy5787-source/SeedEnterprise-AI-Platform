@@ -115,10 +115,16 @@ public class SeedProductionService {
     }
 
 
-    public record Harvest(int expectedVersion,long taskId,int taskVersion,String batchNo,String quantity,LocalDate harvestDate,long processingDeptId){}
+    public record FieldRecord(String recordType,java.time.LocalDateTime occurredAt,String description){}
+    public record Harvest(int expectedVersion,long taskId,int taskVersion,String batchNo,String quantity,LocalDate harvestDate,long processingDeptId,java.util.List<FieldRecord> fieldRecords){}
     public String harvest(String key,long id,Harvest body){
         if(body==null||id<=0||body.taskId()<=0||body.processingDeptId()<=0||body.batchNo()==null||body.batchNo().isBlank()||body.batchNo().length()>64||body.harvestDate()==null||body.harvestDate().isAfter(LocalDate.now()))
             throw new IllegalArgumentException("INVALID_INPUT");
+        if(body.fieldRecords()==null||body.fieldRecords().isEmpty()||body.fieldRecords().size()>200) throw new IllegalArgumentException("INVALID_INPUT");
+        for(FieldRecord f:body.fieldRecords()){
+            if(f==null||f.recordType()==null||f.recordType().isBlank()||f.recordType().length()>32||f.occurredAt()==null||f.occurredAt().toLocalDate().isAfter(body.harvestDate())||f.description()==null||f.description().isBlank()||f.description().length()>4000)
+                throw new IllegalArgumentException("INVALID_INPUT");
+        }
         var qty=SeedRules.quantity(body.quantity(),true);
         var actor=access.require("harvest:complete");
         return idem.execute("harvest:complete",key,encode(java.util.List.of(id,body)),()->{
@@ -137,6 +143,7 @@ public class SeedProductionService {
                 Object[] args={actor.tenantId(),actor.deptId(),Long.toString(actor.userId()),body.batchNo(),id,qty,java.sql.Date.valueOf(body.harvestDate()),actor.userId()};
                 for(int i=0;i<args.length;i++)ps.setObject(i+1,args[i]);return ps;},holder);
             long batchId=Objects.requireNonNull(holder.getKey()).longValue();
+            for(FieldRecord f:body.fieldRecords()) jdbc.update("INSERT INTO seed_field_record(tenant_id,dept_id,creator,batch_id,record_type,occurred_at,description) VALUES(?,?,?,?,?,?,?)",actor.tenantId(),actor.deptId(),Long.toString(actor.userId()),batchId,f.recordType(),java.sql.Timestamp.valueOf(f.occurredAt()),f.description());
             int n=jdbc.update("UPDATE seed_production_plan SET status=?,version=version+1,updater=? WHERE tenant_id=? AND id=? AND version=?",next,Long.toString(actor.userId()),actor.tenantId(),id,body.expectedVersion());
             if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
             workflow.finish("harvest:complete",body.taskId(),body.taskVersion(),"plan",id);
@@ -147,4 +154,28 @@ public class SeedProductionService {
         });
     }
 
+
+    public record Edit(int expectedVersion,Plan plan){}
+    public String edit(String key,long id,Edit request){
+        if(request==null||id<=0||request.plan()==null) throw new IllegalArgumentException("INVALID_INPUT");
+        Plan b=request.plan();
+        if(b.planNo()==null||b.planNo().isBlank()||b.planNo().length()>64||b.varietyId()<=0||b.siteId()<=0||b.startDate()==null||b.endDate()==null||b.endDate().isBefore(b.startDate())) throw new IllegalArgumentException("INVALID_INPUT");
+        var qty=SeedRules.quantity(b.quantity(),true);
+        var a=access.require("plan:write");
+        return idem.execute("plan:write",key,encode(java.util.List.of("edit",id,request)),()->ownPlan(a,id),()->{
+            var row=jdbc.queryForMap("SELECT status,version,dept_id FROM seed_production_plan WHERE tenant_id=? AND id=? FOR UPDATE",a.tenantId(),id);
+            access.requireOwnDepartment(a,a.tenantId(),number(row,"dept_id"));
+            SeedRules.version(((Number)row.get("version")).intValue(),request.expectedVersion());
+            String state=(String)row.get("status");
+            if(!java.util.Set.of("DRAFT","RETURNED").contains(state)) throw new IllegalArgumentException("STATE_CONFLICT");
+            for(String table:new String[]{"seed_variety","seed_site"}){
+                long master=table.equals("seed_variety")?b.varietyId():b.siteId();
+                if(!"ACTIVE".equals(jdbc.queryForObject("SELECT status FROM "+table+" WHERE tenant_id=? AND id=? FOR UPDATE",String.class,a.tenantId(),master))) throw new IllegalArgumentException("STATE_CONFLICT");
+            }
+            int n=jdbc.update("UPDATE seed_production_plan SET plan_no=?,variety_id=?,site_id=?,planned_qty=?,start_date=?,end_date=?,version=version+1,updater=? WHERE tenant_id=? AND id=? AND version=?",b.planNo(),b.varietyId(),b.siteId(),qty,java.sql.Date.valueOf(b.startDate()),java.sql.Date.valueOf(b.endDate()),Long.toString(a.userId()),a.tenantId(),id,request.expectedVersion());
+            if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
+            workflow.history("plan:write",a.deptId(),"plan",id,"edit",state,state,null);
+            return Long.toString(id);
+        });
+    }
 }
