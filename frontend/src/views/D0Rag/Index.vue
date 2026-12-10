@@ -93,7 +93,7 @@
           <main class="chat-main">
             <header class="chat-heading"><div><strong>{{ sessions.find(s => s.id === activeSession)?.title || '新会话' }}</strong><p class="muted">{{ currentLibrary?.name }} · 知识库问答</p></div><el-tag effect="plain" type="info">原文溯源</el-tag></header>
             <div class="chat-scroll" ref="chatScroll">
-            <div v-if="!turns.length" class="chat-welcome"><h2>有什么业务问题需要查询？</h2><p class="muted">基于当前知识库回答，并提供原文依据。每次提问独立检索，请写明对象。</p><div class="suggestions"><el-button v-for="prompt in prompts" :key="prompt" :disabled="busy" @click="question = prompt">{{ prompt }}</el-button></div></div>
+            <div v-if="!turns.length && !pendingQuestion" class="chat-welcome"><h2>有什么业务问题需要查询？</h2><p class="muted">基于当前知识库回答，并提供原文依据。每次提问独立检索，请写明对象。</p><div class="suggestions"><el-button v-for="prompt in prompts" :key="prompt" :disabled="busy" @click="question = prompt">{{ prompt }}</el-button></div></div>
             <article v-for="turn in turns" :key="turn.id" class="chat-turn">
               <div class="chat-user"><p class="chat-question">{{ turn.question }}</p></div>
               <div class="answer-label"><Icon icon="ep:chat-dot-round" /> AI 助手</div>
@@ -142,7 +142,7 @@
 import SeedPage from '@/views/SeedProduct/components/SeedPage.vue'
 import SeedPanel from '@/views/SeedProduct/components/SeedPanel.vue'
 import SeedMetric from '@/views/SeedProduct/components/SeedMetric.vue'
-import { getAccessToken, getTenantId, removeToken } from '@/utils/auth'
+import { getAccessToken, getTenantId } from '@/utils/auth'
 import { useUserStore } from '@/store/modules/user'
 import { seedAccess, seedProductEnabled } from '@/router/seedProduct'
 
@@ -216,8 +216,8 @@ const importStatus = ref('')
 const result = ref<Answer>()
 
 function relogin() {
-  removeToken()
-  window.location.assign('/login?redirect=%2Fd0-rag')
+  user.clearSession()
+  window.location.assign('/login?redirect=' + encodeURIComponent(askOnly.value ? '/ai-qa' : '/d0-rag'))
 }
 
 async function request<T>(path: string, body?: BodyInit, contentType?: string): Promise<T> {
@@ -225,7 +225,7 @@ async function request<T>(path: string, body?: BodyInit, contentType?: string): 
   const tenant = getTenantId()
   if (!token || !tenant) {
     sessionExpired.value = true
-    throw new Error('请登录芋道并选择租户后重试。')
+    throw new Error('请重新登录企业工作台后重试。')
   }
   const headers: Record<string, string> = {
     Authorization: 'Bearer ' + token,
@@ -247,7 +247,7 @@ async function request<T>(path: string, body?: BodyInit, contentType?: string): 
     throw new Error('登录已失效或当前租户不可访问，请重新登录。')
   }
   if (response.status === 502) {
-    throw new Error('本地模型或芋道服务暂不可用，请恢复服务后重试。')
+    throw new Error('本地模型或系统服务暂不可用，请恢复服务后重试。')
   }
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('知识库服务响应异常，请稍后重试。')
@@ -305,7 +305,7 @@ async function createSession() {
   turns.value = []
   sessions.value = await request<Session[]>(sessionPath())
 }
-function newSession() { return run('正在创建会话…', createSession) }
+function newSession() { return run('正在创建会话…', async () => { await createSession(); question.value = '' }) }
 function openSession(id: number) {
   return run('正在读取历史…', async () => {
     const history = await request<Turn[]>(sessionPath() + '/' + id)
@@ -316,6 +316,7 @@ function openSession(id: number) {
   })
 }
 function sendTurn() {
+  if (!question.value.trim() || selected.value === undefined || busy.value) return
   return run('正在检索并生成回答…', async () => {
     if (activeSession.value === undefined) await createSession()
     pendingQuestion.value = question.value
@@ -337,6 +338,7 @@ function rate(turn: Turn, feedback: 'helpful' | 'unhelpful') {
 }
 
 function create() {
+  if (!canManage.value || !name.value.trim() || busy.value) return
   return run('正在创建知识库…', async () => {
     const item = await request<{ id: number }>('', JSON.stringify({ name: name.value, category: category.value, description: description.value }), 'application/json')
     libraries.value = await request<Item[]>('')
@@ -354,8 +356,10 @@ function create() {
 
 function upload() {
   const input = !askOnly.value && seedProductEnabled ? assetFileInput.value : fileInput.value
+  if (!canManage.value || selected.value === undefined || busy.value) return
   const file = input?.files?.[0]
   if (!file) { error.value = '请先选择文档'; return }
+  if (!/\.(txt|md)$/i.test(file.name) || !file.size || file.size > 65536) { error.value = '请选择非空 TXT 或 Markdown 文件，最多 64 KiB'; return }
   return run('正在上传、解析并生成向量…', async () => {
     importStatus.value = ''
     const info = await request<{ chunks: number; dimensions: number }>(
@@ -378,7 +382,7 @@ function ask() {
   })
 }
 
-onMounted(() => run('正在加载知识库…', async () => {
+function initialize() { return run('正在加载知识库…', async () => {
   libraries.value = await request<Item[]>('')
   const saved = askOnly.value ? rememberedChat() : {}
   const requested = Number(route.query.library ?? saved.library)
@@ -390,7 +394,14 @@ onMounted(() => run('正在加载知识库…', async () => {
       rememberChat()
     } else if (!seedProductEnabled) await refreshDocuments()
   }
-}))
+}) }
+onMounted(initialize)
+watch(() => [route.name, route.query.library, route.query.session], async () => {
+  if (route.name !== 'SeedAsk' && route.name !== 'SeedKnowledge') return
+  if (busy.value) { await new Promise<void>(resolve => { const stop = watch(busy, value => { if (!value) { stop(); resolve() } }) }) }
+  assetDetail.value = false
+  await initialize()
+})
 </script>
 
 <style scoped>
