@@ -34,4 +34,16 @@ public class SeedOperationTimingController {
    return true;
   }));
  }
+ public record PlanSample(long planId,String mode,long elapsedMs){}
+ @PostMapping("/plan")
+ public CommonResult<Boolean> plan(@RequestBody PlanSample body){
+  return CommonResult.success(SeedErrors.invoke(()->{
+   var actor=access.require("plan:write");
+   if(body==null||body.mode()==null||!Set.of("MANUAL","AI_ASSISTED").contains(body.mode())||body.elapsedMs()<1||body.elapsedMs()>3600000)throw new IllegalArgumentException("INVALID_INPUT");
+   var rows=jdbc.queryForList("SELECT id FROM seed_production_plan WHERE tenant_id=? AND id=? AND dept_id=? AND creator=?",actor.tenantId(),body.planId(),actor.deptId(),Long.toString(actor.userId()));
+   if(rows.size()!=1)throw new AccessDeniedException("Plan unavailable");
+   jdbc.update("INSERT INTO seed_plan_timing(tenant_id,actor_id,plan_id,mode,elapsed_ms) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",actor.tenantId(),actor.userId(),body.planId(),body.mode(),body.elapsedMs());
+   return true;
+  }));
+ }
 }
