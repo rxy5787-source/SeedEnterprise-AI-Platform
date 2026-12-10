@@ -24,4 +24,9 @@ public class SeedProductionController {
     public CommonResult<String> harvest(@PathVariable("id") long id,@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Harvest body){
         return CommonResult.success(SeedErrors.invoke(()->service.harvest(key,id,body)));
     }
+
+    @PutMapping("/{id}")
+    public CommonResult<String> edit(@PathVariable("id") long id,@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Edit body){
+        return CommonResult.success(SeedErrors.invoke(()->service.edit(key,id,body)));
+    }
 }
