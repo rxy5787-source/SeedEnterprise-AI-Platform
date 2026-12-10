@@ -58,6 +58,18 @@ public class SeedDraftController {
             return result;
         }));
     }
+    @PostMapping("/plans/{id}/field-records/ai-draft")
+    public CommonResult<Map> fieldDraft(@PathVariable("id") long id,@RequestBody Draft body){
+        return CommonResult.success(SeedErrors.invoke(()->{
+            var actor=access.require("harvest:complete");
+            if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
+                throw new IllegalArgumentException("INVALID_INPUT");
+            authorizeTask(actor,id,body.taskId(),"plan","harvest:complete");
+            Map result=call("field_records",body.text());
+            authorizeTask(access.require("harvest:complete"),id,body.taskId(),"plan","harvest:complete");
+            return result;
+        }));
+    }
     private Map call(String skill,String text){
         String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
         if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
