@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS library_share (
  dept_id INTEGER,
  CHECK((scope='TENANT' AND dept_id IS NULL) OR (scope='DEPARTMENT' AND dept_id>0))
 );
+CREATE TABLE IF NOT EXISTS library_share_audit (
+ id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id),
+ tenant TEXT NOT NULL, actor TEXT NOT NULL, old_scope TEXT NOT NULL,
+ old_dept INTEGER, new_scope TEXT NOT NULL, new_dept INTEGER,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS shared_chat_turn (
+ id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id),
+ tenant TEXT NOT NULL, actor TEXT NOT NULL, question TEXT NOT NULL,
+ answer_json TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_shared_turn_actor ON shared_chat_turn(tenant,actor,library_id,id);
 CREATE TABLE IF NOT EXISTS chat_session (
  id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id),
  title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -253,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
                         "INSERT INTO library(tenant,owner,name,description,category,created_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
                         (*identity, name.strip(), description.strip(), category))
                     return {"id": cursor.lastrowid}
-            shared_read = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/shared/(documents|ask)", url.path)
+            shared_read = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/shared/(documents|ask|history)", url.path)
             if shared_read:
                 library = int(shared_read[1])
                 def authorize_shared():
@@ -274,9 +286,16 @@ class Handler(BaseHTTPRequestHandler):
                 if shared_read[2] == "documents" and self.command == "GET":
                     return [dict(row) for row in connection.execute(
                         "SELECT d.id,d.name,d.created_at,length(CAST(d.content AS BLOB)) AS size_bytes,(SELECT count(*) FROM chunk c WHERE c.document_id=d.id) AS chunks FROM document d WHERE library_id=? ORDER BY id DESC LIMIT 200",(library,))]
-                if shared_read[2] == "ask" and self.command == "POST":
-                    result = self.ask(connection,library,self.json_text("question",500))
+                if shared_read[2] == "history" and self.command == "GET":
+                    rows = connection.execute("SELECT id,question,answer_json,created_at FROM shared_chat_turn WHERE library_id=? AND tenant=? AND actor=? ORDER BY id DESC LIMIT 30",(library,*identity)).fetchall()
                     authorize_shared()
+                    return [{"id":row["id"],"question":row["question"],"created_at":row["created_at"],**json.loads(row["answer_json"])} for row in rows]
+                if shared_read[2] == "ask" and self.command == "POST":
+                    question = self.json_text("question",500)
+                    result = self.ask(connection,library,question)
+                    authorize_shared()
+                    with connection:
+                        connection.execute("INSERT INTO shared_chat_turn(library_id,tenant,actor,question,answer_json) VALUES(?,?,?,?,?)",(library,*identity,question,json.dumps(result,ensure_ascii=False)))
                     return result
                 raise Problem(405,"共享知识库仅支持只读查询")
             share = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/sharing", url.path)
@@ -302,6 +321,12 @@ class Handler(BaseHTTPRequestHandler):
                 if scope == "TENANT" and not roles.intersection({"super_admin","seed_knowledge_admin"}):
                     raise Problem(403,"无权发布企业公共知识")
                 with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    old = connection.execute("SELECT scope,dept_id FROM library_share WHERE library_id=?",(library,)).fetchone()
+                    old_scope,old_dept = (old["scope"],old["dept_id"]) if old else ("PRIVATE",None)
+                    if (old_scope,old_dept)!=(scope,dept):
+                        connection.execute("INSERT INTO library_share_audit(library_id,tenant,actor,old_scope,old_dept,new_scope,new_dept) VALUES(?,?,?,?,?,?,?)",(library,*identity,old_scope,old_dept,scope,dept))
+                        connection.execute("DELETE FROM shared_chat_turn WHERE library_id=?",(library,))
                     if scope == "PRIVATE":
                         connection.execute("DELETE FROM library_share WHERE library_id=?", (library,))
                     else:
