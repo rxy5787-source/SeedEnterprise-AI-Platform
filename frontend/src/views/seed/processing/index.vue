@@ -30,6 +30,14 @@
     <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
     <el-dialog v-model="visible" title="加工登记" width="min(600px,95%)" :close-on-click-modal="false">
       <p>原料批次：{{ source?.batch_no }}；可用原料：{{ source?.remaining_qty }} kg</p>
+      <el-card shadow="never" class="mb-4">
+        <h3>AI智能填表</h3>
+        <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" show-word-limit placeholder="描述实际加工情况，包括批次编号、投入、产出、损耗及原因"/>
+        <el-button type="primary" :loading="aiLoading" :disabled="!aiText.trim()||!taskId||saving" @click="generate">生成表单草稿</el-button>
+        <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
+        <p>AI生成内容仅供参考，请逐项核实后提交。</p>
+        <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
+      </el-card>
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="加工任务" required>
           <el-select v-model="taskId"><el-option v-for="t in tasks" :key="t.id" :label="'待办 '+t.id" :value="t.id"/></el-select>
@@ -43,12 +51,13 @@
         <el-form-item label="质检部门ID（有产出时必填）"><el-input v-model="form.qualityDeptId"/></el-form-item>
       </el-form>
       <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
-      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">确认加工</el-button></template>
+      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认加工</el-button></template>
     </el-dialog>
   </ContentWrap>
 </template>
 <script setup lang="ts">
-import { ref,onMounted,onBeforeUnmount } from 'vue'
+import request from '@/config/axios'
+import { ref,onMounted,onBeforeUnmount,watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { businessPage,businessDetail,businessWrite,taskPage } from '@/api/seed/business'
 import type { BusinessRow,SeedTask } from '@/api/seed/business'
@@ -58,6 +67,29 @@ const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),form
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
 const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpec:'',qualityDeptId:''})
 const form=ref(blank())
+const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
+let aiGeneration=0
+watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
+watch(taskId,()=>{aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
+async function generate(){
+ if(aiLoading.value||!source.value||!taskId.value)return
+ const token=++aiGeneration
+ const initial=JSON.stringify(form.value)
+ aiLoading.value=true;aiNotice.value=''
+ try{
+  const draft=await request.post<{fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/production-batches/'+source.value.id+'/ai-draft',data:{taskId:taskId.value,text:aiText.value}})
+  if(token!==aiGeneration||!visible.value)return
+  if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已被修改，请重新生成以避免覆盖。';return}
+  const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
+  const changed:string[]=[]
+  for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field)}}
+  aiApplied.value=changed.length>0;aiConfirmed.value=false
+  const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
+  aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
+ }catch{if(token===aiGeneration)aiNotice.value='AI服务暂不可用，可继续手动填写。'}
+ finally{if(token===aiGeneration)aiLoading.value=false}
+}
+watch(visible,v=>{if(!v){aiGeneration++;aiLoading.value=false}})
 let generation=0,opening=0
 let pendingKey='',pendingPayload=''
 async function load(append=false){
@@ -84,7 +116,7 @@ async function open(row:BusinessRow){
   }
   if(token!==opening)return
   if(!found.length){ElMessage.warning('请先在待办工作台领取对应加工任务');return}
-  source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';visible.value=true
+  aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';visible.value=true
  }catch{ElMessage.error('无法读取加工任务或原料详情')}
 }
 // Exact thousandths using string arithmetic via BigInt; no floating point quantity comparisons.
@@ -94,7 +126,7 @@ function grams(s:string):bigint|null{
  return BigInt(whole)*BigInt(1000)+BigInt(fraction.padEnd(3,'0'))
 }
 async function save(){
- if(saving.value||!source.value)return
+ if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value)||!source.value)return
  const f=form.value,t=tasks.value.find(x=>x.id===taskId.value)
  const input=grams(f.input),output=grams(f.output),loss=grams(f.loss),remaining=grams(String(source.value.remaining_qty))
  formError.value=''
@@ -110,5 +142,5 @@ async function save(){
  finally{saving.value=false}
 }
 onMounted(reload)
-onBeforeUnmount(()=>{generation++;opening++})
+onBeforeUnmount(()=>{generation++;opening++;aiGeneration++})
 </script>
