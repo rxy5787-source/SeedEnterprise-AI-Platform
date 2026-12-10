@@ -54,6 +54,32 @@
           </el-table>
         </template>
         <RouterLink v-if="seedProductEnabled && !askOnly" :to="{ path: '/ai-qa', query: { library: selected } }">前往 AI智能问答</RouterLink>
+        <div v-else-if="askOnly" class="chat-layout">
+          <aside class="chat-history">
+            <el-button type="primary" :disabled="busy" @click="newSession">新建会话</el-button>
+            <el-button v-for="session in sessions" :key="session.id" :type="session.id === activeSession ? 'primary' : 'default'" :disabled="busy" @click="openSession(session.id)">{{ session.title }}</el-button>
+          </aside>
+          <main class="chat-main">
+            <p v-if="!turns.length" class="muted">请基于当前知识库提问。每次提问独立检索，请写明问题涉及的对象。</p>
+            <article v-for="turn in turns" :key="turn.id" class="chat-turn">
+              <p class="chat-question">{{ turn.question }}</p>
+              <p class="excerpt">{{ turn.answer }}</p>
+              <details v-for="source in turn.sources" :key="source.reference">
+                <summary>[{{ source.reference }}] {{ source.name }} · 第 {{ source.number }} 段</summary>
+                <p class="excerpt">{{ source.excerpt }}</p>
+              </details>
+              <p class="muted">{{ turn.elapsed_ms }} ms · {{ turn.sources.length }} 条引用</p>
+              <el-button size="small" :type="turn.feedback === 'helpful' ? 'success' : 'default'" :disabled="busy" @click="rate(turn, 'helpful')">有帮助</el-button>
+              <el-button size="small" :type="turn.feedback === 'unhelpful' ? 'warning' : 'default'" :disabled="busy" @click="rate(turn, 'unhelpful')">无帮助</el-button>
+            </article>
+            <form @submit.prevent="sendTurn">
+              <label class="question">问题
+                <el-input v-model.trim="question" type="textarea" :rows="3" maxlength="500" :disabled="busy" placeholder="请输入完整问题" />
+              </label>
+              <el-button native-type="submit" type="primary" :disabled="busy || !question">发送</el-button>
+            </form>
+          </main>
+        </div>
         <form v-else @submit.prevent="ask">
           <label class="question">问题
             <el-input v-model.trim="question" aria-label="问题" type="textarea" :rows="3" maxlength="500" />
@@ -86,6 +112,11 @@ const canManage = computed(() => !seedProductEnabled || seedAccess(user.getRoles
 
 type Item = { id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
 type Answer = { answer: string; sources: { reference: number; number: number; name: string; excerpt: string }[] }
+type Session = { id: number; title: string }
+type Turn = Answer & { id: number; question: string; elapsed_ms: number; feedback: 'helpful' | 'unhelpful' | null }
+const sessions = ref<Session[]>([])
+const turns = ref<Turn[]>([])
+const activeSession = ref<number>()
 const libraries = ref<Item[]>([])
 const documents = ref<Item[]>([])
 const selected = ref<number>()
@@ -170,6 +201,48 @@ function loadDocuments() {
   importStatus.value = ''
   documents.value = []
   if (!askOnly.value) return run('正在读取文档列表…', refreshDocuments)
+  return run('正在加载会话…', refreshSessions)
+}
+
+function sessionPath() { return '/' + selected.value + '/sessions' }
+async function refreshSessions() {
+  sessions.value = []
+  turns.value = []
+  activeSession.value = undefined
+  question.value = ''
+  sessions.value = await request<Session[]>(sessionPath())
+}
+async function createSession() {
+  const session = await request<{ id: number }>(sessionPath(), '{}', 'application/json')
+  activeSession.value = session.id
+  turns.value = []
+  sessions.value = await request<Session[]>(sessionPath())
+}
+function newSession() { return run('正在创建会话…', createSession) }
+function openSession(id: number) {
+  return run('正在读取历史…', async () => {
+    const history = await request<Turn[]>(sessionPath() + '/' + id)
+    activeSession.value = id
+    turns.value = history
+    question.value = ''
+  })
+}
+function sendTurn() {
+  return run('正在检索并生成回答…', async () => {
+    if (activeSession.value === undefined) await createSession()
+    const turn = await request<Turn>(sessionPath() + '/' + activeSession.value + '/turns',
+      JSON.stringify({ question: question.value }), 'application/json')
+    turns.value.push(turn)
+    question.value = ''
+    sessions.value = await request<Session[]>(sessionPath())
+  })
+}
+function rate(turn: Turn, feedback: 'helpful' | 'unhelpful') {
+  return run('正在保存反馈…', async () => {
+    await request(sessionPath() + '/' + activeSession.value + '/turns/' + turn.id + '/feedback',
+      JSON.stringify({ feedback }), 'application/json')
+    turn.feedback = feedback
+  })
 }
 
 function create() {
@@ -213,7 +286,10 @@ onMounted(() => run('正在加载知识库…', async () => {
   libraries.value = await request<Item[]>('')
   const requested = Number(route.query.library)
   selected.value = libraries.value.find((item) => item.id === requested)?.id ?? libraries.value[0]?.id
-  if (selected.value !== undefined && !askOnly.value) await refreshDocuments()
+  if (selected.value !== undefined) {
+    if (askOnly.value) await refreshSessions()
+    else await refreshDocuments()
+  }
 }))
 </script>
 
@@ -230,4 +306,11 @@ summary { cursor: pointer; }
 .asset-stats h2 { margin: 8px 0 0; }
 .muted { color: var(--el-text-color-secondary); }
 .asset-search { max-width: 300px; margin-bottom: 12px; }
+.chat-layout { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+.chat-history { display: flex; flex-direction: column; gap: 8px; }
+.chat-history :deep(.el-button) { margin: 0; overflow: hidden; justify-content: flex-start; }
+.chat-main { min-width: 0; }
+.chat-turn { border-bottom: 1px solid var(--el-border-color); padding: 12px 0; overflow-wrap: anywhere; }
+.chat-question { background: var(--el-fill-color-light); padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+@media (max-width: 700px) { .chat-layout { grid-template-columns: 1fr; } }
 </style>
