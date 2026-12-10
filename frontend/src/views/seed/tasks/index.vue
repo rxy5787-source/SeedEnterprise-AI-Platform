@@ -33,14 +33,15 @@
           {{ typeof value === 'object' ? JSON.stringify(value) : value }}
         </el-descriptions-item>
       </el-descriptions>
-      <InspectionForm v-if="activeTask && activeTask.action==='report:submit' && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" @completed="completed"/>
-      <TaskAction v-if="activeTask && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" @completed="completed"/>
+      <InspectionForm v-if="activeTask && activeTask.action==='report:submit' && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
+      <TaskAction v-if="activeTask && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
     </el-drawer>
   </ContentWrap>
 </template>
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
+import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import InspectionForm from './InspectionForm.vue'
 import TaskAction from './TaskAction.vue'
 import { ElMessage } from 'element-plus'
@@ -53,6 +54,7 @@ const cursor = ref<string | null>(null)
 const loading = ref(false), error = ref(''), busy = ref('')
 const drawer = ref(false), detailLoading = ref(false), detailError = ref('')
 const detail = ref<BusinessRow>({})
+const assistantDraft=ref<AssistantDraft>()
 const activeTask = ref<SeedTask|null>(null)
 function completed(){drawer.value=false;ElMessage.success('业务处理成功');reload()}
 let generation = 0, detailGeneration = 0
@@ -83,7 +85,8 @@ async function claim(row: SeedTask) {
   catch { ElMessage.error('领取失败，请刷新任务状态'); reload() }
   finally { busy.value = '' }
 }
-async function inspect(row: SeedTask) {
+async function inspect(row: SeedTask, incoming?:AssistantDraft) {
+  assistantDraft.value=incoming
   const token = ++detailGeneration
   activeTask.value=row
   drawer.value = true; detail.value = {}; detailError.value = ''; detailLoading.value = true
@@ -106,7 +109,11 @@ onMounted(async()=>{
   if(error.value)break
   row=rows.value.find(t=>t.id===id&&t.status==='CLAIMED')
  }
- if(row)await inspect(row)
+ if(row){
+  const skill=row.action==='harvest:complete'?'field_records':row.action==='report:submit'?'inspection':''
+  const incoming=route.query.assistant==='1'&&route.query.bizId===row.biz_id&&skill?takeDraft(skill,row.biz_id,row.id):undefined
+  await inspect(row,incoming)
+ }
  else ElMessage.warning('未找到可办理的指定任务，请刷新或手动选择。')
 })
 onBeforeUnmount(() => { generation++; detailGeneration++ })
