@@ -104,6 +104,8 @@ public class SeedAssistantController {
   plan.put("instruction","请选择本人已领取的业务任务；系统不会自动领取或提交任务");
   return plan;
  }
+ @GetMapping("/metrics")
+ public CommonResult<List<Map<String,Object>>> metrics(){return CommonResult.success(runtime.metrics());}
  @GetMapping("/executions")
  public CommonResult<List<Map<String,Object>>> executions(){return CommonResult.success(runtime.recent());}
  @PostMapping("/plan")
