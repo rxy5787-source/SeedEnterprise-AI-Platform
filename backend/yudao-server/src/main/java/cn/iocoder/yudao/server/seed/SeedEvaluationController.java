@@ -59,6 +59,10 @@ public class SeedEvaluationController {
   var actor=access.current();
   if(permissions.getEnableUserRoleListByUserIdFromCache(actor.userId()).stream().noneMatch(r->Set.of("super_admin","seed_technical_admin","seed_ai_product_manager","seed_department_lead").contains(r.getCode())))throw new AccessDeniedException("Evaluation access denied");
   var rows=jdbc.queryForList("SELECT mode,COUNT(*) AS samples,AVG(elapsed_ms) AS avg_ms,MIN(elapsed_ms) AS min_ms,MAX(elapsed_ms) AS max_ms FROM seed_operation_timing WHERE tenant_id=? AND actor_id=? GROUP BY mode",actor.tenantId(),actor.userId());
-  return CommonResult.success(Map.of("scope","本人加工登记成功样本","rows",rows));
+  var receipts=jdbc.queryForList("SELECT mode,COUNT(*) AS samples,AVG(elapsed_ms) AS avg_ms,MIN(elapsed_ms) AS min_ms,MAX(elapsed_ms) AS max_ms FROM seed_receipt_timing WHERE tenant_id=? AND actor_id=? GROUP BY mode",actor.tenantId(),actor.userId());
+  rows.forEach(row->row.put("scene","processing"));
+  receipts.forEach(row->row.put("scene","receipt"));
+  var combined=new ArrayList<Map<String,Object>>(rows);combined.addAll(receipts);
+  return CommonResult.success(Map.of("scope","本人加工及入库成功样本","rows",combined));
  }
 }
