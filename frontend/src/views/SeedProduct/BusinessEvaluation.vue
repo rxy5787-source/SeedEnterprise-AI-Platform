@@ -1,5 +1,6 @@
 <template>
- <SeedPanel title="质检AI执行评估" description="本人已记录的质检分析，不含其他智能填表场景">
+ <SeedPanel title="AI业务效果评估" description="本人已记录的质检、智能填表及统一助手反馈">
+  <h3>质检AI执行评估</h3>
   <el-button :loading="busy" @click="load">刷新质检统计</el-button>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
   <div v-if="data" class="metrics">
@@ -43,6 +44,24 @@
    <el-table-column label="平均耗时（秒）"><template #default="{row}">{{(Number(row.avg_ms)/1000).toFixed(2)}}</template></el-table-column>
   </el-table>
   <p>从打开表单至保存成功的客户端上报耗时，包含等待及停顿；仅本人五类业务成功样本（田间记录包含整个收获表单），非随机对照实验，不代表因果节省工时。</p>
+  <h3>统一助手运行与模型反馈（最近7天）</h3>
+  <el-button :loading="assistantBusy" @click="loadAssistant">刷新助手统计</el-button>
+  <el-alert v-if="assistantError" :title="assistantError" type="warning" :closable="false"/>
+  <el-table :data="runtimeRows" empty-text="暂无执行记录">
+   <el-table-column prop="operation" label="操作"/>
+   <el-table-column prop="total" label="调用次数"/>
+   <el-table-column prop="returned_count" label="正常返回"/>
+   <el-table-column prop="failed_count" label="失败"/>
+   <el-table-column prop="unknown_count" label="结果未知"/>
+   <el-table-column prop="running_count" label="执行中"/>
+  </el-table>
+  <p v-if="routeSummary">意图反馈 {{routeSummary.feedbackCount}} 条；一致 {{routeSummary.matchedCount}} 条；纠正 {{routeSummary.correctedCount}} 条；澄清 {{routeSummary.clarifiedCount}} 条。</p>
+  <el-table :data="knowledgeRows" empty-text="暂无知识评价">
+   <el-table-column prop="verdict" label="回答评价"/>
+   <el-table-column prop="citation_verdict" label="引用评价"/>
+   <el-table-column prop="sample_count" label="样本数"/>
+  </el-table>
+  <p>正常返回不代表业务成功；意图与知识评价仅反映主动反馈样本。</p>
   <h3>统一助手字段提取评价（最近7天）</h3>
   <el-button :loading="fieldBusy" @click="loadFields">刷新字段评价</el-button>
   <el-alert v-if="fieldError" :title="fieldError" type="warning" :closable="false"/>
@@ -94,6 +113,24 @@ async function loadFields(){
  }catch{fieldError.value='字段评价暂不可用，请检查权限及V017迁移。'}
  finally{fieldBusy.value=false}
 }
-onMounted(()=>{void load();void loadSkills();void loadTiming();void loadFields()})
+const assistantBusy=ref(false),assistantError=ref('')
+const runtimeRows=ref<Record<string,unknown>[]>([]),knowledgeRows=ref<Record<string,unknown>[]>([])
+const routeSummary=ref<{feedbackCount:number;matchedCount:number;correctedCount:number;clarifiedCount:number}>()
+async function loadAssistant(){
+ if(assistantBusy.value)return
+ assistantBusy.value=true;assistantError.value='';runtimeRows.value=[];knowledgeRows.value=[];routeSummary.value=undefined
+ try{
+  const results=await Promise.allSettled([
+   request.get<Record<string,unknown>[]>({url:'/seed/assistant/metrics'}),
+   request.get<{feedbackCount:number;matchedCount:number;correctedCount:number;clarifiedCount:number}>({url:'/seed/assistant/route-metrics'}),
+   request.get<Record<string,unknown>[]>({url:'/seed/assistant/knowledge-metrics'})
+  ] as const)
+  if(results[0].status==='fulfilled')runtimeRows.value=results[0].value
+  if(results[1].status==='fulfilled')routeSummary.value=results[1].value
+  if(results[2].status==='fulfilled')knowledgeRows.value=results[2].value
+  if(results.some(r=>r.status==='rejected'))assistantError.value='部分助手统计不可用，请检查权限及V010、V013、V014迁移。'
+ }finally{assistantBusy.value=false}
+}
+onMounted(()=>{void load();void loadSkills();void loadTiming();void loadFields();void loadAssistant()})
 </script>
 <style scoped>.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}</style>
