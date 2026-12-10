@@ -103,9 +103,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('INVALID_INPUT')
                 return self.reply(200, generate_draft(snapshot['text'], snapshot['skill']))
             if self.path == '/internal/quality/evidence':
-                if not isinstance(snapshot,dict) or set(snapshot) != {'tenant','owner','question'}:
+                if not isinstance(snapshot,dict) or set(snapshot) != {'tenant','owner','department','question'}:
                     raise ValueError('INVALID_INPUT')
-                return self.reply(200, {'evidence':retrieve(snapshot['tenant'],snapshot['owner'],snapshot['question'])})
+                return self.reply(200, {'evidence':retrieve(snapshot['tenant'],snapshot['owner'],snapshot['department'],snapshot['question'])})
             result = analyze(snapshot)
             self.reply(200, {"model": MODEL, "promptVersion": PROMPT_VERSION, "output": result})
         except ValueError as exc:
