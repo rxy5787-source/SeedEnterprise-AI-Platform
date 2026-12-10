@@ -125,3 +125,8 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - 核对生产计划、加工、入库 DTO 与前端保存字段；2e4e79f、60b0de7、dfe5364 修复统一助手草稿放弃入口及任务切换状态。
 - 生产及加工放弃草稿仍保留已填字段供人工核对；仓储清空入库字段。未进行编译、运行或正式验收。
 - 下一步核对启动脚本、迁移清单、服务端口及环境变量，再整理B10验收清单。
+
+## B9 部署配置收尾
+- 6b0beee：迁移程序新增只读 --require-current 门槛；ac725d8：统一启动器直接使用 Node/Vite 并固定 API 地址。
+- 核对 Java 48180、RAG 48181、Agent 48182、Vue 45173、Ollama 11434/48134 源码配置；V001–V023 清单已包含 V023。
+- 未运行启动器或迁移；台账检查不等于实际结构校验。下一步整理最终 B9 检查点与 B10 验收清单，保留所有未验证事项。
