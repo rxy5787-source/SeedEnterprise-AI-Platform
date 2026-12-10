@@ -75,12 +75,13 @@ const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpe
 const form=ref(blank())
 const usage=useDraftUsage()
 const usageId=usage.executionId
-async function discardDraft(){try{await usage.report('DISCARDED');aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+const assistantExecutionId=ref('')
+async function discardDraft(){try{await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiGeneration=0
 let openedAt=0,usedAI=false
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(taskId,()=>{usage.reset();aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
+watch(taskId,()=>{usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
 async function generate(){
  if(aiLoading.value||!source.value||!taskId.value)return
  const token=++aiGeneration
@@ -95,10 +96,11 @@ async function generate(){
  finally{if(token===aiGeneration)aiLoading.value=false}
 }
 function applyDraft(draft:AssistantDraft){
+ assistantExecutionId.value=''
   const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
   const changed:string[]=[];const baseline:Record<string,string>={}
   for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field);baseline[field]=value}}
-  if(changed.length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
+  if(changed.length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';}usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
   const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
   aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
 }
@@ -129,7 +131,7 @@ async function open(row:BusinessRow){
   }
   if(token!==opening)return
   if(!found.length){ElMessage.warning('请先在待办工作台领取对应加工任务');return}
-  usage.reset();aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';openedAt=performance.now();usedAI=false;visible.value=true
+  usage.reset();assistantExecutionId.value='';aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';openedAt=performance.now();usedAI=false;visible.value=true
  }catch{ElMessage.error('无法读取加工任务或原料详情')}
 }
 // Exact thousandths using string arithmetic via BigInt; no floating point quantity comparisons.
@@ -146,7 +148,7 @@ async function save(){
  if(!t||!f.batchNo.trim()||input===null||output===null||loss===null||remaining===null||input<=BigInt(0)||input!==output+loss||input>remaining){formError.value='请检查任务、批次编号、原料余额及投入=产出+损耗。';return}
  if(loss>BigInt(0)&&!f.lossReason.trim()){formError.value='存在损耗时必须填写原因。';return}
  if(output>BigInt(0)&&!(/^[1-9]\d*$/.test(f.qualityDeptId))){formError.value='请输入有效质检部门ID。';return}
- const data={...f,qualityDeptId:f.qualityDeptId||'0',expectedVersion:source.value.version,taskId:t.id,taskVersion:t.version}
+ const data={...f,draftExecutionId:assistantExecutionId.value||undefined,qualityDeptId:f.qualityDeptId||'0',expectedVersion:source.value.version,taskId:t.id,taskVersion:t.version}
  const payload=JSON.stringify(data)
  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
