@@ -38,7 +38,7 @@
         <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
         <p>AI生成内容仅供参考，请逐项核实后提交。</p>
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
-        <el-button v-if="usageId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
+        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
       </el-card>
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="加工任务" required>
@@ -77,12 +77,12 @@ const form=ref(blank())
 const usage=useDraftUsage()
 const usageId=usage.executionId
 const assistantExecutionId=ref('')
-async function discardDraft(){try{await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiGeneration=0
 let openedAt=0,usedAI=false
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(taskId,()=>{usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
+watch(taskId,()=>{if(aiApplied.value){const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiNotice.value='任务已切换，请重新填写或生成草稿。';aiApplied.value=false}usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;aiConfirmed.value=false})
 async function generate(){
  if(aiLoading.value||!source.value||!taskId.value)return
  const token=++aiGeneration
