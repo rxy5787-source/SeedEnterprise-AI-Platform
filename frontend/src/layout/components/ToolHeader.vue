@@ -59,9 +59,12 @@ const hideSetting = import.meta.env.VITE_HIDE_GLOBAL_SETTING === 'true'
 // 是否是移动端
 const mobile = computed(() => appStore.getMobile)
 
-// 租户切换权限
+// 种业产品默认使用登录租户；仅非种业模式保留授权的跨租户入口
 const hasTenantVisitPermission = computed(
-  () => import.meta.env.VITE_APP_TENANT_ENABLE === 'true' && checkPermi(['system:tenant:visit'])
+  () =>
+    import.meta.env.VITE_SEED_PRODUCT === 'false' &&
+    import.meta.env.VITE_APP_TENANT_ENABLE === 'true' &&
+    checkPermi(['system:tenant:visit'])
 )
 
 // 顶部聊天入口：用路由 name resolve 出完整 URL，在新标签页打开 IM 主页
