@@ -23,6 +23,7 @@
    <el-table v-if="items.length" :data="items">
     <el-table-column v-for="k in itemKeys" :key="k" :prop="k" :label="itemLabels[k]||k"/>
    </el-table>
+   <AnalysisPanel v-if="drawer&&tab==='reports'&&!detailLoading&&!detailError&&detail.id" :key="String(detail.id)" :report-id="String(detail.id)"/>
   </el-drawer>
   <el-dialog v-model="visible" title="新增检验标准" width="min(850px,95%)" :close-on-click-modal="false">
    <el-form label-position="top" @submit.prevent>
@@ -52,6 +53,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import AnalysisPanel from './AnalysisPanel.vue'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import {ElMessage,ElMessageBox} from 'element-plus'
