@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import { ElMessageBox } from 'element-plus'
 
-import avatarImg from '@/assets/imgs/avatar.gif'
 import { useDesign } from '@/hooks/web/useDesign'
 import { useUserStore } from '@/store/modules/user'
 import LockDialog from './components/LockDialog.vue'
@@ -20,7 +19,7 @@ const { getPrefixCls } = useDesign()
 
 const prefixCls = getPrefixCls('user-info')
 
-const avatar = computed(() => userStore.user.avatar || avatarImg)
+const avatar = computed(() => userStore.user.avatar || undefined)
 const userName = computed(() => userStore.user.nickname ?? 'Admin')
 
 // 锁定屏幕
@@ -56,7 +55,9 @@ const toDocument = () => {
 <template>
   <ElDropdown class="header-action" :class="prefixCls" trigger="click">
     <div class="flex items-center">
-      <ElAvatar :src="avatar" alt="" class="!w-35px rounded-[50%]" />
+      <ElAvatar :key="userStore.user.id + ':' + (avatar || '')" :src="avatar" alt="" class="!w-35px rounded-[50%]">
+        {{ userName.trim().slice(0, 2) || '用户' }}
+      </ElAvatar>
       <span class="pl-[5px] text-14px text-[var(--top-header-text-color)] <lg:hidden">
         {{ userName }}
       </span>
