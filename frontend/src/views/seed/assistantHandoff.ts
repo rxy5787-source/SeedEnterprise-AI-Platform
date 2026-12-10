@@ -1,4 +1,4 @@
-export type AssistantDraft={executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}
+export type AssistantDraft={executionId:string;draftExecutionId?:string;fields:Record<string,unknown>;missing:string[];issues:string[]}
 type Handoff={skill:string;businessId?:string;taskId?:string;draft:AssistantDraft;expires:number}
 let pending:Handoff|undefined
 export function stageDraft(skill:string,draft:AssistantDraft,businessId?:string,taskId?:string){
