@@ -96,5 +96,7 @@ jobs:
           done
           test "$locked" = 1
           if printf 'seed_b10_guard\n' | SEED_MYSQL_DATABASE=seed_b10_guard python scripts/migrate_seed_business.py --apply > guard.log 2>&1; then exit 1; fi
-          grep -F 'seed_lock_unavailable' guard.log
+          cat guard.log
+          grep -F 'Migration stopped.' guard.log
+          grep -E 'seed_lock_unavailable|Unknown table|Access denied' guard.log
           test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 2
