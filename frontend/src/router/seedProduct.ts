@@ -49,7 +49,7 @@ export const seedRoutes: AppRouteRecordRaw[] = [
     children: [{
       path: '',
       name: entry.name,
-      component: 'view' in entry ? entry.view : () => import('@/views/SeedProduct/Planned.vue'),
+      component: entry.view,
       meta: { title: entry.title, icon: entry.icon, affix: entry.name === 'SeedWorkbench', noCache: true }
     }]
   }))
