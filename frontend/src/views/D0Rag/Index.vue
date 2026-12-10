@@ -8,14 +8,14 @@
         <div class="library-grid"><el-card v-for="library in visibleLibraries" :key="library.id" shadow="hover"><div class="library-title"><Icon icon="ep:folder-opened" /><strong>{{ library.name }}</strong></div><el-tag effect="plain">{{ library.category || '未分类' }}</el-tag><p class="library-description">{{ library.description || '暂无说明' }}</p><div class="library-footer"><span>{{ library.document_count ?? '—' }} 份文档</span><el-button type="primary" link @click="enterLibrary(library.id)">进入知识库 <Icon icon="ep:arrow-right" /></el-button></div></el-card></div>
         <el-empty v-if="!visibleLibraries.length && !busy" :description="libraries.length ? '没有匹配的知识库' : '暂无可访问知识库'" />
       </SeedPanel>
-      <SeedPanel title="共享知识库" description="已授权的部门及企业知识；当前可用于质检AI检索">
+      <SeedPanel title="共享知识库" description="已授权的部门及企业知识；支持只读文档列表与独立问答">
         <el-button :disabled="busy" @click="loadShared">刷新共享列表</el-button>
         <el-alert v-if="sharedError" :title="sharedError" type="warning" :closable="false"/>
         <el-table :data="sharedLibraries" empty-text="暂无授权共享知识库">
           <el-table-column prop="name" label="知识库"/>
           <el-table-column prop="category" label="分类"/>
           <el-table-column label="共享范围"><template #default="{row}">{{scopeNames[row.scope]}}</template></el-table-column>
-          <el-table-column prop="document_count" label="文档数"/>
+          <el-table-column prop="document_count" label="文档数"/><el-table-column label="操作"><template #default="{row}"><el-button link type="primary" @click="openShared(row)">查看及提问</el-button></template></el-table-column>
         </el-table>
       </SeedPanel>
     </template>
@@ -33,6 +33,14 @@
 
       </SeedPanel>
     </template>
+    <el-dialog v-model="sharedVisible" :title="sharedCurrent?.name || '共享知识库'" width="min(800px,94vw)" @closed="clearShared">
+      <el-alert title="只读访问；共享问答不保存会话历史。" type="info" :closable="false"/>
+      <el-alert v-if="sharedReadError" :title="sharedReadError" type="warning" :closable="false"/>
+      <el-table :data="sharedDocuments" v-loading="sharedBusy"><el-table-column prop="name" label="文档名称"/><el-table-column prop="chunks" label="索引片段"/></el-table>
+      <el-input v-model.trim="sharedQuestion" type="textarea" maxlength="500" show-word-limit placeholder="输入业务问题" :disabled="sharedBusy"/>
+      <el-button type="primary" :loading="sharedBusy" :disabled="!sharedQuestion || !sharedCurrent" @click="askShared">检索并回答</el-button>
+      <section v-if="sharedAnswer"><p class="excerpt">{{sharedAnswer.answer}}</p><details v-for="source in sharedAnswer.sources" :key="source.reference"><summary>[{{source.reference}}] {{source.name}} · 第{{source.number}}段</summary><p class="excerpt">{{source.excerpt}}</p></details></section>
+    </el-dialog>
     <el-dialog v-model="sharingVisible" title="知识库共享设置" width="min(480px,94vw)">
       <el-alert title="共享将允许授权员工检索库内全部文档，请先确认资料可公开范围。" type="warning" :closable="false"/>
       <el-radio-group v-model="sharingScope">
@@ -180,6 +188,11 @@ const canManage = computed(() => !seedProductEnabled || seedAccess(user.getRoles
 type Scope = 'PRIVATE'|'DEPARTMENT'|'TENANT'
 const scopeNames:Record<Scope,string>={PRIVATE:'仅本人',DEPARTMENT:'部门共享',TENANT:'企业公共'}
 const canPublish=computed(()=> (user.getRoles||[]).some(r=>['super_admin','seed_knowledge_admin'].includes(r)))
+const sharedVisible=ref(false),sharedCurrent=ref<Item>(),sharedDocuments=ref<Item[]>([]),sharedQuestion=ref(''),sharedAnswer=ref<Answer>(),sharedReadError=ref(''),sharedBusy=ref(false)
+let sharedEpoch=0
+function clearShared(){sharedEpoch++;sharedCurrent.value=undefined;sharedDocuments.value=[];sharedQuestion.value='';sharedAnswer.value=undefined;sharedReadError.value='';sharedBusy.value=false}
+async function openShared(item:Item){clearShared();const epoch=sharedEpoch;sharedCurrent.value=item;sharedVisible.value=true;sharedBusy.value=true;try{const docs=await request<Item[]>('/'+item.id+'/shared/documents');if(epoch===sharedEpoch&&sharedVisible.value)sharedDocuments.value=docs}catch(e){if(epoch===sharedEpoch)sharedReadError.value=e instanceof Error?e.message:'读取失败'}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
+async function askShared(){if(sharedBusy.value||!sharedCurrent.value||!sharedQuestion.value)return;const epoch=sharedEpoch,id=sharedCurrent.value.id;sharedBusy.value=true;sharedAnswer.value=undefined;sharedReadError.value='';try{const answer=await request<Answer>('/'+id+'/shared/ask',JSON.stringify({question:sharedQuestion.value}),'application/json');if(epoch===sharedEpoch&&sharedVisible.value)sharedAnswer.value=answer}catch(e){if(epoch===sharedEpoch){sharedReadError.value=e instanceof Error?e.message:'查询失败';sharedDocuments.value=[]}}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
 const sharingVisible=ref(false),sharingScope=ref<Scope>('PRIVATE'),sharedLibraries=ref<Item[]>([]),sharedError=ref('')
 async function loadShared(){sharedError.value='';sharedLibraries.value=[];try{sharedLibraries.value=await request<Item[]>('/shared')}catch(e){sharedError.value=e instanceof Error?e.message:'共享列表不可用'}}
 function openSharing(){sharingScope.value=currentLibrary.value?.scope||'PRIVATE';sharingVisible.value=true}
