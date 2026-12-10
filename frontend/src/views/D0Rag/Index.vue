@@ -1,5 +1,32 @@
 <template>
-  <ContentWrap>
+  <SeedPage v-if="!askOnly && seedProductEnabled" title="知识资产中心" description="管理业务知识库与文档，为AI问答提供可追溯的资料" :loading="busy" :error="error">
+    <template #actions><el-button v-if="sessionExpired" @click="relogin">重新登录</el-button><el-button v-if="canManage && !assetDetail" type="primary" @click="createVisible = true">＋ 新建知识库</el-button></template>
+    <template v-if="!assetDetail">
+      <SeedMetric label="可访问知识库" :value="libraries.length" detail="当前账号可访问的知识资产" />
+      <SeedPanel title="知识库列表">
+        <div class="asset-toolbar"><el-input v-model="libraryKeyword" clearable placeholder="搜索知识库名称或说明" /><el-select v-model="libraryCategory" clearable placeholder="全部分类"><el-option v-for="item in categories" :key="item" :label="item" :value="item" /></el-select></div>
+        <div class="library-grid"><el-card v-for="library in visibleLibraries" :key="library.id" shadow="hover"><div class="library-title"><Icon icon="ep:folder-opened" /><strong>{{ library.name }}</strong></div><el-tag effect="plain">{{ library.category || '未分类' }}</el-tag><p class="library-description">{{ library.description || '暂无说明' }}</p><div class="library-footer"><span>{{ library.document_count ?? '—' }} 份文档</span><el-button type="primary" link @click="enterLibrary(library.id)">进入知识库 <Icon icon="ep:arrow-right" /></el-button></div></el-card></div>
+        <el-empty v-if="!visibleLibraries.length && !busy" :description="libraries.length ? '没有匹配的知识库' : '暂无可访问知识库'" />
+      </SeedPanel>
+    </template>
+    <template v-else>
+      <SeedPanel :title="currentLibrary?.name" :description="currentLibrary?.description || '暂无说明'"><template #actions><el-button @click="assetDetail = false">返回知识库列表</el-button><el-button type="primary" @click="goToAsk">前往智能问答</el-button></template><el-tag>{{ currentLibrary?.category || '未分类' }}</el-tag><el-tag type="info" class="ml-8px">仅本人可访问</el-tag></SeedPanel>
+      <div class="library-grid"><SeedMetric label="当前库文档" :value="documents.length" /><SeedMetric label="索引片段" :value="documents.reduce((sum, doc) => sum + (doc.chunks || 0), 0)" /></div>
+      <SeedPanel title="文档管理" description="上传资料后自动解析并建立索引"><template #actions><el-button :disabled="busy" @click="loadDocuments">刷新</el-button><el-button v-if="canManage" type="primary" @click="uploadVisible = true">＋ 上传文档</el-button></template><el-alert v-if="importStatus" :title="importStatus" type="success" :closable="false" /><el-input v-model="keyword" clearable placeholder="按文件名搜索" class="asset-search" />
+          <el-table :data="filteredDocuments" empty-text="暂无匹配文档" stripe>
+            <el-table-column prop="name" label="文档名称" min-width="180" />
+            <el-table-column label="文本大小" width="110"><template #default="{ row }">{{ row.size_bytes == null ? '—' : (row.size_bytes / 1024).toFixed(1) + ' KiB' }}</template></el-table-column>
+            <el-table-column prop="chunks" label="索引片段" width="100" />
+            <el-table-column label="索引状态" width="110"><template #default="{ row }"><el-tag :type="row.chunks > 0 ? 'success' : 'info'">{{ row.chunks > 0 ? '已索引' : '未确认' }}</el-tag></template></el-table-column>
+            <el-table-column label="入库时间 (UTC)" min-width="170"><template #default="{ row }">{{ row.created_at || '历史记录' }}</template></el-table-column>
+          </el-table>
+
+      </SeedPanel>
+    </template>
+    <el-dialog v-model="createVisible" title="新建知识库" width="min(520px, 94vw)" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy"><el-form label-position="top"><el-form-item label="知识库名称" required><el-input v-model.trim="name" maxlength="100" show-word-limit /></el-form-item><el-form-item label="业务分类"><el-select v-model="category"><el-option v-for="item in categories" :key="item" :label="item" :value="item" /></el-select></el-form-item><el-form-item label="知识库说明"><el-input v-model.trim="description" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form><el-alert v-if="error" :title="error" type="error" :closable="false" /><template #footer><el-button :disabled="busy" @click="createVisible = false">取消</el-button><el-button type="primary" :loading="busy" :disabled="!name || busy" @click="create">创建知识库</el-button></template></el-dialog>
+    <el-dialog v-model="uploadVisible" title="上传文档" width="min(520px, 94vw)" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy"><p>支持 UTF-8 TXT 或 Markdown，单文件最多 64 KiB。</p><input ref="assetFileInput" type="file" accept=".txt,.md" :disabled="busy" /><el-alert v-if="error" :title="error" type="error" :closable="false" /><p v-if="activity" role="status">{{ activity }}</p><template #footer><el-button :disabled="busy" @click="uploadVisible = false">取消</el-button><el-button type="primary" :loading="busy" @click="upload">上传并索引</el-button></template></el-dialog>
+  </SeedPage>
+  <ContentWrap v-else>
     <section class="rag-page" :class="{ 'chat-page': askOnly }">
       <h1>{{ askOnly ? 'AI智能问答' : '知识资产中心' }}</h1>
       <template v-if="!askOnly">
@@ -112,11 +139,15 @@
 </template>
 
 <script setup lang="ts">
+import SeedPage from '@/views/SeedProduct/components/SeedPage.vue'
+import SeedPanel from '@/views/SeedProduct/components/SeedPanel.vue'
+import SeedMetric from '@/views/SeedProduct/components/SeedMetric.vue'
 import { getAccessToken, getTenantId, removeToken } from '@/utils/auth'
 import { useUserStore } from '@/store/modules/user'
 import { seedAccess, seedProductEnabled } from '@/router/seedProduct'
 
 const route = useRoute()
+const router = useRouter()
 const chatKey = () => `seed-chat:${getTenantId()}:${user.user.id}`
 function rememberChat() {
   if (!askOnly.value || selected.value === undefined) return
@@ -129,7 +160,7 @@ const user = useUserStore()
 const askOnly = computed(() => route.name === 'SeedAsk')
 const canManage = computed(() => !seedProductEnabled || seedAccess(user.getRoles || []).manageKnowledge)
 
-type Item = { id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
+type Item = { document_count?: number; id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
 type Answer = { answer: string; sources: { reference: number; number: number; name: string; excerpt: string }[] }
 type Session = { id: number; title: string }
 type Turn = Answer & { id: number; question: string; elapsed_ms: number; feedback: 'helpful' | 'unhelpful' | null }
@@ -151,6 +182,21 @@ watch(() => [activeSession.value, turns.value.length, pendingQuestion.value], as
   if (chatScroll.value) chatScroll.value.scrollTop = chatScroll.value.scrollHeight
 }, { flush: 'post' })
 const libraries = ref<Item[]>([])
+const assetDetail = ref(false)
+const createVisible = ref(false)
+const uploadVisible = ref(false)
+const assetFileInput = ref<HTMLInputElement>()
+const libraryKeyword = ref('')
+const libraryCategory = ref('')
+const visibleLibraries = computed(() => libraries.value.filter(item => (!libraryCategory.value || (item.category || '未分类') === libraryCategory.value) && (item.name + ' ' + (item.description || '')).toLowerCase().includes(libraryKeyword.value.trim().toLowerCase())))
+function enterLibrary(id: number) {
+  if (busy.value) return
+  selected.value = id
+  assetDetail.value = true
+  keyword.value = ''
+  return loadDocuments()
+}
+function goToAsk() { router.push({ path: '/ai-qa', query: { library: selected.value } }) }
 const documents = ref<Item[]>([])
 const selected = ref<number>()
 const name = ref('')
@@ -295,6 +341,8 @@ function create() {
     const item = await request<{ id: number }>('', JSON.stringify({ name: name.value, category: category.value, description: description.value }), 'application/json')
     libraries.value = await request<Item[]>('')
     selected.value = item.id
+    createVisible.value = false
+    assetDetail.value = true
     name.value = ''
     category.value = categories[0]
     description.value = ''
@@ -305,16 +353,19 @@ function create() {
 }
 
 function upload() {
-  const file = fileInput.value?.files?.[0]
-  if (!file) return
+  const input = !askOnly.value && seedProductEnabled ? assetFileInput.value : fileInput.value
+  const file = input?.files?.[0]
+  if (!file) { error.value = '请先选择文档'; return }
   return run('正在上传、解析并生成向量…', async () => {
     importStatus.value = ''
     const info = await request<{ chunks: number; dimensions: number }>(
       '/' + selected.value + '/documents?name=' + encodeURIComponent(file.name), file, 'application/octet-stream'
     )
     importStatus.value = '已入库：' + info.chunks + ' 个片段，' + info.dimensions + ' 维向量'
-    if (fileInput.value) fileInput.value.value = ''
+    if (input) input.value = ''
+    uploadVisible.value = false
     await refreshDocuments()
+    libraries.value = await request<Item[]>('')
   })
 }
 
@@ -337,7 +388,7 @@ onMounted(() => run('正在加载知识库…', async () => {
       await refreshSessions()
       await restoreSession(Number(route.query.session ?? (saved.library === selected.value ? saved.session : undefined)))
       rememberChat()
-    } else await refreshDocuments()
+    } else if (!seedProductEnabled) await refreshDocuments()
   }
 }))
 </script>
@@ -389,4 +440,10 @@ summary { cursor: pointer; }
 .chat-composer { align-items:center; }
 .chat-composer :deep(.el-textarea__inner) { border-radius:8px; padding:12px; }
 @media (max-width:700px) { .chat-page .chat-layout { grid-template-columns:1fr; } }
+.asset-toolbar { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:20px; }
+.asset-toolbar > * { max-width:280px; }
+.library-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
+.library-title { display:flex; align-items:center; gap:10px; font-size:17px; margin-bottom:12px; overflow-wrap:anywhere; }
+.library-description { color:var(--el-text-color-secondary); min-height:44px; overflow-wrap:anywhere; }
+.library-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; border-top:1px solid var(--el-border-color-light); padding-top:12px; font-size:13px; }
 </style>
