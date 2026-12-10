@@ -46,6 +46,28 @@ public class SeedMasterService {
             return Long.toString(id);
         });
     }
+    public String activate(String key,long id,int version) {
+        var actor=access.require("variety:activate");
+        return idem.execute("variety:activate",key,id+":"+version,()->{
+            var row=jdbc.queryForMap("SELECT dept_id FROM seed_variety WHERE tenant_id=? AND id=?",actor.tenantId(),id);
+            access.requireOwnDepartment(actor,actor.tenantId(),((Number)row.get("dept_id")).longValue());
+        },()->{
+            int n=jdbc.update("UPDATE seed_variety SET status='ACTIVE',version=version+1,updater=? WHERE tenant_id=? AND dept_id=? AND id=? AND version=? AND status='DRAFT'",Long.toString(actor.userId()),actor.tenantId(),actor.deptId(),id,version);
+            if(n!=1) throw new IllegalArgumentException("STATE_CONFLICT");
+            workflow.history("variety:activate",actor.deptId(),"variety",id,"activate","DRAFT","ACTIVE",null);
+            return Long.toString(id);
+        });
+    }
+    public java.util.List<java.util.Map<String,Object>> list(boolean variety,long before,int limit) {
+        var actor=access.current();
+        if(limit<1||limit>100||before<=0) throw new IllegalArgumentException("INVALID_INPUT");
+        boolean editor=access.allows(actor,variety?"variety:write":"site:write");
+        if(!editor&&!access.allows(actor,"plan:write")) throw new org.springframework.security.access.AccessDeniedException("Seed business access denied");
+        String table=variety?"seed_variety":"seed_site";
+        String columns=variety?"id,code,name,crop,status,version":"id,code,name,address,status,version";
+        var rows=editor?jdbc.queryForList("SELECT "+columns+" FROM "+table+" WHERE tenant_id=? AND dept_id=? AND id<? ORDER BY id DESC LIMIT ?",actor.tenantId(),actor.deptId(),before,limit):jdbc.queryForList("SELECT "+columns+" FROM "+table+" WHERE tenant_id=? AND status='ACTIVE' AND id<? ORDER BY id DESC LIMIT ?",actor.tenantId(),before,limit);
+        return rows.stream().map(row->{var copy=new java.util.LinkedHashMap<String,Object>(row);copy.put("id",String.valueOf(row.get("id")));return (java.util.Map<String,Object>)copy;}).toList();
+    }
     private long insert(String sql,Object... values) {
         var key=new GeneratedKeyHolder();
         jdbc.update(c->{var p=c.prepareStatement(sql,Statement.RETURN_GENERATED_KEYS);
