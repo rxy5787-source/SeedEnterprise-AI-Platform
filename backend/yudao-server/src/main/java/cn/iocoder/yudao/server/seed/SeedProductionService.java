@@ -18,7 +18,7 @@ public class SeedProductionService {
     public SeedProductionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,ObjectMapper json,SeedTaskRouting routing){
         this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.json=json;this.routing=routing;
     }
-    public record Plan(String planNo,long varietyId,long siteId,String quantity,LocalDate startDate,LocalDate endDate){}
+    public record Plan(String planNo,long varietyId,long siteId,String quantity,LocalDate startDate,LocalDate endDate,String draftExecutionId){}
     public String create(String key,Plan body){
         if(body==null||body.planNo()==null||body.planNo().isBlank()||body.planNo().length()>64||body.varietyId()<=0||body.siteId()<=0||body.startDate()==null||body.endDate()==null||body.endDate().isBefore(body.startDate()))
             throw new IllegalArgumentException("INVALID_INPUT");
@@ -38,6 +38,33 @@ public class SeedProductionService {
                 for(int i=0;i<args.length;i++)ps.setObject(i+1,args[i]);return ps;},holder);
             long id=Objects.requireNonNull(holder.getKey()).longValue();
             workflow.history("plan:write",actor.deptId(),"plan",id,"create",null,"DRAFT",null);
+            if(body.draftExecutionId()!=null&&!body.draftExecutionId().isBlank()){
+                long executionId;
+                try{executionId=Long.parseLong(body.draftExecutionId());}catch(NumberFormatException e){throw new IllegalArgumentException("INVALID_INPUT");}
+                var snapshots=jdbc.queryForList("SELECT d.fields_json FROM seed_assistant_draft_snapshot d JOIN seed_assistant_execution e ON e.id=d.execution_id WHERE d.execution_id=? AND d.skill='production' AND d.business_id IS NULL AND d.task_id IS NULL AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.status='SUCCEEDED' AND e.operation='draft' FOR UPDATE",executionId,actor.tenantId(),actor.userId(),actor.deptId());
+                if(snapshots.size()!=1)throw new org.springframework.security.access.AccessDeniedException("Draft unavailable");
+                try{
+                    var original=json.readTree(String.valueOf(snapshots.get(0).get("fields_json")));
+                    var comparison=json.createObjectNode();
+                    String[] keys={"planNo","quantity","startDate","endDate","varietyName","siteName"};
+                    String[] values={body.planNo(),qty.toPlainString(),body.startDate().toString(),body.endDate().toString()};
+                    for(int i=0;i<keys.length;i++){
+                        var node=original.get(keys[i]);
+                        if(node==null||!node.isTextual()||node.asText().isBlank()){comparison.put(keys[i],"NOT_EXTRACTED");continue;}
+                        boolean equal;
+                        if(i>=4){
+                            String table=i==4?"seed_variety":"seed_site";
+                            long master=i==4?body.varietyId():body.siteId();
+                            var row=jdbc.queryForMap("SELECT name,code FROM "+table+" WHERE tenant_id=? AND id=?",actor.tenantId(),master);
+                            equal=Objects.equals(node.asText().trim(),row.get("name"))||Objects.equals(node.asText().trim(),row.get("code"));
+                        }else if(i==1){
+                            try{equal=new java.math.BigDecimal(node.asText()).compareTo(qty)==0;}catch(NumberFormatException ignored){equal=false;}
+                        }else equal=Objects.equals(node.asText(),values[i]);
+                        comparison.put(keys[i],equal?"UNCHANGED":"CHANGED");
+                    }
+                    jdbc.update("INSERT INTO seed_assistant_plan_outcome(execution_id,plan_id,tenant_id,comparison_json) VALUES(?,?,?,?)",executionId,id,actor.tenantId(),json.writeValueAsString(comparison));
+                }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
+            }
             return Long.toString(id);
         });
     }
