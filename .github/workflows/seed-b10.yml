@@ -69,3 +69,32 @@ jobs:
           if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
           git restore database/business/V023__seed_department_route.sql
           python scripts/migrate_seed_business.py --require-current
+      - name: Reject untracked existing schema and incomplete history
+        run: |
+          set -euo pipefail
+          mysql -h127.0.0.1 -uroot -e 'CREATE DATABASE seed_b10_guard;'
+          mysql -h127.0.0.1 -uroot seed_b10_guard -e 'CREATE TABLE system_users(id INT); CREATE TABLE system_role(id INT); CREATE TABLE seed_untracked(id INT);'
+          if SEED_MYSQL_DATABASE=seed_b10_guard python scripts/migrate_seed_business.py > guard.log 2>&1; then exit 1; fi
+          grep -F 'Existing untracked seed tables' guard.log
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 3
+          mysql -h127.0.0.1 -uroot seed_b10_ci -e "UPDATE seed_schema_migration SET status='APPLYING' WHERE version='V023';"
+          if python scripts/migrate_seed_business.py --require-current > guard.log 2>&1; then exit 1; fi
+          grep -F 'Migration history mismatch or incomplete migration: V023' guard.log
+          mysql -h127.0.0.1 -uroot seed_b10_ci -e "UPDATE seed_schema_migration SET status='APPLIED' WHERE version='V023';"
+          python scripts/migrate_seed_business.py --require-current
+      - name: Reject concurrent migration lock
+        run: |
+          set -euo pipefail
+          mysql -h127.0.0.1 -uroot seed_b10_guard -e 'DROP TABLE seed_untracked;'
+          mysql -h127.0.0.1 -uroot seed_b10_guard -e "SELECT GET_LOCK(CONCAT('seed-migrate:',LEFT(SHA2(DATABASE(),256),51)),0); SELECT SLEEP(30);" &
+          holder=$!
+          trap 'kill "$holder" 2>/dev/null || true' EXIT
+          locked=0
+          for i in $(seq 1 20); do
+            if test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT IS_FREE_LOCK(CONCAT('seed-migrate:',LEFT(SHA2(DATABASE(),256),51)))")" = 0; then locked=1; break; fi
+            sleep 1
+          done
+          test "$locked" = 1
+          if printf 'seed_b10_guard\n' | SEED_MYSQL_DATABASE=seed_b10_guard python scripts/migrate_seed_business.py --apply > guard.log 2>&1; then exit 1; fi
+          grep -F 'seed_lock_unavailable' guard.log
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 2
