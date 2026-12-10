@@ -1,6 +1,20 @@
 <template>
 
 
+  <ContentWrap v-if="seedProductEnabled">
+    <h2 class="text-lg font-bold mb-12px">产品功能入口</h2>
+    <el-alert type="info" :closable="false" title="业务入口由产品路由及角色规则维护；下方系统权限菜单来自数据库，两者不能混用。" />
+    <el-table :data="productEntries" class="mt-12px">
+      <el-table-column prop="title" label="功能名称" />
+      <el-table-column prop="path" label="访问路径" />
+      <el-table-column prop="scope" label="访问范围" />
+      <el-table-column label="管理方式"><template #default>产品配置（只读）</template></el-table-column>
+    </el-table>
+  </ContentWrap>
+  <ContentWrap v-if="seedProductEnabled">
+    <h2 class="text-lg font-bold">系统权限菜单</h2>
+    <p>仅展示本产品使用的系统管理菜单及操作权限。其他框架菜单保留在数据库中，不在此处展示。</p>
+  </ContentWrap>
   <!-- 搜索工作栏 -->
   <ContentWrap>
     <el-form
@@ -44,6 +58,7 @@
           重置
         </el-button>
         <el-button
+          v-if="!seedProductEnabled"
           v-hasPermi="['system:menu:create']"
           plain
           type="primary"
@@ -87,6 +102,8 @@
 </template>
 <script lang="tsx" setup>
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
+import { seedNavigation, seedProductEnabled } from '@/router/seedProduct'
+import { seedSystemSections, seedLogSections } from '@/router/seedAccess'
 import { handleTree } from '@/utils/tree'
 import * as MenuApi from '@/api/system/menu'
 import { MenuVO } from '@/api/system/menu'
@@ -102,6 +119,12 @@ import type { VNode } from 'vue'
 defineOptions({ name: 'SystemMenu' })
 
 // 虚拟列表表格（Column<T> 的 T 为单元格数据 cellData 的类型，各列取自 MenuVO 不同字段）
+const productEntries = seedNavigation.map((entry) => ({
+  title: entry.title, path: entry.path,
+  scope: !('access' in entry) ? '已登录用户' : entry.access === 'capabilities'
+    ? '超级管理员、技术管理员、AI产品经理'
+    : '超级管理员、技术管理员、AI产品经理、部门负责人'
+}))
 const columns: Column<MenuVO[keyof MenuVO]>[] = [
   {
     key: 'name',
@@ -152,7 +175,7 @@ const columns: Column<MenuVO[keyof MenuVO]>[] = [
     fixed: TableV2FixedDir.RIGHT,
     cellRenderer: ({ rowData }) => {
       // 检查权限
-      if (!checkPermi(['system:menu:update'])) {
+      if (seedProductEnabled || !checkPermi(['system:menu:update'])) {
         return <DictTag type={DICT_TYPE.COMMON_STATUS} value={rowData.status} />
       }
 
@@ -181,6 +204,7 @@ const columns: Column<MenuVO[keyof MenuVO]>[] = [
     cellRenderer: ({ rowData }) => {
       // 定义按钮列表
       const buttons: VNode[] = []
+      if (seedProductEnabled) return <span>权限配置保留</span>
 
       // 检查权限并添加按钮
       if (checkPermi(['system:menu:update'])) {
@@ -239,9 +263,39 @@ const expandedRowKeys = ref<number[]>([])
 const getList = async () => {
   loading.value = true
   try {
-    const data = await MenuApi.getMenuList(queryParams)
-    const tree = handleTree(data)
-    list.value = import.meta.env.VITE_SEED_PRODUCT === 'false' ? tree : tree.filter((item: MenuVO) => !['会员中心','MALL 商城系统','MALL商城系统','CRM 系统','CRM系统','ERP 系统','ERP系统','WMS 系统','WMS系统','MES 系统','MES系统','OA 办公协同','OA办公协同','HRM 人力资源','HRM人力资源','FMS 财务管理','FMS财务管理','PMS 项目管理','PMS项目管理','AI Agent 平台（SpringAI）','AI Agent 平台 (SpringAI)','IoT 物联网','IoT物联网','IM 即时通讯','IM即时通讯','MP 公众号管理','MP公众号管理'].includes(item.name))
+    if (!seedProductEnabled) {
+      list.value = handleTree(await MenuApi.getMenuList(queryParams))
+      return
+    }
+    const data: MenuVO[] = await MenuApi.getMenuList({})
+    const root = data.find(item => item.parentId === 0 && item.path === '/system')
+    if (!root) { list.value = []; return }
+    const allowed = new Set<number>([root.id])
+    const children = data.filter(item => item.parentId === root.id && seedSystemSections.includes(item.path))
+    const include = (item: MenuVO) => {
+      if (allowed.has(item.id)) return
+      allowed.add(item.id)
+      data.filter(child => child.parentId === item.id).forEach(include)
+    }
+    children.forEach(item => {
+      if (item.path === 'log') {
+        allowed.add(item.id)
+        data.filter(child => child.parentId === item.id && seedLogSections.includes(child.path)).forEach(include)
+      } else include(item)
+    })
+    const selected = data.filter(item => allowed.has(item.id))
+    const matched = new Set<number>()
+    const name = String(queryParams.name ?? '').trim().toLowerCase()
+    selected.filter(item => (!name || item.name.toLowerCase().includes(name)) &&
+      (queryParams.status == null || item.status === queryParams.status)).forEach(item => {
+      let current: MenuVO | undefined = item
+      while (current && !matched.has(current.id)) {
+        matched.add(current.id)
+        const parentId: number = current.parentId
+        current = selected.find(parent => parent.id === parentId)
+      }
+    })
+    list.value = handleTree(selected.filter(item => matched.has(item.id)))
   } finally {
     loading.value = false
   }
