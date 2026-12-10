@@ -33,6 +33,15 @@
    <el-table-column label="平均耗时"><template #default="{row}">{{row.avg_ms==null?'暂无数据':(Number(row.avg_ms)/1000).toFixed(2)+' s'}}</template></el-table-column>
   </el-table>
   <p>仅统计本人已记录的草稿生成请求；成功不代表员工采纳或业务提交成功。反馈采纳率=确认采用/已反馈；字段修改率=已确认草稿的修改字段数/实际填入字段数。未知结果不计入采纳率，字段数为客户端上报。</p>
+  <h3>加工登记耗时对照</h3>
+  <el-button :loading="timingBusy" @click="loadTiming">刷新耗时样本</el-button>
+  <el-alert v-if="timingError" :title="timingError" type="warning" :closable="false"/>
+  <el-table :data="timings" empty-text="暂无成功登记的耗时样本">
+   <el-table-column label="操作方式"><template #default="{row}">{{row.mode==='MANUAL'?'纯人工':'AI辅助'}}</template></el-table-column>
+   <el-table-column prop="samples" label="样本数"/>
+   <el-table-column label="平均耗时（秒）"><template #default="{row}">{{(Number(row.avg_ms)/1000).toFixed(2)}}</template></el-table-column>
+  </el-table>
+  <p>从打开表单至保存成功的客户端上报耗时，包含等待及停顿；仅本人加工登记样本，非随机对照实验，不代表因果节省工时。</p>
  </SeedPanel>
 </template>
 <script setup lang="ts">
@@ -47,6 +56,8 @@ async function load(){if(busy.value)return;busy.value=true;error.value='';data.v
 const names:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质检填表',receipt:'仓储入库'}
 const skills=ref<Record<string,unknown>[]>([]),skillBusy=ref(false),skillError=ref('')
 async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skillError.value='';skills.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/skills'});skills.value=r.rows}catch{skillError.value='Skill统计不可用，请检查权限及V004及V005迁移。'}finally{skillBusy.value=false}}
-onMounted(()=>{void load();void loadSkills()})
+const timings=ref<Record<string,unknown>[]>([]),timingBusy=ref(false),timingError=ref('')
+async function loadTiming(){if(timingBusy.value)return;timingBusy.value=true;timingError.value='';timings.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/timing'});timings.value=r.rows}catch{timingError.value='耗时统计不可用，请检查V006迁移。'}finally{timingBusy.value=false}}
+onMounted(()=>{void load();void loadSkills();void loadTiming()})
 </script>
 <style scoped>.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}</style>
