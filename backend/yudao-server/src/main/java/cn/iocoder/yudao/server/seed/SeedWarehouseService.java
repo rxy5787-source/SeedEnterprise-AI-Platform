@@ -18,7 +18,7 @@ public class SeedWarehouseService {
         this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.json=json;
     }
     public record Warehouse(String code,String name,String address){}
-    public record Receipt(int expectedVersion,long taskId,int taskVersion,long warehouseId,String receiptNo,String qty){}
+    public record Receipt(int expectedVersion,long taskId,int taskVersion,long warehouseId,String receiptNo,String qty,String draftExecutionId){}
     private long insert(String sql,Object... args){
         var holder=new GeneratedKeyHolder();
         jdbc.update(c->{var ps=c.prepareStatement(sql,Statement.RETURN_GENERATED_KEYS);
@@ -79,6 +79,29 @@ public class SeedWarehouseService {
             else{
                 jdbc.update("UPDATE seed_processing_batch SET status='STORED',version=version+1,updater=? WHERE tenant_id=? AND id=?",Long.toString(a.userId()),a.tenantId(),batchId);
                 workflow.history("receipt:confirm",((Number)batch.get("dept_id")).longValue(),"processing_batch",batchId,"store","RELEASED","STORED",null);
+            }
+            if(b.draftExecutionId()!=null&&!b.draftExecutionId().isBlank()){
+                long executionId;
+                try{executionId=Long.parseLong(b.draftExecutionId());}catch(NumberFormatException e){throw new IllegalArgumentException("INVALID_INPUT");}
+                var snapshots=jdbc.queryForList("SELECT d.fields_json FROM seed_assistant_draft_snapshot d JOIN seed_assistant_execution e ON e.id=d.execution_id WHERE d.execution_id=? AND d.skill='receipt' AND d.business_id=? AND d.task_id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.status='SUCCEEDED' AND e.operation='draft' FOR UPDATE",executionId,releaseId,b.taskId(),a.tenantId(),a.userId(),a.deptId());
+                if(snapshots.size()!=1)throw new org.springframework.security.access.AccessDeniedException("Draft unavailable");
+                try{
+                    var original=json.readTree(String.valueOf(snapshots.get(0).get("fields_json")));
+                    var comparison=json.createObjectNode();
+                    var master=jdbc.queryForMap("SELECT name,code FROM seed_warehouse WHERE tenant_id=? AND id=?",a.tenantId(),b.warehouseId());
+                    for(String field:List.of("receiptNo","qty","warehouseName")){
+                        var node=original.get(field);
+                        if(node==null||!node.isTextual()||node.asText().isBlank()){comparison.put(field,"NOT_EXTRACTED");continue;}
+                        boolean equal;
+                        if("qty".equals(field)){
+                            try{equal=new BigDecimal(node.asText()).compareTo(qty)==0;}catch(NumberFormatException ignored){equal=false;}
+                        }else if("warehouseName".equals(field)){
+                            equal=Objects.equals(node.asText().trim(),master.get("name"))||Objects.equals(node.asText().trim(),master.get("code"));
+                        }else equal=Objects.equals(node.asText(),b.receiptNo());
+                        comparison.put(field,equal?"UNCHANGED":"CHANGED");
+                    }
+                    jdbc.update("INSERT INTO seed_assistant_receipt_outcome(execution_id,receipt_id,tenant_id,comparison_json) VALUES(?,?,?,?)",executionId,receipt,a.tenantId(),json.writeValueAsString(comparison));
+                }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
             }
             return Long.toString(receipt);
         });
