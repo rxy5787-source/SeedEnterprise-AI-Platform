@@ -150,6 +150,30 @@ class Handler(BaseHTTPRequestHandler):
     def routes(self):
         url = urlsplit(self.path)
         identity, roles = self.identity()
+        if url.path == "/d0-rag-api/libraries/capabilities":
+            if not roles.intersection({"super_admin", "seed_technical_admin", "seed_ai_product_manager"}):
+                raise Problem(403, "当前角色无权查看AI能力中心")
+            if self.command != "GET":
+                raise Problem(405, "当前能力目录仅支持查看")
+            technical = bool(roles.intersection({"super_admin", "seed_technical_admin"}))
+            models = []
+            for name, purpose, port in ((CHAT, "回答生成", 11434), (EMBED, "文本向量化", 48134)):
+                status = "未检测"
+                if technical:
+                    try:
+                        tags = local_json(f"http://127.0.0.1:{port}/api/tags", timeout=3)
+                        status = "已安装" if any(m.get("name") == name for m in tags.get("models", [])) else "未安装"
+                    except (HTTPError, URLError, TimeoutError, ValueError):
+                        status = "服务不可达"
+                models.append({"name": name, "purpose": purpose, "status": status})
+            return {"access": "technical" if technical else "product",
+                    "models": models,
+                    "assistants": [{"key": key, "name": value[0], "task": value[1]} for key, value in ASSISTANTS.items()],
+                    "capabilities": [
+                        {"name": "文本切片与向量化", "implementation": "upload / embeddings", "consumers": ["知识资产中心"]},
+                        {"name": "知识检索与证据问答", "implementation": "ask", "consumers": ["AI智能问答"] + [v[0] for v in ASSISTANTS.values()]},
+                        {"name": "知识库归属校验", "implementation": "check_library", "consumers": ["知识资产中心", "AI智能问答"] + [v[0] for v in ASSISTANTS.values()]}
+                    ]}
         if self.command == "POST" and (
             url.path == "/d0-rag-api/libraries" or url.path.endswith("/documents")
         ) and not KNOWLEDGE_WRITERS.intersection(roles):
