@@ -94,3 +94,13 @@ B0–B8设计初稿已提交，非实际功能验收。B9.0迁移SQL及CI已提�
 
 ## B9.7 development checkpoint
 Initial code committed for five draft scenarios, local document extraction, scoped statistics, and unified work assistant. Assistant currently uses keyword routing, lists claimed tasks, and links to existing workspaces; processing/receipt deep-link handling and transferring the original request into forms remain pending. Quality/harvest task links resolve via authorized task pagination. No formal acceptance performed; B10 remains the acceptance phase. Quality analysis persistence and authorized knowledge retrieval still pending. No main or local database changes.
+
+
+## B9.7–B9.8 最新开发检查点
+分支 feature/b0-business-foundation。以下为源码提交记录，不是运行结果。
+- 统一助手：V010–V017，预算、执行记录、会话及修订、路由/RAG反馈、草稿快照及字段评价；会话查询 55d9f30/a5a65ed，字段反馈 3b19487/eea8821/52ad389。
+- 五类业务结果关联：V018加工、V019生产、V020入库、V021田间、V022质检；聚合接口 67bfb3e、界面 960b11c。字段一致不等于正确；个人范围，七天最多每类1000份。
+- 迁移管理 bc8c2d7，说明 57df8fa；统一启动 0835d18，README 8173390。未运行迁移或启动器。
+- f9a6aa8：修复运行时模式变量重名及失败响应误记成功，核对 CommonResult.isSuccess 源码，未编译。
+- 遗留：B9.6部门路由配置、调度界面、权限粒度、库存流水查询、重放部门授权、实际DTO与SQL字段、前端交接及统计接口契约仍需源码核对；历史草稿只读，个人统计非企业汇总，迁移已有库基线需人工核对。不能宣称B9全部完成。
+- 下一步优先修复幂等重放授权及核对五类结果关联源码、部署配置。B10集中编译、迁移、权限、事务、浏览器及AI评测；B11交付。未修改main或本地数据库，未执行正式验收。
