@@ -1,5 +1,6 @@
 """Standalone loopback-only quality report analysis. No business write tools."""
 from seed_draft_agent import generate_draft
+from seed_document_parser import extract_document
 import os
 import json
 import hmac
@@ -80,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_POST(self):
-        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate"):
+        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate", "/internal/document/extract"):
             return self.reply(404, {"error": "NOT_FOUND"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + TOKEN).encode()):
             return self.reply(403, {"error": "FORBIDDEN"})
@@ -89,6 +90,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.connection.settimeout(5)
             size = int(self.headers.get("Content-Length", "0"))
+            if self.path == '/internal/document/extract':
+                if not 0 < size <= 8 * 1024 * 1024:
+                    raise ValueError('DOCUMENT_SIZE')
+                return self.reply(200, extract_document(self.headers.get('X-Document-Name', ''), self.rfile.read(size)))
             if not 0 < size <= LIMIT:
                 raise ValueError("INVALID_INPUT")
             snapshot = json.loads(self.rfile.read(size))
@@ -99,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
             result = analyze(snapshot)
             self.reply(200, {"model": MODEL, "promptVersion": PROMPT_VERSION, "output": result})
         except ValueError as exc:
-            code = str(exc) if str(exc) in ("INVALID_INPUT", "INVALID_OUTPUT") else "INVALID_INPUT"
+            code = str(exc) if str(exc) in ("INVALID_INPUT", "INVALID_OUTPUT", "DOCUMENT_SIZE", "DOCUMENT_ARCHIVE_LIMIT", "DOCUMENT_TEXT_LIMIT", "OCR_REQUIRED", "UNSUPPORTED_DOCUMENT", "EMPTY_DOCUMENT", "PDF_LIMIT", "IMAGE_LIMIT", "SHEET_LIMIT", "SHEET_DIMENSION_LIMIT", "ENCRYPTED_DOCUMENT") else "INVALID_INPUT"
             self.reply(422, {"error": code})
         except Exception:
             self.reply(503, {"error": "MODEL_UNAVAILABLE"})
