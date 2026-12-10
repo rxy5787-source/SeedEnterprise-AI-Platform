@@ -100,3 +100,6 @@ MySQL、Redis、两个 Ollama 实例须事先启动。应用端口固定为 4818
 - [芋道前端 LICENSE](frontend/LICENSE)，上游 `yudaocode/yudao-ui-admin-vue3` 的 `master`，提交 `09932226b1a2350dabbbad4b2e9ea52855a1d86d`。
 
 依赖和第三方组件维持各自许可证。原生 AI 模块源码用于评估，受限初始化附件未纳入仓库。
+
+### B9 启动配置补充
+统一启动器直接调用已安装的 Vite JS 入口，要求符合 package.json 的 Node 版本。启动前只读检查 V001–V023 迁移台账；不自动迁移。V023 部门流转规则须由授权调度员配置。服务地址为固定本地端口，尚未验证 Windows 运行及模型可用性。
