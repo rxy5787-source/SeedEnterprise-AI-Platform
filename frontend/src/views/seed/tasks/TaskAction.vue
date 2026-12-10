@@ -45,12 +45,13 @@ const supported=computed(()=>['plan:review','harvest:complete','report:review','
 const labels:Record<string,string>={approve:'通过',return:'退回',reject:'不合格隔离',retest:'重新检验',terminate:'终止批次'}
 const choices=computed(()=>a.value==='plan:review'?['approve','return']:a.value==='report:review'?['return',...(props.detail.rule_result==='PASS'?['approve']:props.detail.rule_result==='FAIL'?['reject']:[])]:a.value==='exception:decide'?['retest','terminate']:[])
 const deptField=computed(()=>a.value==='harvest:complete'?'processingDeptId':a.value==='report:review'?'nextDeptId':a.value==='exception:handle'?'reviewerDeptId':a.value==='exception:decide'&&decision.value==='retest'?'qualityDeptId':'')
+let openedAt=performance.now(),usedAI=false
 const usage=useDraftUsage()
 const usageId=usage.executionId
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiToken=0
 watch(records,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(()=>props.task.id,()=>{usage.reset();tracked=[];aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false;aiText.value='';aiNotice.value='';records.value=[blank()]})
+watch(()=>props.task.id,()=>{openedAt=performance.now();usedAI=false;usage.reset();tracked=[];aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false;aiText.value='';aiNotice.value='';records.value=[blank()]})
 onBeforeUnmount(()=>{aiToken++})
 type FieldRow=ReturnType<typeof blank>
 let tracked:{row:FieldRow;index:number;original:FieldRow}[]=[]
@@ -73,6 +74,7 @@ async function generateRecords(){
   tracked=records.value.slice(existing.length).map((row,index)=>({row,index,original:{...row}}))
   const baseline:Record<string,string>={}
   for(const t of tracked)for(const k of ['recordType','occurredAt','description'] as const)if(t.original[k])baseline[t.index+':'+k]=t.original[k]
+  if(Object.keys(baseline).length)usedAI=true
   usage.capture(draft.executionId,baseline)
   aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...(draft.missing||[])].join('；')
@@ -100,6 +102,11 @@ async function save(){
  if(deptField.value)data[deptField.value]=dept.value
  const payload=JSON.stringify([path,data]);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
  saving.value=true
- try{const final=finalFields();await businessWrite(path,data,key);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查权限及版本；相同内容重试沿用请求编号。'}finally{saving.value=false}
+ try{const final=finalFields();const recordId=await businessWrite(path,data,key);if(t.action==='harvest:complete'){await recordTiming(recordId)}try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查权限及版本；相同内容重试沿用请求编号。'}finally{saving.value=false}
+}
+async function recordTiming(recordId:string){
+ const elapsedMs=Math.round(performance.now()-openedAt)
+ if(elapsedMs<1||elapsedMs>3600000)return
+ try{await request.post({url:'/seed/operation-timing/harvest',data:{recordId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{console.warn('Operation timing unavailable')}
 }
 </script>
