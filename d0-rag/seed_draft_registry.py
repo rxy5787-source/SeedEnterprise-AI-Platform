@@ -125,3 +125,23 @@ def validate_draft(skill, fields):
             issues.append(name + "必须大于零")
     return {"skill": skill, "fields": clean, "missing": missing, "issues": issues,
             "requiresHumanConfirmation": True}
+
+FIELD_LABELS = {
+    "planNo":"生产计划编号","quantity":"计划数量及单位","startDate":"开始日期",
+    "endDate":"结束日期","varietyName":"种子品种","siteName":"生产基地",
+    "batchNo":"加工批次编号","input":"投入数量及单位","output":"产出数量及单位",
+    "loss":"损耗数量及单位","lossReason":"损耗原因","receiptNo":"入库单编号",
+    "qty":"入库数量及单位","warehouseName":"仓库名称","records":"田间活动记录",
+    "recordType":"活动类型","occurredAt":"完整发生时间","description":"活动内容",
+    "reportNo":"检测报告编号","sampleNo":"样品编号","testedAt":"完整检测时间",
+    "measurements":"检测指标、实测值及单位",
+}
+
+def clarification(draft):
+    questions=[]
+    for field in draft["missing"][:200]:
+        prefix,sep,key=field.partition(":")
+        label=(prefix+"的"+FIELD_LABELS.get(key,key)) if sep else FIELD_LABELS.get(field,field)
+        questions.append({"field":field,"question":"请补充"+label+"。"})
+    return {"status":"NEEDS_CLARIFICATION" if questions or draft["issues"] else "READY_FOR_REVIEW",
+            "questions":questions,"requiresHumanConfirmation":True}
