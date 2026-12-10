@@ -36,7 +36,7 @@ import { getAccessToken, getTenantId } from '@/utils/auth'
 type Inventory = {
   access: 'technical' | 'product'
   models: {name: string; purpose: string; status: string}[]
-  capabilities: {name: string; implementation: string; consumers: string[]}[]
+  capabilities: {name: string; implementation?: string; consumers: string[]}[]
   assistants: {key: string; name: string; task: string}[]
 }
 const data = ref<Inventory>()
