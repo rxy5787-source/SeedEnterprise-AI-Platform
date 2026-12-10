@@ -298,6 +298,15 @@ class Handler(BaseHTTPRequestHandler):
                         connection.execute("INSERT INTO shared_chat_turn(library_id,tenant,actor,question,answer_json) VALUES(?,?,?,?,?)",(library,*identity,question,json.dumps(result,ensure_ascii=False)))
                     return result
                 raise Problem(405,"共享知识库仅支持只读查询")
+            audit = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/sharing-audit", url.path)
+            if audit:
+                if self.command != "GET":
+                    raise Problem(405,"仅支持查看")
+                library = int(audit[1])
+                check_library(connection, library, identity)
+                return [dict(row) for row in connection.execute(
+                    "SELECT id,old_scope,old_dept,new_scope,new_dept,created_at FROM library_share_audit WHERE library_id=? AND tenant=? AND actor=? ORDER BY id DESC LIMIT 100",
+                    (library,*identity))]
             share = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/sharing", url.path)
             if share:
                 library = int(share[1])
