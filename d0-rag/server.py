@@ -200,9 +200,9 @@ class Handler(BaseHTTPRequestHandler):
                     "models": models,
                     "assistants": [{"key": key, "name": value[0], "task": value[1]} for key, value in ASSISTANTS.items()],
                     "capabilities": [
-                        {"name": "文本切片与向量化", "implementation": "upload / embeddings", "consumers": ["知识资产中心"]},
-                        {"name": "知识检索与证据问答", "implementation": "ask", "consumers": ["AI智能问答"] + [v[0] for v in ASSISTANTS.values()]},
-                        {"name": "知识库归属校验", "implementation": "check_library", "consumers": ["知识资产中心", "AI智能问答"] + [v[0] for v in ASSISTANTS.values()]}
+                        {"name": "文本切片与向量化", **({"implementation": "upload / embeddings"} if technical else {}), "consumers": ["知识资产中心"]},
+                        {"name": "知识检索与证据问答", **({"implementation": "ask"} if technical else {}), "consumers": ["AI智能问答"] + [v[0] for v in ASSISTANTS.values()]},
+                        {"name": "知识库归属校验", **({"implementation": "check_library"} if technical else {}), "consumers": ["知识资产中心", "AI智能问答"] + [v[0] for v in ASSISTANTS.values()]}
                     ]}
         if self.command == "POST" and (
             url.path == "/d0-rag-api/libraries" or url.path.endswith("/documents")
@@ -276,7 +276,8 @@ class Handler(BaseHTTPRequestHandler):
                 cursor = connection.execute("INSERT INTO chat_session(library_id,title) VALUES(?,?)", (library, "新会话"))
                 return {"id": cursor.lastrowid}
         session = int(route[2])
-        if not connection.execute("SELECT 1 FROM chat_session WHERE id=? AND library_id=?", (session, library)).fetchone():
+        session_row = connection.execute("SELECT assistant_key FROM chat_session WHERE id=? AND library_id=?", (session, library)).fetchone()
+        if not session_row:
             raise Problem(404, "会话不存在")
         if route[3] is not None:
             if self.command != "POST":
@@ -295,7 +296,8 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT * FROM (SELECT * FROM chat_turn WHERE session_id=? ORDER BY id DESC LIMIT 100) ORDER BY id", (session,))]
         question = self.json_text("question", 500)
         started = time.monotonic()
-        result = self.ask(connection, library, question)
+        task = ASSISTANTS.get(session_row["assistant_key"], ("", "通用知识查询"))[1]
+        result = self.ask(connection, library, question, task)
         elapsed = int((time.monotonic() - started) * 1000)
         with connection:
             cursor = connection.execute(
@@ -367,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
         if (output.get("answerable") is not True or not isinstance(answer, str) or not answer.strip()
                 or not isinstance(references, list) or not references
                 or any(type(n) is not int or not 1 <= n <= len(context) for n in references)):
-            return {"answer": NO_ANSWER, "sources": []}
+            return {"answer": NO_ANSWER, "sources": [], "model": CHAT}
         markers = list(dict.fromkeys(references))
         answer = answer.strip() + " " + "".join(f"[{n}]" for n in markers)
         sources = [{k: row[k] for k in ("id", "name", "number", "start_char", "end_char", "excerpt")}
@@ -385,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
             status, result = 400, {"error": "请求必须使用有效的 UTF-8 编码"}
         except sqlite3.IntegrityError:
             status, result = 409, {"error": "同名知识库已经存在"}
+        except sqlite3.OperationalError:
+            status, result = 503, {"error": "知识库数据库暂不可用"}
         except (HTTPError, URLError, TimeoutError):
             status, result = 502, {"error": "芋道或 Ollama 暂时无法完成请求"}
         encoded = json.dumps(result, ensure_ascii=False).encode("utf-8")
