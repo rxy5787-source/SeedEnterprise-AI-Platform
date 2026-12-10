@@ -31,7 +31,7 @@
       <el-button :loading="aiLoading" :disabled="!aiText.trim()||!receipt.taskId||saving" @click="generateReceipt">生成入库草稿</el-button>
       <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
       <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
-      <el-button v-if="usageId" :disabled="aiLoading||saving" @click="discardDraft">放弃本次AI草稿</el-button>
+      <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">放弃本次AI草稿</el-button>
      </el-card>
      <el-form-item label="目标仓库" required><el-select v-model="receipt.warehouseId" filterable><el-option v-for="w in warehouses" :key="String(w.id)" :label="String(w.name)" :value="String(w.id)"/></el-select></el-form-item>
      <el-form-item label="入库单号" required><el-input v-model="receipt.receiptNo" maxlength="64"/></el-form-item>
@@ -80,7 +80,7 @@ async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
 }
 async function discardDraft(){try{await recordUsage('DISCARDED');assistantExecutionId.value='';assistantTaskId.value='';aiApplied.value=false;aiConfirmed.value=false;receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='已放弃草稿，请手动填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 watch(receipt,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(()=>receipt.value.taskId,id=>{if(assistantTaskId.value&&id!==assistantTaskId.value){assistantExecutionId.value='';assistantTaskId.value=''}})
+watch(()=>receipt.value.taskId,id=>{if(assistantTaskId.value&&id!==assistantTaskId.value){resetAI();receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='任务已切换，请重新填写或生成草稿。'}})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
 function resetAI(){assistantExecutionId.value='';assistantTaskId.value='';usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generateReceipt(){
