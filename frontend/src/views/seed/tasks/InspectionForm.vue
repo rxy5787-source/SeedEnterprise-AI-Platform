@@ -36,6 +36,7 @@ const standards=ref<BusinessRow[]>([]),standardId=ref(''),reportNo=ref(''),sampl
 const metrics=ref<{id:string;code:string;name:string;unit:string;range:string;required:boolean;value:string}[]>([])
 const loading=ref(false),saving=ref(false),error=ref('')
 let generation=0,previous='',key='',aiToken=0
+let openedAt=performance.now(),usedAI=false
 const usage=useDraftUsage()
 const usageId=usage.executionId
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
@@ -79,7 +80,7 @@ async function generate(){
   }
   let count=0
   for(const m of metrics.value){const values=matched.get(m.id);if(!values)continue;if(new Set(values).size!==1){notes.push('实测值冲突：'+m.name);continue}m.value=values[0];baseline['metric:'+m.id]=m.value.trim();count++}
-  usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
+  if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已填充 '+count+' 项实测指标，请对照原文核实。',...notes,...(draft.missing||[]),...(draft.issues||[])].join('；')
  }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动录入。'}
  finally{if(token===aiToken)aiLoading.value=false}
@@ -102,8 +103,13 @@ async function save(){
  const data={expectedVersion:props.detail.version,taskId:props.task.id,taskVersion:props.task.version,standardId:standardId.value,reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,reviewerDeptId:department.value,items:metrics.value.filter(m=>m.value.trim()).map(m=>({standardItemId:m.id,value:m.value.trim(),unit:m.unit}))}
  const payload=JSON.stringify(data);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
  saving.value=true
- try{const final=finalFields();await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
+ try{const final=finalFields();const recordId=await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);await recordTiming(recordId);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
 }
 onMounted(load)
 onBeforeUnmount(()=>{generation++;aiToken++})
+async function recordTiming(recordId:string){
+ const elapsedMs=Math.round(performance.now()-openedAt)
+ if(elapsedMs<1||elapsedMs>3600000)return
+ try{await request.post({url:'/seed/operation-timing/inspection',data:{recordId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{console.warn('Operation timing unavailable')}
+}
 </script>
