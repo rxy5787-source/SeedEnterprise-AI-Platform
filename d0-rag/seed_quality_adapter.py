@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_POST(self):
-        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate", "/internal/document/extract", "/internal/quality/evidence", "/internal/quality/authorize-evidence", "/internal/assistant/route"):
+        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate", "/internal/document/extract", "/internal/quality/evidence", "/internal/quality/authorize-evidence", "/internal/assistant/route", "/internal/assistant/knowledge"):
             return self.reply(404, {"error": "NOT_FOUND"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + TOKEN).encode()):
             return self.reply(403, {"error": "FORBIDDEN"})
@@ -115,6 +115,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(snapshot,dict) or set(snapshot)!={'text','allowed'}:
                     raise ValueError('INVALID_INPUT')
                 return self.reply(200,route(snapshot['text'],snapshot['allowed']))
+            if self.path == '/internal/assistant/knowledge':
+                if not isinstance(snapshot,dict) or set(snapshot)!={'tenant','owner','department','question'}:
+                    raise ValueError('INVALID_INPUT')
+                t,u,d,q=(snapshot[k] for k in ('tenant','owner','department','question'))
+                evidence=retrieve(t,u,d,q,all_categories=True)
+                if not authorize_evidence(t,u,d,evidence):
+                    raise ValueError('INVALID_INPUT')
+                return self.reply(200,{'status':'EVIDENCE_FOUND' if evidence else 'NO_EVIDENCE','evidence':evidence})
             result = analyze(snapshot)
             self.reply(200, {"model": MODEL, "promptVersion": PROMPT_VERSION, "output": result})
         except ValueError as exc:
