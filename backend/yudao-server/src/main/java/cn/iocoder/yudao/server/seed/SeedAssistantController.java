@@ -74,6 +74,8 @@ public class SeedAssistantController {
   return CommonResult.success(SeedErrors.invoke(()->buildPlan(skill,List.of(skill),before)));
  }
  private Map<String,Object> buildPlan(String skill,List<String> options,long before){
+  access.current();
+  if("knowledge".equals(skill))return Map.of("status","READY_FOR_KNOWLEDGE","skill",skill,"options",options,"requiresTask",false);
   String permission=PERMISSIONS.get(skill);
   if(permission==null||before<=0)throw new IllegalArgumentException("INVALID_INPUT");
   access.require(permission);
@@ -92,7 +94,8 @@ public class SeedAssistantController {
   return CommonResult.success(SeedErrors.invoke(()->{
    var actor=access.current();
    if(body==null||body.text()==null||body.text().isBlank()||body.text().length()>8000)throw new IllegalArgumentException("INVALID_INPUT");
-   var allowed=PERMISSIONS.entrySet().stream().filter(e->access.allows(actor,e.getValue())).map(Map.Entry::getKey).sorted().toList();
+   var allowed=new ArrayList<>(PERMISSIONS.entrySet().stream().filter(e->access.allows(actor,e.getValue())).map(Map.Entry::getKey).sorted().toList());
+   allowed.add("knowledge");
    if(allowed.isEmpty())return Map.<String,Object>of("status","NO_AVAILABLE_SKILL","options",allowed);
    String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
    if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
@@ -105,7 +108,7 @@ public class SeedAssistantController {
      var result=json.readTree(bytes);
      var current=access.current();
      if(current.userId()!=actor.userId()||current.tenantId()!=actor.tenantId()||current.deptId()!=actor.deptId())throw new org.springframework.security.access.AccessDeniedException("Identity changed");
-     var options=allowed.stream().filter(k->access.allows(current,PERMISSIONS.get(k))).toList();
+     var options=allowed.stream().filter(k->"knowledge".equals(k)||access.allows(current,PERMISSIONS.get(k))).toList();
      var skill=result.path("skill");
      if(skill.isNull())return Map.<String,Object>of("status","CLARIFY","options",options);
      if(!skill.isTextual()||!options.contains(skill.asText()))throw new IllegalArgumentException("INVALID_INPUT");
