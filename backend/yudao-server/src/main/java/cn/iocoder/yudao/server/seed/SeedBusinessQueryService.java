@@ -45,7 +45,7 @@ public class SeedBusinessQueryService {
         if(clauses.isEmpty()) throw new AccessDeniedException("Resource unavailable");
         return new Scope("("+String.join(" OR ",clauses)+")",args);
     }
-    private String projection(Resource r){return "b.id,b."+r.fields().replace(",",",b.");}
+    private String projection(Resource r){return "b.id,b."+r.fields().replace(",",",b.")+("production_batch".equals(r.type())?", b.harvest_qty-COALESCE((SELECT SUM(x.input_qty) FROM seed_batch_relation x WHERE x.tenant_id=b.tenant_id AND x.production_batch_id=b.id),0) AS remaining_qty":"");}
     private Map<String,Object> safe(Map<String,Object> row){
         var result=new LinkedHashMap<String,Object>();
         row.forEach((k,v)->result.put(k,v!=null&&(k.equals("id")||k.endsWith("_id")||v instanceof java.math.BigDecimal)?v.toString():v));
