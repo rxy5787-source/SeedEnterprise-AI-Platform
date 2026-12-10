@@ -22,6 +22,8 @@ export function seedSystemMenus(menus: AppCustomRouteRecordRaw[], roles: string[
 export const seedNavigation = [
   { path: '/index', name: 'SeedWorkbench', title: '企业工作台', icon: 'ep:house',
     view: () => import('@/views/SeedProduct/Workbench.vue') },
+  { path: '/seed/assistant', name: 'SeedWorkAssistant', title: 'AI工作助手', icon: 'ep:magic-stick', access: 'businessTasks',
+    view: () => import('@/views/seed/WorkAssistant.vue') },
   { path: '/seed/tasks', name: 'SeedBusinessTasks', title: '业务待办', icon: 'ep:list', access: 'businessTasks',
     view: () => import('@/views/seed/tasks/index.vue') },
   { path: '/seed/production', name: 'SeedProduction', title: '研发与生产', icon: 'ep:management', access: 'production',
