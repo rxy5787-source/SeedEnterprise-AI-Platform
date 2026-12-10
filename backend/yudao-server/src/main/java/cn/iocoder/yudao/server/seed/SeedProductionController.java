@@ -10,4 +10,13 @@ public class SeedProductionController {
     public CommonResult<String> create(@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Plan body){
         return CommonResult.success(SeedErrors.invoke(()->service.create(key,body)));
     }
+
+    @PostMapping("/{id}/submit")
+    public CommonResult<String> submit(@PathVariable("id") long id,@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Submit body){
+        return CommonResult.success(SeedErrors.invoke(()->service.submit(key,id,body)));
+    }
+    @PostMapping("/{id}/review")
+    public CommonResult<String> review(@PathVariable("id") long id,@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Review body){
+        return CommonResult.success(SeedErrors.invoke(()->service.review(key,id,body)));
+    }
 }
