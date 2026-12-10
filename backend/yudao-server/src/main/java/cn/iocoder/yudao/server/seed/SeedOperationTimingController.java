@@ -22,4 +22,16 @@ public class SeedOperationTimingController {
    return true;
   }));
  }
+ public record ReceiptSample(long receiptId,String mode,long elapsedMs){}
+ @PostMapping("/receipt")
+ public CommonResult<Boolean> receipt(@RequestBody ReceiptSample body){
+  return CommonResult.success(SeedErrors.invoke(()->{
+   var actor=access.require("receipt:confirm");
+   if(body==null||body.mode()==null||!Set.of("MANUAL","AI_ASSISTED").contains(body.mode())||body.elapsedMs()<1||body.elapsedMs()>3600000)throw new IllegalArgumentException("INVALID_INPUT");
+   var rows=jdbc.queryForList("SELECT id FROM seed_receipt WHERE tenant_id=? AND id=? AND dept_id=? AND operator_id=?",actor.tenantId(),body.receiptId(),actor.deptId(),actor.userId());
+   if(rows.size()!=1)throw new AccessDeniedException("Receipt unavailable");
+   jdbc.update("INSERT INTO seed_receipt_timing(tenant_id,actor_id,receipt_id,mode,elapsed_ms) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",actor.tenantId(),actor.userId(),body.receiptId(),body.mode(),body.elapsedMs());
+   return true;
+  }));
+ }
 }
