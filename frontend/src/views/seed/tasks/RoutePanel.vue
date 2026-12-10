@@ -1,0 +1,43 @@
+<template>
+ <div>
+ <el-button :loading="busy" @click="load">查询部门规则</el-button>
+ <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
+ <el-form label-position="top">
+ <el-form-item label="当前操作"><el-select v-model="source" @change="target=''"><el-option v-for="k in Object.keys(edges)" :key="k" :label="k" :value="k"/></el-select></el-form-item>
+ <el-form-item label="下一操作"><el-select v-model="target"><el-option v-for="k in edges[source]||[]" :key="k" :label="k" :value="k"/></el-select></el-form-item>
+ <el-form-item label="目标部门"><el-select v-model="dept" filterable><el-option v-for="d in departments" :key="d.id" :label="d.name" :value="d.id"/></el-select></el-form-item>
+ <el-button :disabled="busy||!source||!target||!dept" @click="save(source,target,dept,true)">启用规则</el-button>
+ </el-form>
+ <el-table :data="rows">
+ <el-table-column prop="initiating_action" label="当前操作"/>
+ <el-table-column prop="target_action" label="下一操作"/>
+ <el-table-column label="目标部门"><template #default="{row}">{{departments.find(d=>d.id===row.target_dept_id)?.name||row.target_dept_id}}</template></el-table-column>
+ <el-table-column label="状态"><template #default="{row}">{{row.enabled?'启用':'停用'}}</template></el-table-column>
+ <el-table-column label="操作"><template #default="{row}"><el-button :disabled="busy" @click="save(row.initiating_action,row.target_action,row.target_dept_id,!row.enabled)">{{row.enabled?'停用':'启用'}}</el-button></template></el-table-column>
+ </el-table>
+ </div>
+</template>
+<script setup lang="ts">
+import {ref} from 'vue'
+import request from '@/config/axios'
+import {ElMessageBox,ElMessage} from 'element-plus'
+const edges:Record<string,string[]>={'plan:submit':['plan:review'],'plan:review':['harvest:complete'],'harvest:complete':['processing:complete'],'processing:complete':['report:submit'],'report:submit':['report:review'],'report:review':['receipt:confirm','exception:handle','report:submit'],'exception:handle':['exception:decide'],'exception:decide':['report:submit']}
+type Rule={initiating_action:string;target_action:string;target_dept_id:string;enabled:number|boolean}
+const rows=ref<Rule[]>([]),departments=ref<{id:string;name:string}[]>([])
+const source=ref(''),target=ref(''),dept=ref(''),busy=ref(false),error=ref('')
+async function load(){
+ if(busy.value)return
+ busy.value=true;error.value=''
+ try{const [r,d]=await Promise.all([request.get<Rule[]>({url:'/seed/department-routes'}),request.get<{id:string;name:string}[]>({url:'/seed/department-routes/departments'})]);rows.value=r;departments.value=d}
+ catch{rows.value=[];departments.value=[];error.value='无法读取配置，请确认调度权限及V023迁移。'}
+ finally{busy.value=false}
+}
+async function save(s:string,t:string,d:string,enabled:boolean){
+ if(busy.value)return
+ busy.value=true
+ try{await ElMessageBox.confirm('确认'+(enabled?'启用':'停用')+'此流转规则？将影响后续任务创建。','部门流转配置')
+ await request.post({url:'/seed/department-routes',data:{initiatingAction:s,targetAction:t,targetDeptId:d,enabled}});ElMessage.success('规则已保存')}
+ catch(e){if(e!=='cancel'&&e!=='close')ElMessage.error('规则保存失败')}
+ finally{busy.value=false;await load()}
+}
+</script>
