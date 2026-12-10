@@ -9,7 +9,7 @@ export function seedSystemMenus(menus: AppCustomRouteRecordRaw[], roles: string[
   if (!seedAccess(roles).system) return []
   return menus.flatMap((menu) => {
     if (menu.path !== '/system') return []
-    const children = (menu.children || []).filter((child) => seedSystemSections.includes(child.path))
+    const children = (menu.children || []).filter((child) => seedSystemSections.includes(child.path) && (child.path !== 'menu' || roles.includes('super_admin')))
       .map((child) => child.path === 'log'
         ? { ...child, children: (child.children || []).filter((item) => seedLogSections.includes(item.path)) }
         : child
@@ -35,6 +35,7 @@ export const seedNavigation = [
 ] as const
 
 export function seedRouteAllowed(path: string, roles: string[]) {
+  if (/^\/system\/menu\/?$/.test(path)) return roles.includes('super_admin')
   const entry = seedNavigation.find((item) => item.path === path)
   return !entry || !('access' in entry) || seedAccess(roles)[entry.access]
 }
