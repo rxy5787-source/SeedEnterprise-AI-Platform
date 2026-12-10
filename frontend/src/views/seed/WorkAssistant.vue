@@ -70,8 +70,9 @@
    </el-table>
    <p>统计来自本人服务端执行记录，不代表意图准确率、业务保存成功率或实际提效。</p>
   </el-dialog>
-  <el-button :disabled="busy" @click="loadSnapshots">历史业务草稿</el-button>
-  <el-dialog v-model="snapshotVisible" title="历史业务草稿（只读）" @closed="snapshotDetail=undefined;snapshotRows=[];snapshotEpoch++">
+  <el-button :disabled="busy" @click="loadSnapshots()">历史业务草稿</el-button>
+  <el-button v-if="session" :disabled="busy||sessionBusy" @click="loadSnapshots(session.id)">当前会话草稿</el-button>
+  <el-dialog v-model="snapshotVisible"  :title="snapshotSessionId ? '当前会话草稿（只读）' : '历史业务草稿（只读）'" @closed="snapshotDetail=undefined;snapshotRows=[];snapshotEpoch++">
    <el-alert v-if="snapshotError" :title="snapshotError" type="warning" :closable="false"/>
    <el-table :data="snapshotRows" v-loading="snapshotBusy">
     <el-table-column label="业务类型"><template #default="{row}">{{labels[row.skill]||row.skill}}</template></el-table-column>
@@ -293,12 +294,13 @@ async function loadRouteMetrics(){
 }
 type Snapshot={id:string;skill:string;created_at:string;fields?:Record<string,unknown>}
 const snapshotVisible=ref(false),snapshotBusy=ref(false),snapshotError=ref(''),snapshotRows=ref<Snapshot[]>([]),snapshotDetail=ref<Snapshot>()
+const snapshotSessionId=ref<string>()
 let snapshotEpoch=0
-async function loadSnapshots(){
+async function loadSnapshots(sessionId?:string){
  if(snapshotBusy.value)return
  const token=++snapshotEpoch
- snapshotVisible.value=true;snapshotBusy.value=true;snapshotError.value='';snapshotRows.value=[];snapshotDetail.value=undefined
- try{const rows=await request.get<Snapshot[]>({url:'/seed/assistant/snapshots'});if(token===snapshotEpoch&&snapshotVisible.value)snapshotRows.value=rows}
+ snapshotSessionId.value=sessionId;snapshotVisible.value=true;snapshotBusy.value=true;snapshotError.value='';snapshotRows.value=[];snapshotDetail.value=undefined
+ try{const rows=await request.get<Snapshot[]>({url:'/seed/assistant/snapshots',params:sessionId?{sessionId}:undefined});if(token===snapshotEpoch&&snapshotVisible.value)snapshotRows.value=rows}
  catch{if(token===snapshotEpoch)snapshotError.value='历史草稿暂不可用'}
  finally{snapshotBusy.value=false}
 }
