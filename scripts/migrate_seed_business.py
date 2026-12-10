@@ -30,6 +30,7 @@ FILES = (
     "V020__seed_assistant_receipt_outcome.sql",
     "V021__seed_assistant_harvest_outcome.sql",
     "V022__seed_assistant_inspection_outcome.sql",
+    "V023__seed_department_route.sql",
 )
 
 def main():
