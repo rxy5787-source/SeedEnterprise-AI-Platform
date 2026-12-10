@@ -1,5 +1,6 @@
 <template>
  <ContentWrap>
+    <StatisticsPanel :allowed-kinds="['receipt']" class="mb-4"/>
   <h2>仓储与库存管理</h2>
   <el-tabs v-model="tab" @tab-change="reload"><el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label"/></el-tabs>
   <el-button @click="reload">刷新</el-button>
@@ -41,6 +42,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import StatisticsPanel from '../StatisticsPanel.vue'
 import request from '@/config/axios'
 import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
 import {ElMessage} from 'element-plus'
