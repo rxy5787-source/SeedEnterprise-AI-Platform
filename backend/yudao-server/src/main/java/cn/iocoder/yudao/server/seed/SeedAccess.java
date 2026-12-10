@@ -35,6 +35,7 @@ public class SeedAccess {
         var login = SecurityFrameworkUtils.getLoginUser();
         Long tenant = TenantContextHolder.getTenantId();
         if (login == null || tenant == null || TenantContextHolder.isIgnore()
+                || !Objects.equals(login.getUserType(), cn.iocoder.yudao.framework.common.enums.UserTypeEnum.ADMIN.getValue())
                 || SecurityFrameworkUtils.skipPermissionCheck()
                 || !Objects.equals(tenant, login.getTenantId()))
             throw denied();
