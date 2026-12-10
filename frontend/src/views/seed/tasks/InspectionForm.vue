@@ -25,6 +25,7 @@
  </el-form>
 </template>
 <script setup lang="ts">
+import {useDraftUsage} from '../draftUsage'
 import request from '@/config/axios'
 import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
 import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
@@ -35,10 +36,13 @@ const standards=ref<BusinessRow[]>([]),standardId=ref(''),reportNo=ref(''),sampl
 const metrics=ref<{id:string;code:string;name:string;unit:string;range:string;required:boolean;value:string}[]>([])
 const loading=ref(false),saving=ref(false),error=ref('')
 let generation=0,previous='',key='',aiToken=0
+const usage=useDraftUsage()
+const usageId=usage.executionId
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch([metrics,reportNo,sampleNo,testedAt],()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(standardId,()=>{aiToken++;aiLoading.value=false;aiConfirmed.value=false})
+watch(standardId,()=>{usage.reset();aiToken++;aiLoading.value=false;aiConfirmed.value=false})
 const documentLoading=ref(false)
+function finalFields(){return {reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,...Object.fromEntries(metrics.value.map(m=>['metric:'+m.id,m.value.trim()]))}}
 async function readTextFile(event:Event){
  const input=event.target as HTMLInputElement
  const file=input.files?.[0];input.value=''
@@ -60,13 +64,13 @@ async function generate(){
  const initial=snapshot()
  aiLoading.value=true;aiNotice.value=''
  try{
-  const draft=await request.post<{fields:{reportNo?:string;sampleNo?:string;testedAt?:string;measurements?:{name:string;value:string;unit:string}[]};missing:string[];issues:string[]}>({url:'/seed/processing-batches/'+props.task.biz_id+'/inspection/ai-draft',data:{taskId:props.task.id,text:aiText.value}})
+  const draft=await request.post<{executionId:string;fields:{reportNo?:string;sampleNo?:string;testedAt?:string;measurements?:{name:string;value:string;unit:string}[]};missing:string[];issues:string[]}>({url:'/seed/processing-batches/'+props.task.biz_id+'/inspection/ai-draft',data:{taskId:props.task.id,text:aiText.value}})
   if(token!==aiToken)return
   if(snapshot()!==initial){aiNotice.value='表单已修改，请重新提取。';return}
-  const f=draft.fields,notes:string[]=[]
-  if(f.reportNo)reportNo.value=f.reportNo
-  if(f.sampleNo)sampleNo.value=f.sampleNo
-  if(f.testedAt)testedAt.value=f.testedAt
+  const f=draft.fields,notes:string[]=[],baseline:Record<string,string>={}
+  if(f.reportNo){reportNo.value=f.reportNo;baseline.reportNo=f.reportNo}
+  if(f.sampleNo){sampleNo.value=f.sampleNo;baseline.sampleNo=f.sampleNo}
+  if(f.testedAt){testedAt.value=f.testedAt;baseline.testedAt=f.testedAt}
   const matched=new Map<string,string[]>()
   for(const m of f.measurements||[]){
    const candidates=metrics.value.filter(x=>(x.name===m.name||x.code===m.name)&&x.unit===m.unit)
@@ -74,8 +78,8 @@ async function generate(){
    const id=candidates[0].id;matched.set(id,[...(matched.get(id)||[]),m.value])
   }
   let count=0
-  for(const m of metrics.value){const values=matched.get(m.id);if(!values)continue;if(new Set(values).size!==1){notes.push('实测值冲突：'+m.name);continue}m.value=values[0];count++}
-  aiApplied.value=true;aiConfirmed.value=false
+  for(const m of metrics.value){const values=matched.get(m.id);if(!values)continue;if(new Set(values).size!==1){notes.push('实测值冲突：'+m.name);continue}m.value=values[0];baseline['metric:'+m.id]=m.value.trim();count++}
+  usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已填充 '+count+' 项实测指标，请对照原文核实。',...notes,...(draft.missing||[]),...(draft.issues||[])].join('；')
  }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动录入。'}
  finally{if(token===aiToken)aiLoading.value=false}
@@ -98,7 +102,7 @@ async function save(){
  const data={expectedVersion:props.detail.version,taskId:props.task.id,taskVersion:props.task.version,standardId:standardId.value,reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,reviewerDeptId:department.value,items:metrics.value.filter(m=>m.value.trim()).map(m=>({standardItemId:m.id,value:m.value.trim(),unit:m.unit}))}
  const payload=JSON.stringify(data);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
  saving.value=true
- try{await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);emit('completed')}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
+ try{const final=finalFields();await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
 }
 onMounted(load)
 onBeforeUnmount(()=>{generation++;aiToken++})
