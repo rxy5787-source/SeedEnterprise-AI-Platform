@@ -145,3 +145,7 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - run 48649744516：Python编译/单测及Vue构建通过，类型检查失败（大量自动导入名称缺失），完整迁移失败（MySQL ERROR 4163，锁名超过64字符），checksum步骤跳过。
 - 5b4f63ef：获取与释放锁统一使用64字符以内名称；abfa6b33：先构建生成声明再类型检查。两项待新CI复测，未关闭检查。
 - 下一步查询新CI日志，修复剩余类型和迁移错误；未修改main或本地数据库。
+
+## B10 T02 全量迁移复测
+- abfa6b33 run 48650466670 job 149524176438 success：隔离基础库、V001–V023完整执行、23条APPLIED、重复执行、checksum异常拒绝与恢复均通过；已核对步骤和日志。
+- Python job 149524176484 success；前端仍在运行。T02仍缺全量物理结构、并发锁、失败恢复、已有库保护与角色初始化实测。未修改main或本地数据库。
