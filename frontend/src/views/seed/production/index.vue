@@ -1,0 +1,113 @@
+<template>
+  <ContentWrap>
+    <h2>研发与生产管理</h2>
+    <el-tabs v-model="resource" @tab-change="reload">
+      <el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label" />
+    </el-tabs>
+    <el-button type="primary" @click="open()">新增</el-button>
+    <el-button @click="reload">刷新</el-button>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" />
+    <el-table v-loading="loading" :data="rows" row-key="id">
+      <el-table-column prop="id" label="编号" width="110" />
+      <el-table-column v-for="c in columns[resource]" :key="c.key" :prop="c.key" :label="c.label" min-width="120" />
+      <el-table-column label="操作" min-width="160">
+        <template #default="{row}">
+          <el-button v-if="resource==='varieties' && row.status==='DRAFT'" link type="primary" @click="activate(row)">启用</el-button>
+          <template v-if="resource==='plans' && ['DRAFT','RETURNED'].includes(row.status)">
+            <el-button link type="primary" @click="open(row)">编辑</el-button>
+            <el-button link type="primary" @click="submit(row)">提交审批</el-button>
+          </template>
+        </template>
+      </el-table-column>
+    </el-table>
+    <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
+    <el-dialog v-model="visible" :title="editing?'编辑生产计划':'新增'+tabs.find(t=>t.key===resource)?.label" width="min(600px,95%)" :close-on-click-modal="false">
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item v-for="f in fields[resource]" :key="f.key" :label="f.label" required>
+          <el-date-picker v-if="f.date" v-model="form[f.key]" type="date" value-format="YYYY-MM-DD" />
+          <el-select v-else-if="f.key==='varietyId'||f.key==='siteId'" v-model="form[f.key]" filterable>
+            <el-option v-for="m in (f.key==='varietyId'?varieties:sites)" :key="String(m.id)" :label="String(m.name)+' ('+String(m.code)+')'" :value="String(m.id)" />
+          </el-select>
+          <el-input v-else v-model="form[f.key]" :maxlength="f.max||128" />
+        </el-form-item>
+      </el-form>
+      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+    </el-dialog>
+  </ContentWrap>
+</template>
+<script setup lang="ts">
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import request from '@/config/axios'
+import { businessPage, businessWrite } from '@/api/seed/business'
+import type { BusinessRow } from '@/api/seed/business'
+defineOptions({name:'SeedProductionManagement'})
+type Resource = 'varieties'|'sites'|'plans'
+type Field = {key:string;label:string;date?:boolean;max?:number}
+const tabs: {key:Resource;label:string}[] = [{key:'varieties',label:'品种档案'},{key:'sites',label:'生产基地'},{key:'plans',label:'生产计划'}]
+const fields: Record<Resource,Field[]> = {
+ varieties:[{key:'code',label:'品种编码',max:64},{key:'name',label:'品种名称'},{key:'crop',label:'作物',max:64}],
+ sites:[{key:'code',label:'基地编码',max:64},{key:'name',label:'基地名称'},{key:'address',label:'地址',max:255}],
+ plans:[{key:'planNo',label:'计划编号',max:64},{key:'varietyId',label:'品种'},{key:'siteId',label:'基地'},{key:'quantity',label:'计划产量（kg）'},{key:'startDate',label:'开始日期',date:true},{key:'endDate',label:'结束日期',date:true}]
+}
+const columns: Record<Resource,Field[]> = {
+ varieties:[...fields.varieties,{key:'status',label:'状态'}],
+ sites:[...fields.sites,{key:'status',label:'状态'}],
+ plans:[{key:'plan_no',label:'计划编号'},{key:'variety_id',label:'品种ID'},{key:'site_id',label:'基地ID'},{key:'planned_qty',label:'计划产量（kg）'},{key:'start_date',label:'开始日期'},{key:'end_date',label:'结束日期'},{key:'status',label:'状态'}]
+}
+const resource=ref<Resource>('plans'), rows=ref<BusinessRow[]>([]), cursor=ref<string|null>(null)
+const loading=ref(false), saving=ref(false), visible=ref(false), error=ref('')
+const editing=ref<BusinessRow|null>(null), form=ref<Record<string,string>>({})
+const varieties=ref<BusinessRow[]>([]), sites=ref<BusinessRow[]>([])
+let generation=0
+const key=()=>crypto.randomUUID()
+const masterPage=(r:'varieties'|'sites',before?:string)=>request.get<BusinessRow[]>({url:'/seed/'+r+'/page',params:{before,limit:20}})
+async function load(append=false){
+ const token=++generation, r=resource.value
+ loading.value=true;error.value=''
+ try{
+  const before=append?cursor.value||undefined:undefined
+  const result=r==='plans'?await businessPage(r,before):await masterPage(r,before).then(items=>({items,nextCursor:items.length===20?String(items[items.length-1].id):null}))
+  if(token!==generation)return
+  rows.value=append?[...rows.value,...result.items]:result.items;cursor.value=result.nextCursor
+ }catch{if(token===generation)error.value='查询失败，请确认业务角色权限后重试。'}
+ finally{if(token===generation)loading.value=false}
+}
+function reload(){rows.value=[];cursor.value=null;void load()}
+async function open(row?:BusinessRow){
+ editing.value=row||null
+ form.value=Object.fromEntries(fields[resource.value].map(f=>[f.key,'']))
+ if(resource.value==='plans'){
+  try{
+   const [v,s]=await Promise.all([request.get<BusinessRow[]>({url:'/seed/varieties/page',params:{limit:100}}),request.get<BusinessRow[]>({url:'/seed/sites/page',params:{limit:100}})])
+   varieties.value=v.filter(x=>x.status==='ACTIVE');sites.value=s.filter(x=>x.status==='ACTIVE')
+  }catch{ElMessage.error('无法读取品种或基地');return}
+  if(row)form.value={planNo:String(row.plan_no),varietyId:String(row.variety_id),siteId:String(row.site_id),quantity:String(row.planned_qty),startDate:String(row.start_date),endDate:String(row.end_date)}
+ }
+ visible.value=true
+}
+async function save(){
+ if(saving.value)return
+ const r=resource.value, data={...form.value}
+ if(fields[r].some(f=>!data[f.key]?.trim())){ElMessage.warning('请填写完整信息');return}
+ if(r==='plans'&&(!/^\d{1,15}(\.\d{1,3})?$/.test(data.quantity)||Number(data.quantity)<=0||data.endDate<data.startDate)){ElMessage.warning('请检查产量与日期');return}
+ saving.value=true
+ try{
+  if(editing.value)await businessWrite('plans/'+editing.value.id,{expectedVersion:editing.value.version,plan:data},key(),'put')
+  else await businessWrite(r,data,key())
+  visible.value=false;ElMessage.success('保存成功');reload()
+ }catch{ElMessage.error('保存失败，请检查数据及权限')}
+ finally{saving.value=false}
+}
+async function activate(row:BusinessRow){
+ try{await ElMessageBox.confirm('确认启用该品种？','启用品种');await businessWrite('varieties/'+row.id+'/activate',{expectedVersion:row.version},key());reload()}catch{}
+}
+async function submit(row:BusinessRow){
+ try{
+  const {value}=await ElMessageBox.prompt('请输入审核部门ID','提交审批',{inputPattern:/^[1-9]\d*$/,inputErrorMessage:'请输入有效部门ID'})
+  await businessWrite('plans/'+row.id+'/submit',{expectedVersion:row.version,reviewerDeptId:value},key());ElMessage.success('已提交审批');reload()
+ }catch{}
+}
+onMounted(reload)
+onBeforeUnmount(()=>{generation++})
+</script>
