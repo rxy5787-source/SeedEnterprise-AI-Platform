@@ -34,9 +34,10 @@
       </SeedPanel>
     </template>
     <el-dialog v-model="sharedVisible" :title="sharedCurrent?.name || '共享知识库'" width="min(800px,94vw)" @closed="clearShared">
-      <el-alert title="只读访问；共享问答不保存会话历史。" type="info" :closable="false"/>
+      <el-alert title="只读访问；问答历史仅本人可见，共享范围变更后清除。" type="info" :closable="false"/>
       <el-alert v-if="sharedReadError" :title="sharedReadError" type="warning" :closable="false"/>
       <el-table :data="sharedDocuments" v-loading="sharedBusy"><el-table-column prop="name" label="文档名称"/><el-table-column prop="chunks" label="索引片段"/></el-table>
+      <el-collapse><el-collapse-item title="我的共享问答历史"><el-button :disabled="sharedBusy" @click="refreshSharedHistory">刷新历史</el-button><el-empty v-if="!sharedHistory.length" description="暂无可访问历史"/><article v-for="turn in sharedHistory" :key="turn.id"><strong>{{turn.question}}</strong><p class="excerpt">{{turn.answer}}</p><details v-for="source in turn.sources" :key="source.reference"><summary>{{source.name}} · 第{{source.number}}段</summary><p class="excerpt">{{source.excerpt}}</p></details></article></el-collapse-item></el-collapse>
       <el-input v-model.trim="sharedQuestion" type="textarea" maxlength="500" show-word-limit placeholder="输入业务问题" :disabled="sharedBusy"/>
       <el-button type="primary" :loading="sharedBusy" :disabled="!sharedQuestion || !sharedCurrent" @click="askShared">检索并回答</el-button>
       <section v-if="sharedAnswer"><p class="excerpt">{{sharedAnswer.answer}}</p><details v-for="source in sharedAnswer.sources" :key="source.reference"><summary>[{{source.reference}}] {{source.name}} · 第{{source.number}}段</summary><p class="excerpt">{{source.excerpt}}</p></details></section>
@@ -189,10 +190,13 @@ type Scope = 'PRIVATE'|'DEPARTMENT'|'TENANT'
 const scopeNames:Record<Scope,string>={PRIVATE:'仅本人',DEPARTMENT:'部门共享',TENANT:'企业公共'}
 const canPublish=computed(()=> (user.getRoles||[]).some(r=>['super_admin','seed_knowledge_admin'].includes(r)))
 const sharedVisible=ref(false),sharedCurrent=ref<Item>(),sharedDocuments=ref<Item[]>([]),sharedQuestion=ref(''),sharedAnswer=ref<Answer>(),sharedReadError=ref(''),sharedBusy=ref(false)
+type SharedTurn=Answer & {id:number;question:string;created_at:string}
+const sharedHistory=ref<SharedTurn[]>([])
+async function refreshSharedHistory(){if(!sharedCurrent.value)return;const epoch=sharedEpoch,id=sharedCurrent.value.id;sharedHistory.value=[];try{const rows=await request<SharedTurn[]>('/'+id+'/shared/history');if(epoch===sharedEpoch&&sharedVisible.value)sharedHistory.value=rows}catch(e){if(epoch===sharedEpoch){sharedAnswer.value=undefined;sharedDocuments.value=[];sharedReadError.value=e instanceof Error?e.message:'历史不可访问'}}}
 let sharedEpoch=0
-function clearShared(){sharedEpoch++;sharedCurrent.value=undefined;sharedDocuments.value=[];sharedQuestion.value='';sharedAnswer.value=undefined;sharedReadError.value='';sharedBusy.value=false}
-async function openShared(item:Item){clearShared();const epoch=sharedEpoch;sharedCurrent.value=item;sharedVisible.value=true;sharedBusy.value=true;try{const docs=await request<Item[]>('/'+item.id+'/shared/documents');if(epoch===sharedEpoch&&sharedVisible.value)sharedDocuments.value=docs}catch(e){if(epoch===sharedEpoch)sharedReadError.value=e instanceof Error?e.message:'读取失败'}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
-async function askShared(){if(sharedBusy.value||!sharedCurrent.value||!sharedQuestion.value)return;const epoch=sharedEpoch,id=sharedCurrent.value.id;sharedBusy.value=true;sharedAnswer.value=undefined;sharedReadError.value='';try{const answer=await request<Answer>('/'+id+'/shared/ask',JSON.stringify({question:sharedQuestion.value}),'application/json');if(epoch===sharedEpoch&&sharedVisible.value)sharedAnswer.value=answer}catch(e){if(epoch===sharedEpoch){sharedReadError.value=e instanceof Error?e.message:'查询失败';sharedDocuments.value=[]}}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
+function clearShared(){sharedEpoch++;sharedHistory.value=[];sharedCurrent.value=undefined;sharedDocuments.value=[];sharedQuestion.value='';sharedAnswer.value=undefined;sharedReadError.value='';sharedBusy.value=false}
+async function openShared(item:Item){clearShared();const epoch=sharedEpoch;sharedCurrent.value=item;sharedVisible.value=true;sharedBusy.value=true;try{const docs=await request<Item[]>('/'+item.id+'/shared/documents');if(epoch===sharedEpoch&&sharedVisible.value)sharedDocuments.value=docs;await refreshSharedHistory()}catch(e){if(epoch===sharedEpoch)sharedReadError.value=e instanceof Error?e.message:'读取失败'}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
+async function askShared(){if(sharedBusy.value||!sharedCurrent.value||!sharedQuestion.value)return;const epoch=sharedEpoch,id=sharedCurrent.value.id;sharedBusy.value=true;sharedAnswer.value=undefined;sharedReadError.value='';try{const answer=await request<Answer>('/'+id+'/shared/ask',JSON.stringify({question:sharedQuestion.value}),'application/json');if(epoch===sharedEpoch&&sharedVisible.value)sharedAnswer.value=answer;await refreshSharedHistory()}catch(e){if(epoch===sharedEpoch){sharedReadError.value=e instanceof Error?e.message:'查询失败';sharedDocuments.value=[];sharedHistory.value=[]}}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
 const sharingVisible=ref(false),sharingScope=ref<Scope>('PRIVATE'),sharedLibraries=ref<Item[]>([]),sharedError=ref('')
 async function loadShared(){sharedError.value='';sharedLibraries.value=[];try{sharedLibraries.value=await request<Item[]>('/shared')}catch(e){sharedError.value=e instanceof Error?e.message:'共享列表不可用'}}
 function openSharing(){sharingScope.value=currentLibrary.value?.scope||'PRIVATE';sharingVisible.value=true}
