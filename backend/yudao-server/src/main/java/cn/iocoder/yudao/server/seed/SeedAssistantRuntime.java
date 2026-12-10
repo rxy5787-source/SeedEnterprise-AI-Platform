@@ -16,6 +16,9 @@ public class SeedAssistantRuntime {
   this.jdbc=jdbc;this.tx=tx;this.access=access;
  }
  public <T> T execute(String operation,Supplier<T> work){
+  return execute(operation,null,null,null,work);
+ }
+ public <T> T execute(String operation,String skill,Long businessId,Long taskId,Supplier<T> work){
   var actor=access.current();
   long window=System.currentTimeMillis()/3600000L;
   Long id=tx.execute(status->{
@@ -42,6 +45,19 @@ public class SeedAssistantRuntime {
     jdbc.update("UPDATE seed_assistant_execution SET citation_count=? WHERE id=? AND tenant_id=? AND actor_id=?",count,id,actor.tenantId(),actor.userId());
     @SuppressWarnings("unchecked") Map<String,Object> mutable=new java.util.LinkedHashMap<>((Map<String,Object>)data);
     mutable.put("knowledgeExecutionId",Long.toString(id));
+    @SuppressWarnings("unchecked") T wrapped=(T)cn.iocoder.yudao.framework.common.pojo.CommonResult.success(mutable);
+    result=wrapped;
+   }
+   if("draft".equals(operation)&&skill!=null&&result instanceof cn.iocoder.yudao.framework.common.pojo.CommonResult<?> response&&response.getData() instanceof Map<?,?> data&&data.get("fields") instanceof Map<?,?> fields){
+    String snapshot;
+    try{snapshot=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(fields);}
+    catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
+    if(snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)throw new IllegalArgumentException("INVALID_INPUT");
+    var current=access.current();
+    if(current.tenantId()!=actor.tenantId()||current.userId()!=actor.userId()||current.deptId()!=actor.deptId())throw new org.springframework.security.access.AccessDeniedException("Identity changed");
+    jdbc.update("INSERT INTO seed_assistant_draft_snapshot(execution_id,skill,business_id,task_id,fields_json) VALUES(?,?,?,?,?)",id,skill,businessId,taskId,snapshot);
+    @SuppressWarnings("unchecked") Map<String,Object> mutable=new java.util.LinkedHashMap<>((Map<String,Object>)data);
+    mutable.put("draftExecutionId",Long.toString(id));
     @SuppressWarnings("unchecked") T wrapped=(T)cn.iocoder.yudao.framework.common.pojo.CommonResult.success(mutable);
     result=wrapped;
    }
