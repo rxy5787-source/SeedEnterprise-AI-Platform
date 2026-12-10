@@ -25,6 +25,7 @@ const props = defineProps({
   width: { type: String, default: '200px' },
   value: { type: String, default: '' },
   showBtn: { type: Boolean, default: true },
+  deferSuccess: { type: Boolean, default: false },
   btnText: { type: String, default: '' }
 })
 
@@ -49,9 +50,9 @@ watch(
 )
 
 function handleUploadSuccess({ source, data, filename }) {
-  sourceValue.value = source
+  if (!props.deferSuccess) sourceValue.value = source
   emit('change', { source, data, filename })
-  message.success(t('cropper.uploadSuccess'))
+  if (!props.deferSuccess) message.success(t('cropper.uploadSuccess'))
 }
 
 function open() {
