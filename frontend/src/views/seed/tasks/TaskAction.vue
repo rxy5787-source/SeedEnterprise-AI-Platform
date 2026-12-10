@@ -32,10 +32,11 @@
 <script setup lang="ts">
 import {useDraftUsage} from '../draftUsage'
 import request from '@/config/axios'
-import {ref,computed,watch,onBeforeUnmount} from 'vue'
+import type {AssistantDraft} from '../assistantHandoff'
+import {ref,computed,watch,onBeforeUnmount,onMounted} from 'vue'
 import {businessWrite} from '@/api/seed/business'
 import type {SeedTask,BusinessRow} from '@/api/seed/business'
-const props=defineProps<{task:SeedTask;detail:BusinessRow}>()
+const props=defineProps<{task:SeedTask;detail:BusinessRow;assistantDraft?:AssistantDraft}>()
 const emit=defineEmits<{(e:'completed'):void}>()
 const decision=ref(''),reason=ref(''),dept=ref(''),batchNo=ref(''),quantity=ref(''),harvestDate=ref(''),disposition=ref('')
 const blank=()=>({recordType:'',occurredAt:'',description:''})
@@ -63,14 +64,19 @@ async function generateRecords(){
  const token=++aiToken,initial=JSON.stringify(records.value)
  aiLoading.value=true;aiNotice.value=''
  try{
-  const draft=await request.post<{executionId:string;fields:{records?:Record<string,unknown>[]};missing:string[]}>({url:'/seed/plans/'+props.task.biz_id+'/field-records/ai-draft',data:{taskId:props.task.id,text:aiText.value}})
+  const draft=await request.post<{executionId:string;fields:{records?:Record<string,unknown>[]};missing:string[];issues:string[]}>({url:'/seed/plans/'+props.task.biz_id+'/field-records/ai-draft',data:{taskId:props.task.id,text:aiText.value}})
   if(token!==aiToken)return
   if(initial!==JSON.stringify(records.value)){aiNotice.value='记录已修改，请重新生成。';return}
+  applyDraft(draft)
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
+function applyDraft(draft:AssistantDraft){
   const rows=draft.fields?.records
   if(!Array.isArray(rows)||!rows.length){aiNotice.value='未提取到记录，请补充描述。';return}
   const existing=records.value.filter(r=>r.recordType||r.occurredAt||r.description)
   if(existing.length+rows.length>200){aiNotice.value='记录总数不能超过200条';return}
-  records.value=[...existing,...rows.map(r=>({recordType:typeof r.recordType==='string'?r.recordType:'',occurredAt:typeof r.occurredAt==='string'?r.occurredAt:'',description:typeof r.description==='string'?r.description:''}))]
+  records.value=[...existing,...rows.map((r:Record<string,unknown>)=>({recordType:typeof r.recordType==='string'?r.recordType:'',occurredAt:typeof r.occurredAt==='string'?r.occurredAt:'',description:typeof r.description==='string'?r.description:''}))]
   tracked=records.value.slice(existing.length).map((row,index)=>({row,index,original:{...row}}))
   const baseline:Record<string,string>={}
   for(const t of tracked)for(const k of ['recordType','occurredAt','description'] as const)if(t.original[k])baseline[t.index+':'+k]=t.original[k]
@@ -78,9 +84,8 @@ async function generateRecords(){
   usage.capture(draft.executionId,baseline)
   aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...(draft.missing||[])].join('；')
- }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
- finally{if(token===aiToken)aiLoading.value=false}
 }
+onMounted(()=>{if(a.value==='harvest:complete'&&props.task.status==='CLAIMED'&&props.assistantDraft)applyDraft(props.assistantDraft)})
 let previous='',key=''
 async function save(){
  if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
