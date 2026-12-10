@@ -47,6 +47,18 @@ public class SeedAccess {
                 .collect(Collectors.toUnmodifiableSet());
         return new Actor(tenant, user.getId(), user.getDeptId(), roles);
     }
+    public boolean allows(Actor actor, String action) {
+        return actor.roles().stream().anyMatch(r -> ACTIONS.get(r).contains(action))
+                && permissions.hasAnyPermissions(actor.userId(), "seed:" + action);
+    }
+    public boolean eligible(long userId,long tenantId,long deptId,String role,String action) {
+        var user=users.getUser(userId);
+        return user!=null && Objects.equals(user.getTenantId(),tenantId)
+            && Objects.equals(user.getDeptId(),deptId) && Objects.equals(user.getStatus(),0)
+            && ACTIONS.getOrDefault(role,Set.of()).contains(action)
+            && permissions.getEnableUserRoleListByUserIdFromCache(userId).stream().anyMatch(r->role.equals(r.getCode()))
+            && permissions.hasAnyPermissions(userId,"seed:"+action);
+    }
     public Actor require(String action) {
         Actor actor = current();
         if (actor.roles().stream().noneMatch(r -> ACTIONS.get(r).contains(action))
