@@ -3,6 +3,10 @@
   <h2>AI工作助手</h2>
   <p>描述业务需求，选择真实任务，生成待人工确认的草稿。不会自动提交业务。</p>
   <el-input v-model="question" type="textarea" :rows="4" maxlength="8000" :disabled="busy" placeholder="例如：登记加工记录，投入500公斤，产出480公斤"/>
+  <div>
+   <label>导入业务资料（单文件，最大8MB） <input type="file" accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.txt,.csv,.tsv" :disabled="busy" @change="importDocument"/></label>
+   <p v-if="documentName">已导入：{{documentName}}。请核对提取文本，再识别需求。</p>
+  </div>
   <el-button type="primary" :loading="busy" :disabled="!question.trim()" @click="identify">识别工作需求</el-button>
   <el-button :loading="busy" :disabled="!question.trim()||question.length>500" @click="searchKnowledge">检索企业知识</el-button>
   <section v-if="knowledge">
@@ -91,10 +95,28 @@ async function fetchGuidance(token:number){
   if(token===epoch&&skill.value===current)guidance.value=result
  }catch{if(token===epoch)guidanceError.value='业务规范暂不可用，可继续人工核对草稿。'}
 }
+const documentName=ref('')
+function importDocument(event:Event){
+ const input=event.target as HTMLInputElement
+ const file=input.files?.[0];input.value=''
+ if(!file||busy.value)return
+ if(!/\.(xlsx|docx|pdf|png|jpg|jpeg|txt|csv|tsv)$/i.test(file.name)||file.size>8*1024*1024||!file.size){error.value='文件格式或大小不符合要求';return}
+ return run(async token=>{
+  const data=new FormData();data.append('file',file)
+  const result=await request.post<{text:string}>({url:'/seed/assistant/document',data,headers:{'Content-Type':'multipart/form-data'}})
+  if(token!==epoch)return
+  if(typeof result.text!=='string'||!result.text.trim())throw Error('未提取到有效文本')
+  const combined=[question.value,result.text].filter(Boolean).join('\n')
+  if(combined.length>8000)throw Error('累计文本超过8000字符，请分段导入')
+  question.value=combined;documentName.value=file.name
+  clearDraft();plan.value=undefined;skill.value='';options.value=[];selected.value=undefined;candidates.value=[];knowledge.value=undefined;guidance.value=undefined;guidanceError.value=''
+  notice.value='资料已提取，请核对原件并补充办理需求，再识别工作意图。'
+ })
+}
 let epoch=0
 async function run(action:(token:number)=>Promise<void>){if(busy.value)return;const token=++epoch;busy.value=true;error.value='';try{await action(token)}catch(e){if(token===epoch)error.value=e instanceof Error?e.message:'请求失败，请重试'}finally{if(token===epoch)busy.value=false}}
 function clearDraft(){draft.value=undefined;supplement.value=''}
-function reset(){guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function reset(){documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
 function identify(){return run(async token=>{guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
 function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
