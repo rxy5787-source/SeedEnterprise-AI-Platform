@@ -47,6 +47,15 @@
       <el-radio-group v-model="sharingScope">
         <el-radio value="PRIVATE">仅本人</el-radio><el-radio value="DEPARTMENT">本部门</el-radio><el-radio value="TENANT" :disabled="!canPublish">企业公共</el-radio>
       </el-radio-group>
+      <el-collapse><el-collapse-item title="共享变更记录">
+        <el-button :loading="auditBusy" @click="loadSharingAudit">刷新记录</el-button>
+        <el-alert v-if="auditError" :title="auditError" type="warning" :closable="false"/>
+        <el-table :data="sharingAudit" empty-text="暂无记录">
+          <el-table-column prop="created_at" label="变更时间（UTC）"/>
+          <el-table-column label="原范围"><template #default="{row}">{{scopeNames[row.old_scope]}} {{row.old_dept||''}}</template></el-table-column>
+          <el-table-column label="新范围"><template #default="{row}">{{scopeNames[row.new_scope]}} {{row.new_dept||''}}</template></el-table-column>
+        </el-table>
+      </el-collapse-item></el-collapse>
       <template #footer><el-button @click="sharingVisible=false">取消</el-button><el-button type="primary" :loading="busy" @click="saveSharing">确认修改</el-button></template>
     </el-dialog>
     <el-dialog v-model="createVisible" title="新建知识库" width="min(520px, 94vw)" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy"><el-form label-position="top"><el-form-item label="知识库名称" required><el-input v-model.trim="name" maxlength="100" show-word-limit /></el-form-item><el-form-item label="业务分类"><el-select v-model="category"><el-option v-for="item in categories" :key="item" :label="item" :value="item" /></el-select></el-form-item><el-form-item label="知识库说明"><el-input v-model.trim="description" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form><el-alert v-if="error" :title="error" type="error" :closable="false" /><template #footer><el-button :disabled="busy" @click="createVisible = false">取消</el-button><el-button type="primary" :loading="busy" :disabled="!name || busy" @click="create">创建知识库</el-button></template></el-dialog>
