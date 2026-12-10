@@ -14,10 +14,12 @@ import java.util.Map;
 @RequestMapping("/seed")
 public class SeedDraftController {
     private final SeedAccess access;
+    private final SeedAssistantRuntime runtime;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-    public SeedDraftController(SeedAccess access,JdbcTemplate jdbc,ObjectMapper json){
+    public SeedDraftController(SeedAccess access,JdbcTemplate jdbc,ObjectMapper json,SeedAssistantRuntime runtime){
+        this.runtime=runtime;
         this.access=access;this.jdbc=jdbc;this.json=json;
     }
     public record Draft(long taskId,String text){}
@@ -84,14 +86,14 @@ public class SeedDraftController {
     }
     @PostMapping("/assistant/document")
     public CommonResult<Map> assistantDocument(@RequestParam("file") org.springframework.web.multipart.MultipartFile file){
-        return CommonResult.success(SeedErrors.invoke(()->{
+        return runtime.execute("document",()->CommonResult.success(SeedErrors.invoke(()->{
             var actor=access.current();
             return extractDocument(file,()->{
                 var current=access.current();
                 if(current.userId()!=actor.userId()||current.tenantId()!=actor.tenantId()||current.deptId()!=actor.deptId())
                     throw new AccessDeniedException("Identity changed");
             });
-        }));
+        })));
     }
     private Map extractDocument(org.springframework.web.multipart.MultipartFile file,Runnable reauthorize){
             if(file.isEmpty()||file.getSize()>8L*1024*1024)throw new IllegalArgumentException("INVALID_INPUT");
