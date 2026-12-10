@@ -19,4 +19,9 @@ public class SeedProductionController {
     public CommonResult<String> review(@PathVariable("id") long id,@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Review body){
         return CommonResult.success(SeedErrors.invoke(()->service.review(key,id,body)));
     }
+
+    @PostMapping("/{id}/harvest")
+    public CommonResult<String> harvest(@PathVariable("id") long id,@RequestHeader("Idempotency-Key") String key,@RequestBody SeedProductionService.Harvest body){
+        return CommonResult.success(SeedErrors.invoke(()->service.harvest(key,id,body)));
+    }
 }
