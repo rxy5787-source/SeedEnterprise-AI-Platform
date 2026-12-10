@@ -83,4 +83,35 @@ public class SeedProductionService {
         try{return json.writeValueAsString(value);}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
     }
 
+
+    public record Review(int expectedVersion,long taskId,int taskVersion,String decision,String reason){}
+    public String review(String key,long id,Review body){
+        if(body==null||id<=0||body.taskId()<=0||!("approve".equals(body.decision())||"return".equals(body.decision()))||
+            ("return".equals(body.decision())&&(body.reason()==null||body.reason().isBlank())))
+            throw new IllegalArgumentException("INVALID_INPUT");
+        var actor=access.require("plan:review");
+        return idem.execute("plan:review",key,encode(java.util.List.of(id,body)),()->{
+            var task=jdbc.queryForMap("SELECT assignee_id,candidate_dept_id,candidate_role FROM seed_task WHERE tenant_id=? AND id=? AND biz_type='plan' AND biz_id=? AND action='plan:review'",actor.tenantId(),body.taskId(),id);
+            if(!Objects.equals(task.get("assignee_id"),actor.userId())||!Objects.equals(task.get("candidate_dept_id"),actor.deptId())||!actor.roles().contains(task.get("candidate_role")))
+                throw new org.springframework.security.access.AccessDeniedException("Task unavailable");
+        },()->{
+            var row=jdbc.queryForMap("SELECT * FROM seed_production_plan WHERE tenant_id=? AND id=? FOR UPDATE",actor.tenantId(),id);
+            SeedRules.version(((Number)row.get("version")).intValue(),body.expectedVersion());
+            String old=(String)row.get("status"),next=SeedRules.transition("plan",old,body.decision());
+            int revision=((Number)row.get("revision")).intValue();
+            long dept=number(row,"dept_id");
+            Long submitter=jdbc.queryForObject("SELECT submitter_id FROM seed_plan_submission WHERE tenant_id=? AND plan_id=? AND revision=?",Long.class,actor.tenantId(),id,revision);
+            SeedRules.independentReview(Objects.requireNonNull(submitter),actor.userId());
+            if("APPROVED".equals(next)) routing.resolve("plan:review",dept,"seed_production_operator","harvest:complete");
+            jdbc.update("INSERT INTO seed_approval(tenant_id,dept_id,creator,biz_type,biz_id,submission_revision,submitter_id,reviewer_id,decision,reason,reviewed_at) VALUES(?,?,?,'plan',?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                actor.tenantId(),dept,Long.toString(actor.userId()),id,revision,submitter,actor.userId(),body.decision(),body.reason());
+            int n=jdbc.update("UPDATE seed_production_plan SET status=?,version=version+1,updater=? WHERE tenant_id=? AND id=? AND version=?",next,Long.toString(actor.userId()),actor.tenantId(),id,body.expectedVersion());
+            if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
+            workflow.finish("plan:review",body.taskId(),body.taskVersion(),"plan",id);
+            long event=workflow.history("plan:review",dept,"plan",id,body.decision(),old,next,body.reason());
+            if("APPROVED".equals(next)) workflow.enqueue("plan:review",event,"plan",id,"harvest:complete","seed_production_operator",dept);
+            return Long.toString(id);
+        });
+    }
+
 }
