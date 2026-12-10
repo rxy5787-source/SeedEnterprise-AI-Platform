@@ -54,6 +54,12 @@ def database():
 
 def migrate(connection):
     connection.executescript(SCHEMA + """
+CREATE TABLE IF NOT EXISTS library_share (
+ library_id INTEGER PRIMARY KEY REFERENCES library(id),
+ scope TEXT NOT NULL CHECK(scope IN ('TENANT','DEPARTMENT')),
+ dept_id INTEGER,
+ CHECK((scope='TENANT' AND dept_id IS NULL) OR (scope='DEPARTMENT' AND dept_id>0))
+);
 CREATE TABLE IF NOT EXISTS chat_session (
  id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id),
  title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -231,6 +237,34 @@ class Handler(BaseHTTPRequestHandler):
                         "INSERT INTO library(tenant,owner,name,description,category,created_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
                         (*identity, name.strip(), description.strip(), category))
                     return {"id": cursor.lastrowid}
+            share = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/sharing", url.path)
+            if share:
+                library = int(share[1])
+                check_library(connection, library, identity)
+                if self.command == "GET":
+                    row = connection.execute("SELECT scope,dept_id FROM library_share WHERE library_id=?", (library,)).fetchone()
+                    return dict(row) if row else {"scope":"PRIVATE","dept_id":None}
+                if self.command != "POST" or not KNOWLEDGE_WRITERS.intersection(roles):
+                    raise Problem(403, "无权修改共享设置")
+                payload = json.loads(self.body(8192))
+                scope = payload.get("scope") if isinstance(payload,dict) else None
+                if scope not in ("PRIVATE","DEPARTMENT","TENANT"):
+                    raise Problem(400,"共享范围无效")
+                dept = None
+                if scope == "DEPARTMENT":
+                    auth = local_json(AUTH,headers={"Authorization":self.headers["Authorization"],"tenant-id":self.headers["tenant-id"]},timeout=12)
+                    dept = auth.get("data",{}).get("user",{}).get("deptId")
+                    if auth.get("code") != 0 or not str(dept).isdigit() or int(dept)<=0:
+                        raise Problem(403,"无法确认所属部门")
+                    dept = int(dept)
+                if scope == "TENANT" and not roles.intersection({"super_admin","seed_knowledge_admin"}):
+                    raise Problem(403,"无权发布企业公共知识")
+                with connection:
+                    if scope == "PRIVATE":
+                        connection.execute("DELETE FROM library_share WHERE library_id=?", (library,))
+                    else:
+                        connection.execute("INSERT INTO library_share(library_id,scope,dept_id) VALUES(?,?,?) ON CONFLICT(library_id) DO UPDATE SET scope=excluded.scope,dept_id=excluded.dept_id",(library,scope,dept))
+                return {"scope":scope,"dept_id":dept}
             assistant = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/assistants/(research|quality|operations)", url.path)
             if assistant:
                 if self.command != "POST":
