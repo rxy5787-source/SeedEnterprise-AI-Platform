@@ -90,3 +90,7 @@ B0–B8设计初稿已提交，非实际功能验收。B9.0迁移SQL及CI已提�
 - Frontend API and workbench b1220f93 / 62fe5ea9; production ca11f128; processing eaa4a9ca; quality d0d458da; warehouse 4ed0c43; task actions e4ee42fb / 51575c10; inspection 37f5692 / 88ae4272; trace 16390974; role navigation 7a33e73d / 4a777199.
 - All nine B9.6 frontend work items have initial source implementations, not acceptance completion. No formal build/runtime acceptance performed per GOAL.md.
 - Remaining integration: department selector and server routing policy, dispatcher UI, direct task links for processing/receipt, granular action visibility, exact DTO/schema/source consistency, trace permissions and stock ledger, role assignment and route guard verification. Continue B9.7 AI integration and B9.8 integration before B10 formal acceptance. Main and local database unchanged.
+
+
+## B9.7 development checkpoint
+Initial code committed for five draft scenarios, local document extraction, scoped statistics, and unified work assistant. Assistant currently uses keyword routing, lists claimed tasks, and links to existing workspaces; processing/receipt deep-link handling and transferring the original request into forms remain pending. Quality/harvest task links resolve via authorized task pagination. No formal acceptance performed; B10 remains the acceptance phase. Quality analysis persistence and authorized knowledge retrieval still pending. No main or local database changes.
