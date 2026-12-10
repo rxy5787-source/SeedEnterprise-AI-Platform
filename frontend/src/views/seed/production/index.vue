@@ -22,6 +22,13 @@
     </el-table>
     <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
     <el-dialog v-model="visible" :title="editing?'编辑生产计划':'新增'+tabs.find(t=>t.key===resource)?.label" width="min(600px,95%)" :close-on-click-modal="false">
+      <el-card v-if="resource==='plans'" shadow="never" class="mb-4">
+        <h3>AI生成生产计划</h3>
+        <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" placeholder="描述计划编号、品种、基地、计划产量及明确起止日期"/>
+        <el-button :loading="aiLoading" :disabled="!aiText.trim()||saving" @click="generatePlan">生成计划草稿</el-button>
+        <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
+        <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
+      </el-card>
       <el-form label-position="top" @submit.prevent>
         <el-form-item v-for="f in fields[resource]" :key="f.key" :label="f.label" required>
           <el-date-picker v-if="f.date" v-model="form[f.key]" type="date" value-format="YYYY-MM-DD" />
@@ -31,12 +38,12 @@
           <el-input v-else v-model="form[f.key]" :maxlength="f.max||128" />
         </el-form-item>
       </el-form>
-      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存</el-button></template>
+      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">保存</el-button></template>
     </el-dialog>
   </ContentWrap>
 </template>
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/config/axios'
 import { businessPage, businessWrite } from '@/api/seed/business'
@@ -60,6 +67,37 @@ const loading=ref(false), saving=ref(false), visible=ref(false), error=ref('')
 const editing=ref<BusinessRow|null>(null), form=ref<Record<string,string>>({})
 const varieties=ref<BusinessRow[]>([]), sites=ref<BusinessRow[]>([])
 let generation=0
+let aiToken=0
+const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
+watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
+watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
+function resetAI(){aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+async function generatePlan(){
+ if(aiLoading.value||resource.value!=='plans'||!visible.value)return
+ const token=++aiToken,initial=JSON.stringify(form.value)
+ aiLoading.value=true;aiNotice.value=''
+ try{
+  const draft=await request.post<{fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/plans/ai-draft',data:{text:aiText.value}})
+  if(token!==aiToken||!visible.value)return
+  if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已修改，请重新生成。';return}
+  const notes:string[]=[]
+  for(const k of ['planNo','quantity','startDate','endDate']){
+   const v=draft.fields?.[k]
+   if(typeof v==='string'&&v.trim()&&(!k.endsWith('Date')||/^\d{4}-\d{2}-\d{2}$/.test(v)))form.value[k]=v
+  }
+  for(const [name,id,options,label] of [['varietyName','varietyId',varieties.value,'品种'],['siteName','siteId',sites.value,'基地']] as const){
+   const v=draft.fields?.[name]
+   if(typeof v!=='string'||!v.trim()){notes.push('请核实'+label);continue}
+   const matches=options.filter(x=>String(x.name)===v.trim()||String(x.code)===v.trim())
+   if(matches.length===1)form.value[id]=String(matches[0].id)
+   else{form.value[id]='';notes.push(label+'未唯一匹配，请手动选择')}
+  }
+  aiApplied.value=true;aiConfirmed.value=false
+  const labels:Record<string,string>={planNo:'计划编号',quantity:'计划产量',startDate:'开始日期',endDate:'结束日期',varietyName:'品种',siteName:'基地'}
+  aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
 const key=()=>crypto.randomUUID()
 const masterPage=(r:'varieties'|'sites',before?:string)=>request.get<BusinessRow[]>({url:'/seed/'+r+'/page',params:{before,limit:20}})
 async function load(append=false){
@@ -75,6 +113,7 @@ async function load(append=false){
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
 async function open(row?:BusinessRow){
+ resetAI()
  editing.value=row||null
  form.value=Object.fromEntries(fields[resource.value].map(f=>[f.key,'']))
  if(resource.value==='plans'){
@@ -87,7 +126,7 @@ async function open(row?:BusinessRow){
  visible.value=true
 }
 async function save(){
- if(saving.value)return
+ if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
  const r=resource.value, data={...form.value}
  if(fields[r].some(f=>!data[f.key]?.trim())){ElMessage.warning('请填写完整信息');return}
  if(r==='plans'&&(!/^\d{1,15}(\.\d{1,3})?$/.test(data.quantity)||Number(data.quantity)<=0||data.endDate<data.startDate)){ElMessage.warning('请检查产量与日期');return}
@@ -109,5 +148,5 @@ async function submit(row:BusinessRow){
  }catch{}
 }
 onMounted(reload)
-onBeforeUnmount(()=>{generation++})
+onBeforeUnmount(()=>{generation++;aiToken++})
 </script>
