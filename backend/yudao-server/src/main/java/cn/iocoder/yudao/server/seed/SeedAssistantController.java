@@ -104,6 +104,21 @@ public class SeedAssistantController {
   plan.put("instruction","请选择本人已领取的业务任务；系统不会自动领取或提交任务");
   return plan;
  }
+ public record RouteFeedback(String executionId,String selectedSkill){}
+ @PostMapping("/route-feedback")
+ public CommonResult<Boolean> routeFeedback(@RequestBody RouteFeedback body){
+  return SeedErrors.invoke(()->{
+   if(body==null||body.selectedSkill()==null)throw new IllegalArgumentException("INVALID_INPUT");
+   if("knowledge".equals(body.selectedSkill()))access.current();
+   else{
+    String permission=PERMISSIONS.get(body.selectedSkill());
+    if(permission==null)throw new IllegalArgumentException("INVALID_INPUT");
+    access.require(permission);
+   }
+   runtime.routeFeedback(positiveId(body.executionId()),body.selectedSkill());
+   return CommonResult.success(true);
+  });
+ }
  @GetMapping("/metrics")
  public CommonResult<List<Map<String,Object>>> metrics(){return CommonResult.success(runtime.metrics());}
  @GetMapping("/executions")
