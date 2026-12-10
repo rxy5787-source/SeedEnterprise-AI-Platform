@@ -3,6 +3,12 @@ import re
 from decimal import Decimal
 
 SKILLS = {
+    "inspection": {
+        "description": "检测报告录入",
+        "fields": ("reportNo", "sampleNo", "testedAt", "measurements"),
+        "required": ("reportNo", "sampleNo", "testedAt", "measurements"),
+        "quantities": (),
+    },
     "field_records": {
         "description": "田间记录",
         "fields": ("records",),
@@ -37,6 +43,37 @@ def validate_draft(skill, fields):
     spec = SKILLS[skill]
     if set(fields) - set(spec["fields"]):
         raise ValueError("UNKNOWN_FIELD")
+    if skill == "inspection":
+        clean = {}
+        for k in ("reportNo", "sampleNo", "testedAt"):
+            v = fields.get(k)
+            if v is None or v == "":
+                continue
+            if not isinstance(v, str) or len(v) > 64:
+                raise ValueError("INVALID_FIELD")
+            if k == "testedAt":
+                from datetime import datetime
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", v):
+                    continue
+                try:
+                    datetime.fromisoformat(v)
+                except ValueError:
+                    continue
+            clean[k] = v
+        rows = fields.get("measurements", [])
+        if not isinstance(rows, list) or len(rows) > 100:
+            raise ValueError("INVALID_MEASUREMENTS")
+        valid, issues = [], []
+        for i, row in enumerate(rows):
+            if not isinstance(row, dict) or set(row) - {"name", "value", "unit"}:
+                raise ValueError("INVALID_MEASUREMENT")
+            if not all(isinstance(row.get(k), str) and 0 < len(row[k]) <= limit for k, limit in (("name",128),("value",20),("unit",16))) or not re.fullmatch(r"-?\d{1,12}(?:\.\d{1,6})?", row["value"]):
+                issues.append(f"第{i+1}项缺少明确名称、实测值或单位")
+                continue
+            valid.append(row)
+        if valid:
+            clean["measurements"] = valid
+        return {"skill":skill,"fields":clean,"missing":[k for k in spec["required"] if k not in clean],"issues":issues,"requiresHumanConfirmation":True}
     if skill == "field_records":
         rows = fields.get("records", [])
         if not isinstance(rows, list) or len(rows) > 50:
