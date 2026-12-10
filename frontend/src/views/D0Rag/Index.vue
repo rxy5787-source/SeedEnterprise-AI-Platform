@@ -3,14 +3,24 @@
     <template #actions><el-button v-if="sessionExpired" @click="relogin">重新登录</el-button><el-button v-if="canManage && !assetDetail" type="primary" @click="createVisible = true">＋ 新建知识库</el-button></template>
     <template v-if="!assetDetail">
       <SeedMetric label="可访问知识库" :value="libraries.length" detail="当前账号可访问的知识资产" />
-      <SeedPanel title="知识库列表">
+      <SeedPanel title="我的知识库">
         <div class="asset-toolbar"><el-input v-model="libraryKeyword" clearable placeholder="搜索知识库名称或说明" /><el-select v-model="libraryCategory" clearable placeholder="全部分类"><el-option v-for="item in categories" :key="item" :label="item" :value="item" /></el-select></div>
         <div class="library-grid"><el-card v-for="library in visibleLibraries" :key="library.id" shadow="hover"><div class="library-title"><Icon icon="ep:folder-opened" /><strong>{{ library.name }}</strong></div><el-tag effect="plain">{{ library.category || '未分类' }}</el-tag><p class="library-description">{{ library.description || '暂无说明' }}</p><div class="library-footer"><span>{{ library.document_count ?? '—' }} 份文档</span><el-button type="primary" link @click="enterLibrary(library.id)">进入知识库 <Icon icon="ep:arrow-right" /></el-button></div></el-card></div>
         <el-empty v-if="!visibleLibraries.length && !busy" :description="libraries.length ? '没有匹配的知识库' : '暂无可访问知识库'" />
       </SeedPanel>
+      <SeedPanel title="共享知识库" description="已授权的部门及企业知识；当前可用于质检AI检索">
+        <el-button :disabled="busy" @click="loadShared">刷新共享列表</el-button>
+        <el-alert v-if="sharedError" :title="sharedError" type="warning" :closable="false"/>
+        <el-table :data="sharedLibraries" empty-text="暂无授权共享知识库">
+          <el-table-column prop="name" label="知识库"/>
+          <el-table-column prop="category" label="分类"/>
+          <el-table-column label="共享范围"><template #default="{row}">{{scopeNames[row.scope]}}</template></el-table-column>
+          <el-table-column prop="document_count" label="文档数"/>
+        </el-table>
+      </SeedPanel>
     </template>
     <template v-else>
-      <SeedPanel :title="currentLibrary?.name" :description="currentLibrary?.description || '暂无说明'"><template #actions><el-button @click="assetDetail = false">返回知识库列表</el-button><el-button type="primary" @click="goToAsk">前往智能问答</el-button></template><el-tag>{{ currentLibrary?.category || '未分类' }}</el-tag><el-tag type="info" class="ml-8px">仅本人可访问</el-tag></SeedPanel>
+      <SeedPanel :title="currentLibrary?.name" :description="currentLibrary?.description || '暂无说明'"><template #actions><el-button @click="assetDetail = false">返回知识库列表</el-button><el-button type="primary" @click="goToAsk">前往智能问答</el-button></template><el-tag>{{ currentLibrary?.category || '未分类' }}</el-tag><el-tag type="info" class="ml-8px">{{ scopeNames[currentLibrary?.scope || "PRIVATE"] }}</el-tag><el-button v-if="canManage" :disabled="busy" @click="openSharing">共享设置</el-button></SeedPanel>
       <div class="library-grid"><SeedMetric label="当前库文档" :value="documents.length" /><SeedMetric label="索引片段" :value="documents.reduce((sum, doc) => sum + (doc.chunks || 0), 0)" /></div>
       <SeedPanel title="文档管理" description="上传资料后自动解析并建立索引"><template #actions><el-button :disabled="busy" @click="loadDocuments">刷新</el-button><el-button v-if="canManage" type="primary" @click="uploadVisible = true">＋ 上传文档</el-button></template><el-alert v-if="importStatus" :title="importStatus" type="success" :closable="false" /><el-input v-model="keyword" clearable placeholder="按文件名搜索" class="asset-search" />
           <el-table :data="filteredDocuments" empty-text="暂无匹配文档" stripe>
@@ -23,6 +33,13 @@
 
       </SeedPanel>
     </template>
+    <el-dialog v-model="sharingVisible" title="知识库共享设置" width="min(480px,94vw)">
+      <el-alert title="共享将允许授权员工检索库内全部文档，请先确认资料可公开范围。" type="warning" :closable="false"/>
+      <el-radio-group v-model="sharingScope">
+        <el-radio value="PRIVATE">仅本人</el-radio><el-radio value="DEPARTMENT">本部门</el-radio><el-radio value="TENANT" :disabled="!canPublish">企业公共</el-radio>
+      </el-radio-group>
+      <template #footer><el-button @click="sharingVisible=false">取消</el-button><el-button type="primary" :loading="busy" @click="saveSharing">确认修改</el-button></template>
+    </el-dialog>
     <el-dialog v-model="createVisible" title="新建知识库" width="min(520px, 94vw)" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy"><el-form label-position="top"><el-form-item label="知识库名称" required><el-input v-model.trim="name" maxlength="100" show-word-limit /></el-form-item><el-form-item label="业务分类"><el-select v-model="category"><el-option v-for="item in categories" :key="item" :label="item" :value="item" /></el-select></el-form-item><el-form-item label="知识库说明"><el-input v-model.trim="description" type="textarea" maxlength="300" show-word-limit /></el-form-item></el-form><el-alert v-if="error" :title="error" type="error" :closable="false" /><template #footer><el-button :disabled="busy" @click="createVisible = false">取消</el-button><el-button type="primary" :loading="busy" :disabled="!name || busy" @click="create">创建知识库</el-button></template></el-dialog>
     <el-dialog v-model="uploadVisible" title="上传文档" width="min(520px, 94vw)" :close-on-click-modal="!busy" :show-close="!busy" :close-on-press-escape="!busy"><p>支持 UTF-8 TXT 或 Markdown，单文件最多 64 KiB。</p><input ref="assetFileInput" type="file" accept=".txt,.md" :disabled="busy" /><el-alert v-if="error" :title="error" type="error" :closable="false" /><p v-if="activity" role="status">{{ activity }}</p><template #footer><el-button :disabled="busy" @click="uploadVisible = false">取消</el-button><el-button type="primary" :loading="busy" @click="upload">上传并索引</el-button></template></el-dialog>
   </SeedPage>
@@ -61,7 +78,7 @@
 
       <p v-if="!busy && libraries.length === 0 && !error">{{ canManage ? '暂无知识库，请先创建。' : '当前账号暂无可用知识库。' }}</p>
       <div v-if="selected !== undefined">
-        <p v-if="!askOnly" class="muted">{{ currentLibrary?.category || '未分类' }} · {{ currentLibrary?.description || '暂无说明' }} · 仅本人可访问</p>
+        <p v-if="!askOnly" class="muted">{{ currentLibrary?.category || '未分类' }} · {{ currentLibrary?.description || '暂无说明' }} · {{ scopeNames[currentLibrary?.scope || 'PRIVATE'] }}</p>
         <form v-if="!askOnly && canManage" @submit.prevent="upload">
           <label>上传 UTF-8 TXT 或 Markdown（最多 64 KiB）
             <input ref="fileInput" type="file" accept=".txt,.md" :disabled="busy" required />
@@ -160,7 +177,14 @@ const user = useUserStore()
 const askOnly = computed(() => route.name === 'SeedAsk')
 const canManage = computed(() => !seedProductEnabled || seedAccess(user.getRoles || []).manageKnowledge)
 
-type Item = { document_count?: number; id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
+type Scope = 'PRIVATE'|'DEPARTMENT'|'TENANT'
+const scopeNames:Record<Scope,string>={PRIVATE:'仅本人',DEPARTMENT:'部门共享',TENANT:'企业公共'}
+const canPublish=computed(()=> (user.getRoles||[]).some(r=>['super_admin','seed_knowledge_admin'].includes(r)))
+const sharingVisible=ref(false),sharingScope=ref<Scope>('PRIVATE'),sharedLibraries=ref<Item[]>([]),sharedError=ref('')
+async function loadShared(){sharedError.value='';sharedLibraries.value=[];try{sharedLibraries.value=await request<Item[]>('/shared')}catch(e){sharedError.value=e instanceof Error?e.message:'共享列表不可用'}}
+function openSharing(){sharingScope.value=currentLibrary.value?.scope||'PRIVATE';sharingVisible.value=true}
+function saveSharing(){return run('正在更新共享权限…',async()=>{if(selected.value===undefined)return;const id=selected.value;const result=await request<{scope:Scope}>('/'+id+'/sharing',JSON.stringify({scope:sharingScope.value}),'application/json');const item=libraries.value.find(l=>l.id===id);if(item)item.scope=result.scope;sharingVisible.value=false;message.success('共享设置已更新')})}
+type Item = { scope?:Scope; document_count?: number; id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
 type Answer = { answer: string; sources: { reference: number; number: number; name: string; excerpt: string }[] }
 type Session = { id: number; title: string }
 type Turn = Answer & { id: number; question: string; elapsed_ms: number; feedback: 'helpful' | 'unhelpful' | null }
@@ -384,6 +408,7 @@ function ask() {
 
 function initialize() { return run('正在加载知识库…', async () => {
   libraries.value = await request<Item[]>('')
+  if(!askOnly.value)await loadShared()
   const saved = askOnly.value ? rememberedChat() : {}
   const requested = Number(route.query.library ?? saved.library)
   selected.value = libraries.value.find((item) => item.id === requested)?.id ?? libraries.value[0]?.id
