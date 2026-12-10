@@ -79,6 +79,21 @@ public class SeedDraftController {
         return CommonResult.success(SeedErrors.invoke(()->{
             var actor=access.require("report:submit");
             authorizeTask(actor,id,taskId,"processing_batch","report:submit");
+            return extractDocument(file,()->authorizeTask(access.require("report:submit"),id,taskId,"processing_batch","report:submit"));
+        }));
+    }
+    @PostMapping("/assistant/document")
+    public CommonResult<Map> assistantDocument(@RequestParam("file") org.springframework.web.multipart.MultipartFile file){
+        return CommonResult.success(SeedErrors.invoke(()->{
+            var actor=access.current();
+            return extractDocument(file,()->{
+                var current=access.current();
+                if(current.userId()!=actor.userId()||current.tenantId()!=actor.tenantId()||current.deptId()!=actor.deptId())
+                    throw new AccessDeniedException("Identity changed");
+            });
+        }));
+    }
+    private Map extractDocument(org.springframework.web.multipart.MultipartFile file,Runnable reauthorize){
             if(file.isEmpty()||file.getSize()>8L*1024*1024)throw new IllegalArgumentException("INVALID_INPUT");
             String name=file.getOriginalFilename();
             String ext=name==null?"":name.substring(name.lastIndexOf('.')+1).toLowerCase(java.util.Locale.ROOT);
@@ -96,12 +111,11 @@ public class SeedDraftController {
                     byte[] bytes=stream.readNBytes(131073);
                     if(response.statusCode()!=200||bytes.length>131072)throw new IllegalArgumentException("INVALID_INPUT");
                     Map result=json.readValue(bytes,Map.class);
-                    authorizeTask(access.require("report:submit"),id,taskId,"processing_batch","report:submit");
+                    reauthorize.run();
                     return result;
                 }
             }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
             catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
-        }));
     }
     private Map loggedCall(String skill,String text,Runnable reauthorize){
         var actor=access.current();
