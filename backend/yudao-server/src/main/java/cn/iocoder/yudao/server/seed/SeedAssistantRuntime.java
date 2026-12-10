@@ -16,10 +16,11 @@ public class SeedAssistantRuntime {
   this.jdbc=jdbc;this.tx=tx;this.access=access;
  }
  public <T> T execute(String operation,Supplier<T> work){
-  return execute(operation,null,null,null,work);
+  return execute(operation,null,null,null,null,work);
  }
- public <T> T execute(String operation,String skill,Long businessId,Long taskId,Supplier<T> work){
+ public <T> T execute(String operation,String skill,Long businessId,Long taskId,Long sessionId,Supplier<T> work){
   var actor=access.current();
+  if(sessionId!=null&&jdbc.queryForObject("SELECT COUNT(*) FROM seed_assistant_session WHERE id=? AND tenant_id=? AND actor_id=? AND dept_id=?",Long.class,sessionId,actor.tenantId(),actor.userId(),actor.deptId())!=1L)throw new org.springframework.security.access.AccessDeniedException("Session unavailable");
   long window=System.currentTimeMillis()/3600000L;
   Long id=tx.execute(status->{
    jdbc.update("INSERT INTO seed_assistant_budget(tenant_id,actor_id,window_start,calls) VALUES(?,?,?,0) ON DUPLICATE KEY UPDATE calls=calls",actor.tenantId(),actor.userId(),window);
@@ -55,7 +56,10 @@ public class SeedAssistantRuntime {
     if(snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)throw new IllegalArgumentException("INVALID_INPUT");
     var current=access.current();
     if(current.tenantId()!=actor.tenantId()||current.userId()!=actor.userId()||current.deptId()!=actor.deptId())throw new org.springframework.security.access.AccessDeniedException("Identity changed");
-    jdbc.update("INSERT INTO seed_assistant_draft_snapshot(execution_id,skill,business_id,task_id,fields_json) VALUES(?,?,?,?,?)",id,skill,businessId,taskId,snapshot);
+    tx.executeWithoutResult(status->{
+     if(sessionId!=null&&jdbc.queryForList("SELECT id FROM seed_assistant_session WHERE id=? AND tenant_id=? AND actor_id=? AND dept_id=? FOR UPDATE",sessionId,actor.tenantId(),actor.userId(),actor.deptId()).size()!=1)throw new org.springframework.security.access.AccessDeniedException("Session unavailable");
+     jdbc.update("INSERT INTO seed_assistant_draft_snapshot(execution_id,skill,business_id,task_id,fields_json,session_id) VALUES(?,?,?,?,?,?)",id,skill,businessId,taskId,snapshot,sessionId);
+    });
     @SuppressWarnings("unchecked") Map<String,Object> mutable=new java.util.LinkedHashMap<>((Map<String,Object>)data);
     mutable.put("draftExecutionId",Long.toString(id));
     @SuppressWarnings("unchecked") T wrapped=(T)cn.iocoder.yudao.framework.common.pojo.CommonResult.success(mutable);
