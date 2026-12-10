@@ -20,12 +20,13 @@
    <el-table-column prop="range" label="标准范围"/>
    <el-table-column label="实测值"><template #default="{row}"><el-input v-model="row.value" :placeholder="row.required?'必填':'选填'"/></template></el-table-column>
   </el-table>
-  <el-form-item label="审核部门ID"><el-input v-model="department"/></el-form-item>
+  <el-form-item label="审核部门"><DepartmentSelect v-model="department" initiating-action="report:submit" target-action="report:review"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
   <el-button type="primary" :loading="saving" :disabled="loading||!metrics.length||aiLoading||(aiApplied&&!aiConfirmed)" @click="save">提交检验报告</el-button>
  </el-form>
 </template>
 <script setup lang="ts">
+import DepartmentSelect from '../DepartmentSelect.vue'
 import type {AssistantDraft} from '../assistantHandoff'
 import {nextTick} from 'vue'
 import {useDraftUsage} from '../draftUsage'
