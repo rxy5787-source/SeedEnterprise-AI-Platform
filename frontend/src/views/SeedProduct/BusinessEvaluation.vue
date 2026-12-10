@@ -23,10 +23,16 @@
    <el-table-column prop="succeeded" label="成功"/>
    <el-table-column prop="failed" label="失败"/>
    <el-table-column prop="running" label="运行中"/>
+   <el-table-column prop="confirmed" label="确认采用"/>
+   <el-table-column prop="discarded" label="主动放弃"/>
+   <el-table-column prop="unknown_usage" label="使用结果未知"/>
+   <el-table-column label="反馈采纳率"><template #default="{row}">{{rate(Number(row.confirmed),Number(row.confirmed)+Number(row.discarded))}}</template></el-table-column>
+   <el-table-column label="使用反馈覆盖率"><template #default="{row}">{{rate(Number(row.confirmed)+Number(row.discarded),Number(row.succeeded))}}</template></el-table-column>
+   <el-table-column label="字段修改率"><template #default="{row}">{{rate(Number(row.modified_fields),Number(row.applied_fields))}}</template></el-table-column>
    <el-table-column label="成功率"><template #default="{row}">{{rate(Number(row.succeeded),Number(row.attempts)-Number(row.running))}}</template></el-table-column>
    <el-table-column label="平均耗时"><template #default="{row}">{{row.avg_ms==null?'暂无数据':(Number(row.avg_ms)/1000).toFixed(2)+' s'}}</template></el-table-column>
   </el-table>
-  <p>仅统计本人已记录的草稿生成请求；成功不代表员工采纳或业务提交成功。</p>
+  <p>仅统计本人已记录的草稿生成请求；成功不代表员工采纳或业务提交成功。反馈采纳率=确认采用/已反馈；字段修改率=已确认草稿的修改字段数/实际填入字段数。未知结果不计入采纳率，字段数为客户端上报。</p>
  </SeedPanel>
 </template>
 <script setup lang="ts">
@@ -40,7 +46,7 @@ function rate(a:number,b:number){return b>0?(100*a/b).toFixed(1)+'%':'暂无数�
 async function load(){if(busy.value)return;busy.value=true;error.value='';data.value=undefined;try{const r=await request.get<{totals:Record<string,number|null>}>({url:'/seed/evaluation'});data.value=r.totals}catch{error.value='质检统计不可用，请检查权限及V003迁移。'}finally{busy.value=false}}
 const names:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质检填表',receipt:'仓储入库'}
 const skills=ref<Record<string,unknown>[]>([]),skillBusy=ref(false),skillError=ref('')
-async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skillError.value='';skills.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/skills'});skills.value=r.rows}catch{skillError.value='Skill统计不可用，请检查权限及V004迁移。'}finally{skillBusy.value=false}}
+async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skillError.value='';skills.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/skills'});skills.value=r.rows}catch{skillError.value='Skill统计不可用，请检查权限及V004及V005迁移。'}finally{skillBusy.value=false}}
 onMounted(()=>{void load();void loadSkills()})
 </script>
 <style scoped>.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}</style>
