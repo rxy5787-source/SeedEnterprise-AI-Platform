@@ -215,10 +215,26 @@ class Handler(BaseHTTPRequestHandler):
         ) and not KNOWLEDGE_WRITERS.intersection(roles):
             raise Problem(403, "当前角色没有创建知识库或上传文档的权限")
         with closing(database()) as connection:
+            if url.path == "/d0-rag-api/libraries/shared":
+                if self.command != "GET":
+                    raise Problem(405,"仅支持查看")
+                auth = local_json(AUTH,headers={"Authorization":self.headers["Authorization"],"tenant-id":self.headers["tenant-id"]},timeout=12)
+                u = auth.get("data",{}).get("user",{})
+                if auth.get("code") != 0 or str(u.get("id")) != str(identity[1]):
+                    raise Problem(403,"无法确认身份")
+                dept = u.get("deptId")
+                dept = int(dept) if str(dept).isdigit() else 0
+                return [dict(row) for row in connection.execute("""
+                    SELECT l.id,l.name,l.category,l.description,s.scope,
+                    (SELECT count(*) FROM document d WHERE d.library_id=l.id) AS document_count
+                    FROM library l JOIN library_share s ON s.library_id=l.id
+                    WHERE l.tenant=? AND l.owner<>? AND (s.scope='TENANT' OR (s.scope='DEPARTMENT' AND s.dept_id=?))
+                    ORDER BY l.id LIMIT 200
+                """,(*identity,dept))]
             if url.path == "/d0-rag-api/libraries":
                 if self.command == "GET":
                     return [dict(row) for row in connection.execute(
-                        "SELECT l.id, l.name, l.description, l.category, l.created_at, (SELECT count(*) FROM document d WHERE d.library_id=l.id) AS document_count FROM library l WHERE tenant=? AND owner=? ORDER BY id", identity
+                        "SELECT l.id, l.name, l.description, l.category, l.created_at, COALESCE((SELECT scope FROM library_share WHERE library_id=l.id),'PRIVATE') AS scope, (SELECT count(*) FROM document d WHERE d.library_id=l.id) AS document_count FROM library l WHERE tenant=? AND owner=? ORDER BY id", identity
                     )]
                 payload = json.loads(self.body(8192))
                 if not isinstance(payload, dict):
