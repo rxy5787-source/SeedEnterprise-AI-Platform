@@ -23,12 +23,17 @@ public class SeedBusinessQueryService {
         Map.entry("releases",resource("seed_quality_release","release","batch_id,report_id,released_qty,unit,released_at,status,version","report:review","receipt:confirm")),
         Map.entry("warehouses",resource("seed_warehouse","warehouse","code,name,address,status,version","warehouse:write","receipt:confirm","inventory:read")),
         Map.entry("receipts",resource("seed_receipt","receipt","receipt_no,release_id,warehouse_id,qty,unit,received_at","receipt:confirm","inventory:read")),
+        Map.entry("stock-transactions",resource("seed_stock_transaction","stock_transaction","lot_id,source_type,source_id,delta_qty,balance_after,occurred_at,operator_id","inventory:read")),
         Map.entry("inventory",resource("seed_inventory_lot","inventory","warehouse_id,processing_batch_id,unit,on_hand,reserved,status,version","inventory:read"))
     );
     public record Page(List<Map<String,Object>> items,String nextCursor){}
     private Resource resolve(String name){var r=RESOURCES.get(name);if(r==null)throw new IllegalArgumentException("INVALID_INPUT");return r;}
     private record Scope(String sql,List<Object> args){}
     private Scope scope(Resource r,SeedAccess.Actor a){
+        if("stock_transaction".equals(r.type())){
+            if(!access.allows(a,"inventory:read"))throw new AccessDeniedException("Resource unavailable");
+            return new Scope("(b.dept_id=? AND EXISTS (SELECT 1 FROM seed_inventory_lot l WHERE l.tenant_id=b.tenant_id AND l.id=b.lot_id AND l.dept_id=?))",List.of(a.deptId(),a.deptId()));
+        }
         List<String> clauses=new ArrayList<>();
         List<Object> args=new ArrayList<>();
         if(r.permissions().stream().anyMatch(p->access.allows(a,p))){
@@ -45,7 +50,7 @@ public class SeedBusinessQueryService {
         if(clauses.isEmpty()) throw new AccessDeniedException("Resource unavailable");
         return new Scope("("+String.join(" OR ",clauses)+")",args);
     }
-    private String projection(Resource r){return "b.id,b."+r.fields().replace(",",",b.")+("production_batch".equals(r.type())?", b.harvest_qty-COALESCE((SELECT SUM(x.input_qty) FROM seed_batch_relation x WHERE x.tenant_id=b.tenant_id AND x.production_batch_id=b.id),0) AS remaining_qty":"")+("release".equals(r.type())?", b.released_qty-COALESCE((SELECT SUM(x.qty) FROM seed_receipt x WHERE x.tenant_id=b.tenant_id AND x.release_id=b.id),0) AS remaining_qty":"");}
+    private String projection(Resource r){if("stock_transaction".equals(r.type()))return "b.id,b."+r.fields().replace(",",",b.")+", (SELECT l.warehouse_id FROM seed_inventory_lot l WHERE l.tenant_id=b.tenant_id AND l.id=b.lot_id) AS warehouse_id, (SELECT l.processing_batch_id FROM seed_inventory_lot l WHERE l.tenant_id=b.tenant_id AND l.id=b.lot_id) AS processing_batch_id";return "b.id,b."+r.fields().replace(",",",b.")+("production_batch".equals(r.type())?", b.harvest_qty-COALESCE((SELECT SUM(x.input_qty) FROM seed_batch_relation x WHERE x.tenant_id=b.tenant_id AND x.production_batch_id=b.id),0) AS remaining_qty":"")+("release".equals(r.type())?", b.released_qty-COALESCE((SELECT SUM(x.qty) FROM seed_receipt x WHERE x.tenant_id=b.tenant_id AND x.release_id=b.id),0) AS remaining_qty":"");}
     private Map<String,Object> safe(Map<String,Object> row){
         var result=new LinkedHashMap<String,Object>();
         row.forEach((k,v)->result.put(k,v!=null&&(k.equals("id")||k.endsWith("_id")||v instanceof java.math.BigDecimal)?v.toString():v));
