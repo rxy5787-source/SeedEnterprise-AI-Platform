@@ -19,6 +19,20 @@ public class SeedAssistantController {
  private static final Map<String,String> PERMISSIONS=Map.of("production","plan:write","processing","processing:complete","field_records","harvest:complete","inspection","report:submit","receipt","receipt:confirm");
  public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks,SeedDraftController drafts){this.access=access;this.json=json;this.tasks=tasks;this.drafts=drafts;}
  public record Intent(String text){}
+ private static final Map<String,String> GUIDANCE=Map.of(
+ "production","种子生产计划编制、生产基地与品种登记操作规范",
+ "processing","种子加工登记、投入产出损耗记录及操作规范",
+ "field_records","种子田间农事活动与采收记录操作规范",
+ "inspection","种子质量检测报告、抽样与检验记录操作规范",
+ "receipt","种子仓储入库、批次追溯与验收记录操作规范");
+ @GetMapping("/skills/{skill}/guidance")
+ public CommonResult<Map> guidance(@PathVariable("skill") String skill){
+  return SeedErrors.invoke(()->{
+   if(!GUIDANCE.containsKey(skill))throw new IllegalArgumentException("INVALID_INPUT");
+   access.require(PERMISSIONS.get(skill));
+   return knowledge(new Intent(GUIDANCE.get(skill)));
+  });
+ }
  @PostMapping("/knowledge")
  public CommonResult<Map> knowledge(@RequestBody Intent body){
   return CommonResult.success(SeedErrors.invoke(()->{
