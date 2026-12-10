@@ -14,6 +14,19 @@
    <SeedMetric label="错误反馈比例（已反馈）" :value="rate(n('incorrect'),n('rated'))"/>
   </div>
   <p>每次执行仅统计最新反馈。错误反馈比例不是模型真实错误率；未记录的请求、人工节省工时及其他Skill暂不统计。</p>
+  <h3>智能填表Skill使用统计</h3>
+  <el-button :loading="skillBusy" @click="loadSkills">刷新Skill统计</el-button>
+  <el-alert v-if="skillError" :title="skillError" type="warning" :closable="false"/>
+  <el-table :data="skills" empty-text="暂无已记录执行">
+   <el-table-column label="业务场景"><template #default="{row}">{{names[row.skill]||row.skill}}</template></el-table-column>
+   <el-table-column prop="attempts" label="执行次数"/>
+   <el-table-column prop="succeeded" label="成功"/>
+   <el-table-column prop="failed" label="失败"/>
+   <el-table-column prop="running" label="运行中"/>
+   <el-table-column label="成功率"><template #default="{row}">{{rate(Number(row.succeeded),Number(row.attempts)-Number(row.running))}}</template></el-table-column>
+   <el-table-column label="平均耗时"><template #default="{row}">{{row.avg_ms==null?'暂无数据':(Number(row.avg_ms)/1000).toFixed(2)+' s'}}</template></el-table-column>
+  </el-table>
+  <p>仅统计本人已记录的草稿生成请求；成功不代表员工采纳或业务提交成功。</p>
  </SeedPanel>
 </template>
 <script setup lang="ts">
@@ -25,6 +38,9 @@ const data=ref<Record<string,number|null>>(),busy=ref(false),error=ref('')
 function n(k:string){return Number(data.value?.[k]??0)}
 function rate(a:number,b:number){return b>0?(100*a/b).toFixed(1)+'%':'暂无数据'}
 async function load(){if(busy.value)return;busy.value=true;error.value='';data.value=undefined;try{const r=await request.get<{totals:Record<string,number|null>}>({url:'/seed/evaluation'});data.value=r.totals}catch{error.value='质检统计不可用，请检查权限及V003迁移。'}finally{busy.value=false}}
-onMounted(load)
+const names:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质检填表',receipt:'仓储入库'}
+const skills=ref<Record<string,unknown>[]>([]),skillBusy=ref(false),skillError=ref('')
+async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skillError.value='';skills.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/skills'});skills.value=r.rows}catch{skillError.value='Skill统计不可用，请检查权限及V004迁移。'}finally{skillBusy.value=false}}
+onMounted(()=>{void load();void loadSkills()})
 </script>
 <style scoped>.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}</style>
