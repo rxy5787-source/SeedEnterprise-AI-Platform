@@ -51,6 +51,22 @@ public class SeedBusinessQueryService {
         row.forEach((k,v)->result.put(k,v!=null&&(k.equals("id")||k.endsWith("_id")||v instanceof java.math.BigDecimal)?v.toString():v));
         return result;
     }
+    public Map<String,Object> statistics(String kind,java.time.LocalDate start,java.time.LocalDate end){
+        if(start==null||end==null||end.isBefore(start)||java.time.temporal.ChronoUnit.DAYS.between(start,end)>366)
+            throw new IllegalArgumentException("INVALID_INPUT");
+        String resource,date,columns,group;
+        switch(kind){
+            case "production" -> {resource="plans";date="start_date";columns="b.status AS label,COUNT(*) AS count,SUM(b.planned_qty) AS planned_qty";group="b.status";}
+            case "processing" -> {resource="processing-batches";date="processed_at";columns="b.status AS label,COUNT(*) AS count,SUM(b.input_qty) AS input_qty,SUM(b.output_qty) AS output_qty,SUM(b.loss_qty) AS loss_qty,ROUND(100*SUM(b.loss_qty)/NULLIF(SUM(b.input_qty),0),2) AS loss_rate";group="b.status";}
+            case "quality" -> {resource="reports";date="tested_at";columns="b.rule_result AS label,COUNT(*) AS count";group="b.rule_result";}
+            case "receipt" -> {resource="releases";date="released_at";columns="b.status AS label,COUNT(*) AS count,SUM(b.released_qty) AS released_qty";group="b.status";}
+            default -> throw new IllegalArgumentException("INVALID_INPUT");
+        }
+        var actor=access.current();var r=resolve(resource);var scope=scope(r,actor);
+        var args=new ArrayList<Object>(List.of(actor.tenantId(),start,end.plusDays(1)));args.addAll(scope.args());
+        var rows=jdbc.queryForList("SELECT "+columns+" FROM "+r.table()+" b WHERE b.tenant_id=? AND b."+date+">=? AND b."+date+"<? AND "+scope.sql()+" GROUP BY "+group+" ORDER BY "+group,args.toArray()).stream().map(this::safe).toList();
+        return Map.of("kind",kind,"start",start.toString(),"end",end.toString(),"rows",rows,"scope","当前账号授权记录","basis",date,"limitations",List.of("仅统计授权范围内记录","质量统计按报告版本计数，非去重批次合格率","放行统计按放行日期及当前状态，不等于期间实际入库量"));
+    }
     public Page page(String name,long before,int limit){
         if(before<=0||limit<1||limit>100) throw new IllegalArgumentException("INVALID_INPUT");
         var a=access.current();var r=resolve(name);var s=scope(r,a);
