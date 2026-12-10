@@ -48,6 +48,19 @@ public class SeedTaskService {
         }
         return new TaskPage(List.copyOf(items),Long.toString(cursor));
     }
+    public TaskPage dispatchPage(long before,int limit){
+        var actor=access.require("task:assign");
+        if(before<=0||limit<1||limit>100)throw new IllegalArgumentException("INVALID_INPUT");
+        var rows=jdbc.queryForList("SELECT id,biz_type,biz_id,action,candidate_role,candidate_dept_id,assignee_id,status,version,create_time FROM seed_task WHERE tenant_id=? AND candidate_dept_id=? AND id<? AND status IN ('OPEN','CLAIMED') ORDER BY id DESC LIMIT ?",actor.tenantId(),actor.deptId(),before,limit);
+        for(var row:rows)for(String field:List.of("id","biz_id","candidate_dept_id","assignee_id"))if(row.get(field)!=null)row.put(field,String.valueOf(row.get(field)));
+        return new TaskPage(rows,rows.size()==limit?String.valueOf(rows.get(rows.size()-1).get("id")):null);
+    }
+    public List<Map<String,Object>> candidates(long taskId){
+        var actor=access.require("task:assign");
+        var task=jdbc.queryForMap("SELECT candidate_role,action FROM seed_task WHERE tenant_id=? AND candidate_dept_id=? AND id=? AND status='OPEN'",actor.tenantId(),actor.deptId(),taskId);
+        var rows=jdbc.queryForList("SELECT id,nickname FROM system_users WHERE tenant_id=? AND dept_id=? AND status=0 AND deleted=0 ORDER BY id LIMIT 500",actor.tenantId(),actor.deptId());
+        return rows.stream().filter(row->access.eligible(((Number)row.get("id")).longValue(),actor.tenantId(),actor.deptId(),(String)task.get("candidate_role"),(String)task.get("action"))).map(row->Map.<String,Object>of("id",String.valueOf(row.get("id")),"name",String.valueOf(row.get("nickname")))).toList();
+    }
     @Transactional(rollbackFor=Exception.class)
     public void assign(long taskId,int version,long userId,String reason) {
         dispatch(taskId,version,userId,reason);
