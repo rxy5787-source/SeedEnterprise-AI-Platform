@@ -13,6 +13,14 @@ public class SeedTaskController {
     public CommonResult<SeedTaskService.TaskPage> page(@RequestParam(defaultValue="mine") String scope,@RequestParam(defaultValue="9223372036854775807") long before,@RequestParam(defaultValue="20") int limit){
         return CommonResult.success(SeedErrors.invoke(()->service.page(scope,before,limit)));
     }
+    @GetMapping("/dispatch/page")
+    public CommonResult<SeedTaskService.TaskPage> dispatchPage(@RequestParam(defaultValue="9223372036854775807") long before,@RequestParam(defaultValue="20") int limit){
+        return CommonResult.success(SeedErrors.invoke(()->service.dispatchPage(before,limit)));
+    }
+    @GetMapping("/{id}/candidates")
+    public CommonResult<java.util.List<java.util.Map<String,Object>>> candidates(@PathVariable("id") long id){
+        return CommonResult.success(SeedErrors.invoke(()->service.candidates(id)));
+    }
     @PostMapping("/{id}/claim")
     public CommonResult<Boolean> claim(@PathVariable("id") long id,@RequestBody Version b){
         return CommonResult.success(SeedErrors.invoke(()->{service.claim(id,b.expectedVersion());return true;}));
