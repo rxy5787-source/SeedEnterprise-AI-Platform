@@ -29,6 +29,7 @@
         <el-button :loading="aiLoading" :disabled="!aiText.trim()||saving" @click="generatePlan">生成计划草稿</el-button>
         <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
+        <el-button v-if="usageId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
       </el-card>
       <el-form label-position="top" @submit.prevent>
         <el-form-item v-for="f in fields[resource]" :key="f.key" :label="f.label" required>
@@ -44,6 +45,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import {useDraftUsage} from '../draftUsage'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -70,31 +72,34 @@ const editing=ref<BusinessRow|null>(null), form=ref<Record<string,string>>({})
 const varieties=ref<BusinessRow[]>([]), sites=ref<BusinessRow[]>([])
 let generation=0
 let aiToken=0
+const usage=useDraftUsage()
+const usageId=usage.executionId
+async function discardDraft(){try{await usage.report('DISCARDED');aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
-function resetAI(){aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+function resetAI(){usage.reset();aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generatePlan(){
  if(aiLoading.value||resource.value!=='plans'||!visible.value)return
  const token=++aiToken,initial=JSON.stringify(form.value)
  aiLoading.value=true;aiNotice.value=''
  try{
-  const draft=await request.post<{fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/plans/ai-draft',data:{text:aiText.value}})
+  const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/plans/ai-draft',data:{text:aiText.value}})
   if(token!==aiToken||!visible.value)return
   if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已修改，请重新生成。';return}
-  const notes:string[]=[]
+  const notes:string[]=[];const baseline:Record<string,string>={}
   for(const k of ['planNo','quantity','startDate','endDate']){
    const v=draft.fields?.[k]
-   if(typeof v==='string'&&v.trim()&&(!k.endsWith('Date')||/^\d{4}-\d{2}-\d{2}$/.test(v)))form.value[k]=v
+   if(typeof v==='string'&&v.trim()&&(!k.endsWith('Date')||/^\d{4}-\d{2}-\d{2}$/.test(v))){form.value[k]=v;baseline[k]=v}
   }
   for(const [name,id,options,label] of [['varietyName','varietyId',varieties.value,'品种'],['siteName','siteId',sites.value,'基地']] as const){
    const v=draft.fields?.[name]
    if(typeof v!=='string'||!v.trim()){notes.push('请核实'+label);continue}
    const matches=options.filter(x=>String(x.name)===v.trim()||String(x.code)===v.trim())
-   if(matches.length===1)form.value[id]=String(matches[0].id)
+   if(matches.length===1){form.value[id]=String(matches[0].id);baseline[id]=form.value[id]}
    else{form.value[id]='';notes.push(label+'未唯一匹配，请手动选择')}
   }
-  aiApplied.value=true;aiConfirmed.value=false
+  usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={planNo:'计划编号',quantity:'计划产量',startDate:'开始日期',endDate:'结束日期',varietyName:'品种',siteName:'基地'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
  }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
@@ -136,7 +141,7 @@ async function save(){
  try{
   if(editing.value)await businessWrite('plans/'+editing.value.id,{expectedVersion:editing.value.version,plan:data},key(),'put')
   else await businessWrite(r,data,key())
-  visible.value=false;ElMessage.success('保存成功');reload()
+  if(r==='plans'){try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}}visible.value=false;ElMessage.success('保存成功');reload()
  }catch{ElMessage.error('保存失败，请检查数据及权限')}
  finally{saving.value=false}
 }
