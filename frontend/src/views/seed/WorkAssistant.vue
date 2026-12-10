@@ -21,6 +21,22 @@
    <p>知识参考不自动填入业务实测值，请核对原文。</p>
   </section>
   <el-button :disabled="busy" @click="loadMetrics">我的运行统计</el-button>
+  <el-button :disabled="busy" @click="loadRouteMetrics">意图识别反馈统计</el-button>
+  <el-dialog v-model="routeMetricsVisible" title="最近7天意图识别反馈">
+   <el-alert v-if="routeMetricsError" :title="routeMetricsError" type="warning" :closable="false"/>
+   <div v-loading="routeMetricsBusy">
+    <template v-if="routeMetrics">
+     <p>反馈样本 {{routeMetrics.feedbackCount}} · 一致 {{routeMetrics.matchedCount}} · 纠正 {{routeMetrics.correctedCount}} · 待澄清 {{routeMetrics.clarifiedCount}}</p>
+     <p>已分类反馈一致率：{{routeMetrics.agreementRate==null?'暂无样本':(routeMetrics.agreementRate*100).toFixed(1)+'%'}}</p>
+     <el-table :data="routeMetrics.pairs" empty-text="暂无真实反馈">
+      <el-table-column prop="predicted_skill" label="AI预测技能"/>
+      <el-table-column prop="selected_skill" label="人工确认技能"/>
+      <el-table-column prop="sample_count" label="样本数"/>
+     </el-table>
+    </template>
+   </div>
+   <p>仅统计主动确认的样本；澄清请求不计入已分类一致率，不代表总体准确率。</p>
+  </el-dialog>
   <el-dialog v-model="metricsVisible" title="最近7天助手运行统计">
    <el-alert v-if="metricsError" :title="metricsError" type="warning" :closable="false"/>
    <el-table :data="metrics" v-loading="metricsBusy" empty-text="暂无真实执行记录">
@@ -187,6 +203,15 @@ async function loadMetrics(){
  try{metrics.value=await request.get<Metric[]>({url:'/seed/assistant/metrics'})}
  catch{metricsError.value='运行统计暂不可用'}
  finally{metricsBusy.value=false}
+}
+type RouteMetrics={feedbackCount:number;matchedCount:number;correctedCount:number;clarifiedCount:number;agreementRate:number|null;pairs:{predicted_skill:string;selected_skill:string;sample_count:number}[]}
+const routeMetricsVisible=ref(false),routeMetricsBusy=ref(false),routeMetricsError=ref(''),routeMetrics=ref<RouteMetrics>()
+async function loadRouteMetrics(){
+ if(routeMetricsBusy.value)return
+ routeMetricsVisible.value=true;routeMetricsBusy.value=true;routeMetricsError.value='';routeMetrics.value=undefined
+ try{routeMetrics.value=await request.get<RouteMetrics>({url:'/seed/assistant/route-metrics'})}
+ catch{routeMetricsError.value='意图反馈统计暂不可用'}
+ finally{routeMetricsBusy.value=false}
 }
 let historyEpoch=0
 async function loadHistory(){
