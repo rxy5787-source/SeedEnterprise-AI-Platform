@@ -3,6 +3,12 @@ import re
 from decimal import Decimal
 
 SKILLS = {
+    "field_records": {
+        "description": "田间记录",
+        "fields": ("records",),
+        "required": ("records",),
+        "quantities": (),
+    },
     "processing": {
         "description": "加工登记",
         "fields": ("batchNo", "input", "output", "loss", "lossReason", "packageSpec"),
@@ -31,6 +37,35 @@ def validate_draft(skill, fields):
     spec = SKILLS[skill]
     if set(fields) - set(spec["fields"]):
         raise ValueError("UNKNOWN_FIELD")
+    if skill == "field_records":
+        rows = fields.get("records", [])
+        if not isinstance(rows, list) or len(rows) > 50:
+            raise ValueError("INVALID_RECORDS")
+        clean_rows, missing = [], []
+        for i, row in enumerate(rows):
+            if not isinstance(row, dict) or set(row) - {"recordType", "occurredAt", "description"}:
+                raise ValueError("INVALID_RECORD")
+            clean_row = {}
+            for k, limit in (("recordType", 32), ("occurredAt", 19), ("description", 4000)):
+                v = row.get(k)
+                if v is None or v == "":
+                    missing.append(f"第{i+1}条:{k}")
+                    continue
+                if not isinstance(v, str) or len(v) > limit:
+                    raise ValueError("INVALID_RECORD")
+                if k == "occurredAt":
+                    from datetime import datetime
+                    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", v):
+                        missing.append(f"第{i+1}条:occurredAt")
+                        continue
+                    try:
+                        datetime.fromisoformat(v)
+                    except ValueError:
+                        missing.append(f"第{i+1}条:occurredAt")
+                        continue
+                clean_row[k] = v
+            clean_rows.append(clean_row)
+        return {"skill": skill, "fields": {"records": clean_rows}, "missing": missing or ([] if rows else ["records"]), "issues": [], "requiresHumanConfirmation": True}
     clean = {}
     for name, value in fields.items():
         if value is None or value == "":
