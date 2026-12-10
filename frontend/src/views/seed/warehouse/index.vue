@@ -23,18 +23,26 @@
     <template v-else>
      <p>放行记录：{{source?.id}}；剩余可入库：{{source?.remaining_qty}} kg</p>
      <el-form-item label="入库任务" required><el-select v-model="receipt.taskId"><el-option v-for="t in tasks" :key="t.id" :label="'任务 '+t.id" :value="t.id"/></el-select></el-form-item>
+     <el-card shadow="never" class="mb-4">
+      <h3>AI智能入库填表</h3>
+      <el-input v-model="aiText" type="textarea" :rows="3" maxlength="8000" placeholder="描述入库单号、实际数量及目标仓库名称或编码"/>
+      <el-button :loading="aiLoading" :disabled="!aiText.trim()||!receipt.taskId||saving" @click="generateReceipt">生成入库草稿</el-button>
+      <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
+      <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
+     </el-card>
      <el-form-item label="目标仓库" required><el-select v-model="receipt.warehouseId" filterable><el-option v-for="w in warehouses" :key="String(w.id)" :label="String(w.name)" :value="String(w.id)"/></el-select></el-form-item>
      <el-form-item label="入库单号" required><el-input v-model="receipt.receiptNo" maxlength="64"/></el-form-item>
      <el-form-item label="入库数量（kg）" required><el-input v-model="receipt.qty"/></el-form-item>
     </template>
    </el-form>
    <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
-   <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">确认保存</el-button></template>
+   <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认保存</el-button></template>
   </el-dialog>
  </ContentWrap>
 </template>
 <script setup lang="ts">
-import {ref,onMounted,onBeforeUnmount} from 'vue'
+import request from '@/config/axios'
+import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
 import {ElMessage} from 'element-plus'
 import {businessPage,businessDetail,businessWrite,taskPage} from '@/api/seed/business'
 import type {BusinessRow,SeedTask} from '@/api/seed/business'
@@ -51,6 +59,35 @@ const visible=ref(false),saving=ref(false),formError=ref(''),mode=ref<'warehouse
 const warehouse=ref({code:'',name:'',address:''}),receipt=ref({taskId:'',warehouseId:'',receiptNo:'',qty:''})
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),warehouses=ref<BusinessRow[]>([])
 let generation=0,opening=0,pendingPayload='',pendingKey=''
+const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
+let aiToken=0
+watch(receipt,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
+watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
+function resetAI(){aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+async function generateReceipt(){
+ if(aiLoading.value||!source.value||!receipt.value.taskId||mode.value!=='receipt')return
+ const token=++aiToken,initial=JSON.stringify(receipt.value)
+ aiLoading.value=true;aiNotice.value=''
+ try{
+  const draft=await request.post<{fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/releases/'+source.value.id+'/ai-draft',data:{taskId:receipt.value.taskId,text:aiText.value}})
+  if(token!==aiToken||!visible.value)return
+  if(initial!==JSON.stringify(receipt.value)){aiNotice.value='表单已修改，请重新生成。';return}
+  const notes:string[]=[]
+  for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim())receipt.value[k]=v}
+  const name=draft.fields?.warehouseName
+  if(typeof name==='string'&&name.trim()){
+   const matches=warehouses.value.filter(w=>String(w.name)===name.trim()||String(w.code)===name.trim())
+   if(matches.length===1)receipt.value.warehouseId=String(matches[0].id)
+   else{receipt.value.warehouseId='';notes.push('仓库未唯一匹配，请手动选择')}
+  }else notes.push('请核实目标仓库')
+  const q=grams(receipt.value.qty),remaining=grams(String(source.value.remaining_qty))
+  if(q===null||remaining===null||q<=BigInt(0)||q>remaining)notes.push('入库数量无效或超过剩余可入库量')
+  aiApplied.value=true;aiConfirmed.value=false
+  const labels:Record<string,string>={receiptNo:'入库单号',qty:'入库数量',warehouseName:'仓库'}
+  aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
 async function load(append=false){
  const token=++generation;loading.value=true;error.value=''
  try{const p=await businessPage(tab.value,append?cursor.value||undefined:undefined);if(token!==generation)return;rows.value=append?[...rows.value,...p.items]:p.items;cursor.value=p.nextCursor}
@@ -58,7 +95,7 @@ async function load(append=false){
  finally{if(token===generation)loading.value=false}
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
-function reset(){formError.value='';pendingPayload='';pendingKey='';visible.value=true}
+function reset(){resetAI();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
 function openWarehouse(){opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
 async function openReceipt(row:BusinessRow){
  const token=++opening
@@ -76,7 +113,7 @@ async function openReceipt(row:BusinessRow){
 }
 function grams(s:string):bigint|null{if(!/^\d{1,15}(\.\d{1,3})?$/.test(s))return null;const [a,b='']=s.split('.');return BigInt(a)*BigInt(1000)+BigInt(b.padEnd(3,'0'))}
 async function save(){
- if(saving.value)return
+ if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
  formError.value=''
  let path='warehouses',data:Record<string,unknown>={...warehouse.value}
  if(mode.value==='warehouse'){
@@ -93,5 +130,5 @@ async function save(){
  finally{saving.value=false}
 }
 onMounted(reload)
-onBeforeUnmount(()=>{generation++;opening++})
+onBeforeUnmount(()=>{generation++;opening++;aiToken++})
 </script>
