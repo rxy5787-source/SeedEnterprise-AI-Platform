@@ -7,9 +7,9 @@
   <el-form-item label="检测时间"><el-date-picker v-model="testedAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss"/></el-form-item>
   <el-card shadow="never" class="mb-4">
    <h3>AI检测报告填表</h3>
-   <input type="file" accept=".txt,.csv,.tsv" @change="readTextFile"/>
-   <el-input v-model="aiText" type="textarea" :rows="5" maxlength="8000" placeholder="粘贴检测报告原文，或导入TXT、CSV、TSV文件"/>
-   <el-button :loading="aiLoading" :disabled="!aiText.trim()||!metrics.length||loading||saving" @click="generate">提取并填充检测数据</el-button>
+   <input type="file" accept=".txt,.csv,.tsv,.xlsx,.docx,.pdf,.png,.jpg,.jpeg" :disabled="documentLoading||aiLoading||saving" @change="readTextFile"/>
+   <el-input v-model="aiText" type="textarea" :rows="5" maxlength="8000" placeholder="粘贴检测报告原文，或导入Excel、Word、PDF、图片及文本文件"/>
+   <el-button :loading="aiLoading" :disabled="!aiText.trim()||!metrics.length||loading||saving||documentLoading" @click="generate">提取并填充检测数据</el-button>
    <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
    <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已对照原始报告核实全部字段</el-checkbox>
   </el-card>
@@ -38,10 +38,17 @@ let generation=0,previous='',key='',aiToken=0
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch([metrics,reportNo,sampleNo,testedAt],()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(standardId,()=>{aiToken++;aiLoading.value=false;aiConfirmed.value=false})
+const documentLoading=ref(false)
 async function readTextFile(event:Event){
  const input=event.target as HTMLInputElement
  const file=input.files?.[0];input.value=''
- if(!file)return
+ if(!file||documentLoading.value)return
+ if(/\.(xlsx|docx|pdf|png|jpg|jpeg)$/i.test(file.name)){
+  if(file.size>8*1024*1024){aiNotice.value='文件不能超过8MB';return}
+  const token=++aiToken,original=aiText.value;documentLoading.value=true
+  try{const data=new FormData();data.append('file',file);data.append('taskId',props.task.id);const result=await request.post<{text:string}>({url:'/seed/processing-batches/'+props.task.biz_id+'/inspection/document',data,headers:{'Content-Type':'multipart/form-data'}});if(token!==aiToken)return;if(aiText.value!==original){aiNotice.value='原文已修改，请重新导入。';return}if(typeof result.text!=='string'||result.text.length>8000)throw Error();aiText.value=result.text;aiNotice.value='已提取文档内容及来源位置，请核对原件后生成表格。'}catch{if(token===aiToken)aiNotice.value='解析失败：请检查文件格式、大小、扫描件及本地解析服务。'}finally{documentLoading.value=false}
+  return
+ }
  if(!/\.(txt|csv|tsv)$/i.test(file.name)||file.size>32768){aiNotice.value='仅支持32KB以内的UTF-8文本、CSV、TSV文件';return}
  try{const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(text.length>8000)throw Error();aiText.value=text;aiNotice.value='已读取原文，请确认内容完整后提取。'}
  catch{aiNotice.value='文件编码不支持或文本超过8000字符，请转换为UTF-8或分段处理。'}
