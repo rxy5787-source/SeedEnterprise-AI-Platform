@@ -45,3 +45,7 @@ B9.2–B9.8集中实际开发，不以逐模块验收作为推进门槛，不等
 
 ## B9.7 scope expansion — AI-assisted business work
 Prioritize natural-language and document-to-editable business drafts, not chat-only analysis. Reuse existing business APIs and authorization. Implement registry, bounded intent routing, draft extraction, missing-field clarification, authorized reference resolution, deterministic validation, explicit human confirmation, then existing business submission. Never invent business IDs, measurements or approvals; no arbitrary SQL or model-directed writes. Start with processing registration, then production, inspection and receipt; extend to document parsing and authorized reports. Local free models only. Formal acceptance remains B10. Existing quality analysis remains in scope.
+
+
+## B9 收尾执行边界
+五类业务草稿、人工反馈、正式业务结果关联、个人评估中心、V001–V022迁移管理及统一启动已有初版提交。停止新增范围，优先修复源码契约和授权缺口；不得把初版提交视为功能完成或验收通过。B10须统一验证编译、迁移、权限、业务事务、模型和端到端流程，B11才交付。未经用户明确确认不执行本地数据库迁移或人工验收。
