@@ -4,6 +4,7 @@ import json
 import math
 import re
 import sqlite3
+import time
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -47,7 +48,20 @@ def database():
 
 
 def migrate(connection):
-    connection.executescript(SCHEMA)
+    connection.executescript(SCHEMA + """
+CREATE TABLE IF NOT EXISTS chat_session (
+ id INTEGER PRIMARY KEY, library_id INTEGER NOT NULL REFERENCES library(id),
+ title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS chat_turn (
+ id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES chat_session(id),
+ question TEXT NOT NULL, answer TEXT NOT NULL, sources TEXT NOT NULL,
+ model TEXT, elapsed_ms INTEGER NOT NULL, feedback TEXT CHECK(feedback IN ('helpful','unhelpful')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_chat_session_library ON chat_session(library_id);
+CREATE INDEX IF NOT EXISTS idx_chat_turn_session ON chat_turn(session_id,id);
+""")
     fields = {
         "library": {"description": "TEXT NOT NULL DEFAULT ''", "category": "TEXT NOT NULL DEFAULT '未分类'",
                     "created_at": "TEXT"},
@@ -157,6 +171,9 @@ class Handler(BaseHTTPRequestHandler):
                         "INSERT INTO library(tenant,owner,name,description,category,created_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
                         (*identity, name.strip(), description.strip(), category))
                     return {"id": cursor.lastrowid}
+            chat = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/sessions(?:/([1-9]\d{0,17})(?:/turns(?:/([1-9]\d{0,17})/feedback)?)?)?", url.path)
+            if chat:
+                return self.chat_routes(connection, identity, chat)
             route = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/(documents|ask)", url.path)
             if not route:
                 raise Problem(404, "接口不存在")
@@ -171,6 +188,45 @@ class Handler(BaseHTTPRequestHandler):
             if self.command != "POST":
                 raise Problem(405, "请求方法不支持")
             return self.ask(connection, library, self.json_text("question", 500))
+
+    def chat_routes(self, connection, identity, route):
+        library = int(route[1])
+        check_library(connection, library, identity)
+        if route[2] is None:
+            if self.command == "GET":
+                return [dict(row) for row in connection.execute(
+                    "SELECT id,title,created_at FROM chat_session WHERE library_id=? ORDER BY id DESC LIMIT 100", (library,))]
+            with connection:
+                cursor = connection.execute("INSERT INTO chat_session(library_id,title) VALUES(?,?)", (library, "新会话"))
+                return {"id": cursor.lastrowid}
+        session = int(route[2])
+        if not connection.execute("SELECT 1 FROM chat_session WHERE id=? AND library_id=?", (session, library)).fetchone():
+            raise Problem(404, "会话不存在")
+        if route[3] is not None:
+            if self.command != "POST":
+                raise Problem(405, "请求方法不支持")
+            feedback = self.json_text("feedback", 20)
+            if feedback not in ("helpful", "unhelpful"):
+                raise Problem(400, "无效反馈")
+            with connection:
+                cursor = connection.execute("UPDATE chat_turn SET feedback=? WHERE id=? AND session_id=?",
+                                            (feedback, int(route[3]), session))
+                if cursor.rowcount != 1:
+                    raise Problem(404, "回答不存在")
+            return {"feedback": feedback}
+        if self.command == "GET":
+            return [dict(row) | {"sources": json.loads(row["sources"])} for row in connection.execute(
+                "SELECT * FROM (SELECT * FROM chat_turn WHERE session_id=? ORDER BY id DESC LIMIT 100) ORDER BY id", (session,))]
+        question = self.json_text("question", 500)
+        started = time.monotonic()
+        result = self.ask(connection, library, question)
+        elapsed = int((time.monotonic() - started) * 1000)
+        with connection:
+            cursor = connection.execute(
+                "INSERT INTO chat_turn(session_id,question,answer,sources,model,elapsed_ms) VALUES(?,?,?,?,?,?)",
+                (session, question, result["answer"], json.dumps(result["sources"], ensure_ascii=False), result.get("model"), elapsed))
+            connection.execute("UPDATE chat_session SET title=? WHERE id=? AND title='新会话'", (question[:40], session))
+            return result | {"id": cursor.lastrowid, "question": question, "elapsed_ms": elapsed, "feedback": None}
 
     def upload(self, connection, library, name):
         if not 1 <= len(name) <= 150 or re.search(r"[/\\\x00-\x1f]", name) or Path(name).suffix.lower() not in {".txt", ".md"}:
