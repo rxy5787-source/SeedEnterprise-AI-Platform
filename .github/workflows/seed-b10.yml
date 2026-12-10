@@ -1,0 +1,71 @@
+name: Seed B10 integration checks
+on:
+  push:
+    branches: [feature/b0-business-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.1'
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm ts:check
+      - run: corepack pnpm build:local
+        if: success() || failure()
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m compileall -q d0-rag scripts
+      - run: python -m unittest discover -s d0-rag -p 'test_*.py' -v
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-ci-only
+          MYSQL_DATABASE: seed_b10_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      SEED_MYSQL_DATABASE: seed_b10_ci
+      SEED_MYSQL_PASSWORD: disposable-ci-only
+      MYSQL_PWD: disposable-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize isolated base schema
+        run: mysql -h127.0.0.1 -uroot seed_b10_ci < backend/sql/mysql/ruoyi-vue-pro.sql
+      - name: Apply full manifest and repeat
+        run: |
+          set -euo pipefail
+          if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
+          printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
+          python scripts/migrate_seed_business.py --require-current
+          python scripts/migrate_seed_business.py --apply </dev/null
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 23
+      - name: Reject changed migration checksum
+        run: |
+          set -euo pipefail
+          printf '\n-- CI checksum probe\n' >> database/business/V023__seed_department_route.sql
+          if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
+          git restore database/business/V023__seed_department_route.sql
+          python scripts/migrate_seed_business.py --require-current
