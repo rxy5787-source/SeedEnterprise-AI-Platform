@@ -20,6 +20,18 @@
    </el-card>
    <p>知识参考不自动填入业务实测值，请核对原文。</p>
   </section>
+  <el-button :disabled="busy" @click="loadHistory">我的执行历史</el-button>
+  <el-dialog v-model="historyVisible" title="我的最近执行记录" width="min(850px, 95vw)">
+   <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"/>
+   <el-button :loading="historyBusy" @click="loadHistory">刷新</el-button>
+   <el-table :data="history" v-loading="historyBusy" empty-text="暂无执行记录">
+    <el-table-column label="操作"><template #default="{row}">{{operationLabels[row.operation]||row.operation}}</template></el-table-column>
+    <el-table-column label="状态"><template #default="{row}">{{statusLabels[row.status]||row.status}}</template></el-table-column>
+    <el-table-column prop="started_at" label="开始时间"/>
+    <el-table-column label="耗时"><template #default="{row}">{{row.duration_ms==null?'—':(row.duration_ms/1000).toFixed(2)+' 秒'}}</template></el-table-column>
+   </el-table>
+   <p>正常返回仅表示接口执行结束，不代表业务已保存。结果未知的操作请重新核对，不会自动重放。</p>
+  </el-dialog>
   <el-button :disabled="busy" @click="reset">重新开始</el-button>
   <el-button :disabled="busy" @click="showStats=!showStats">业务统计</el-button>
   <StatisticsPanel v-if="showStats" :allowed-kinds="['production','processing','quality','receipt']"/>
@@ -118,6 +130,19 @@ function importDocument(event:Event){
 type Phase='idle'|'routing'|'planning'|'knowledge'|'guidance'|'document'|'draft'|'ready'|'failed'
 const phase=ref<Phase>('idle'),calls=ref(0),failed=ref(false)
 const phaseLabels:Record<Phase,string>={idle:'待输入',routing:'识别意图',planning:'匹配任务',knowledge:'检索并回答',guidance:'检索规范',document:'解析文件',draft:'生成草稿',ready:'等待人工操作',failed:'执行失败'}
+type Execution={id:string;operation:string;status:string;started_at:string;duration_ms:number|null}
+const historyVisible=ref(false),historyBusy=ref(false),historyError=ref(''),history=ref<Execution[]>([])
+const operationLabels:Record<string,string>={plan:'意图识别',draft:'草稿生成',knowledge:'知识检索与回答',document:'文件解析'}
+const statusLabels:Record<string,string>={RUNNING:'执行中',SUCCEEDED:'正常返回',FAILED:'执行失败',UNKNOWN:'结果未知'}
+let historyEpoch=0
+async function loadHistory(){
+ if(historyBusy.value)return
+ historyVisible.value=true;historyBusy.value=true;historyError.value='';history.value=[]
+ const token=++historyEpoch
+ try{const rows=await request.get<Execution[]>({url:'/seed/assistant/executions'});if(token===historyEpoch&&historyVisible.value)history.value=rows}
+ catch{if(token===historyEpoch)historyError.value='执行记录暂不可用'}
+ finally{if(token===historyEpoch)historyBusy.value=false}
+}
 let epoch=0
 let retryAction:((token:number)=>Promise<void>)|undefined
 let retryPhase:Phase='idle'
@@ -141,5 +166,5 @@ function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row|
 function generate(){return run(async token=>{draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
 function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}return run(async token=>{question.value=combined;supplement.value='';draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result},'draft')}
 function openBusiness(){if(draft.value&&['production','processing','receipt','field_records','inspection'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
-onBeforeUnmount(()=>{epoch++})
+onBeforeUnmount(()=>{epoch++;historyEpoch++;history.value=[]})
 </script>
