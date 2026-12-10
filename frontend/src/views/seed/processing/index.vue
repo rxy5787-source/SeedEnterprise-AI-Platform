@@ -50,7 +50,7 @@
         <el-form-item label="损耗量（kg）" required><el-input v-model="form.loss"/></el-form-item>
         <el-form-item label="损耗原因"><el-input v-model="form.lossReason" type="textarea"/></el-form-item>
         <el-form-item label="包装规格"><el-input v-model="form.packageSpec" maxlength="128"/></el-form-item>
-        <el-form-item label="质检部门ID（有产出时必填）"><el-input v-model="form.qualityDeptId"/></el-form-item>
+        <el-form-item label="质检部门（有产出时必填）"><DepartmentSelect v-model="form.qualityDeptId" initiating-action="processing:complete" target-action="report:submit"/></el-form-item>
       </el-form>
       <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
       <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认加工</el-button></template>
@@ -58,6 +58,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
 import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import {useRoute} from 'vue-router'
