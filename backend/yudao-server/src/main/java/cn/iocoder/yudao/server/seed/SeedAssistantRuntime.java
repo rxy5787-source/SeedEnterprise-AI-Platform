@@ -37,6 +37,6 @@ public class SeedAssistantRuntime {
  }
  public List<Map<String,Object>> recent(){
   var actor=access.current();
-  return jdbc.queryForList("SELECT CAST(id AS CHAR) AS id,operation,status,started_at,finished_at,duration_ms FROM seed_assistant_execution WHERE tenant_id=? AND actor_id=? AND dept_id=? ORDER BY id DESC LIMIT 50",actor.tenantId(),actor.userId(),actor.deptId());
+  return jdbc.queryForList("SELECT CAST(id AS CHAR) AS id,operation,CASE WHEN status='RUNNING' AND started_at < CURRENT_TIMESTAMP(3) - INTERVAL 10 MINUTE THEN 'UNKNOWN' ELSE status END AS status,started_at,finished_at,duration_ms FROM seed_assistant_execution WHERE tenant_id=? AND actor_id=? AND dept_id=? ORDER BY id DESC LIMIT 50",actor.tenantId(),actor.userId(),actor.deptId());
  }
 }
