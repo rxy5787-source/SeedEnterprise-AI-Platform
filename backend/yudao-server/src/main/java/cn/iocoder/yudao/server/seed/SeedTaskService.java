@@ -13,8 +13,8 @@ public class SeedTaskService {
     public SeedTaskService(JdbcTemplate jdbc,SeedAccess access,SeedWorkflow workflow) {
         this.jdbc=jdbc;this.access=access;this.workflow=workflow;
     }
-    // Bounded cursor scan; filter permissions before returning any task.
-    public List<Map<String,Object>> page(String scope,long before,int limit) {
+    public record TaskPage(List<Map<String,Object>> items, String nextCursor) {}
+    public TaskPage page(String scope,long before,int limit) {
         var actor=access.current();
         if(limit<1||limit>100||before<=0) throw new IllegalArgumentException("INVALID_INPUT");
         String predicate=switch(scope) {
@@ -24,10 +24,24 @@ public class SeedTaskService {
             default -> throw new IllegalArgumentException("INVALID_INPUT");
         };
         long subject="available".equals(scope)?actor.deptId():actor.userId();
-        return jdbc.queryForList("SELECT id,biz_type,biz_id,action,candidate_role,candidate_dept_id,status,version,create_time FROM seed_task WHERE tenant_id=? AND id<? AND "+predicate+" ORDER BY id DESC LIMIT ?",actor.tenantId(),before,subject,limit)
-            .stream().filter(r->actor.roles().contains(r.get("candidate_role"))
-                && r.get("candidate_dept_id") instanceof Number d && d.longValue()==actor.deptId()
-                && access.allows(actor,(String)r.get("action"))).toList();
+        var items=new ArrayList<Map<String,Object>>();
+        long cursor=before;
+        // Bound work even if many rows are no longer authorized. Cursor advances over scanned rows.
+        for(int scanned=0;scanned<1000;) {
+            var rows=jdbc.queryForList("SELECT id,biz_type,biz_id,action,candidate_role,candidate_dept_id,status,version,create_time FROM seed_task WHERE tenant_id=? AND id<? AND candidate_dept_id=? AND "+predicate+" ORDER BY id DESC LIMIT 100",actor.tenantId(),cursor,actor.deptId(),subject);
+            for(var row:rows) {
+                cursor=((Number)row.get("id")).longValue();
+                scanned++;
+                if(actor.roles().contains(row.get("candidate_role")) && access.allows(actor,(String)row.get("action"))) {
+                    var safe=new LinkedHashMap<>(row);
+                    for(String field:List.of("id","biz_id","candidate_dept_id")) safe.put(field,String.valueOf(row.get(field)));
+                    items.add(safe);
+                    if(items.size()==limit) return new TaskPage(List.copyOf(items),Long.toString(cursor));
+                }
+            }
+            if(rows.size()<100) return new TaskPage(List.copyOf(items),null);
+        }
+        return new TaskPage(List.copyOf(items),Long.toString(cursor));
     }
     @Transactional(rollbackFor=Exception.class)
     public void assign(long taskId,int version,long userId,String reason) {
