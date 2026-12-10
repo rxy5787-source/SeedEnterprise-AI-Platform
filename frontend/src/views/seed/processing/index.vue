@@ -76,6 +76,7 @@ const usageId=usage.executionId
 async function discardDraft(){try{await usage.report('DISCARDED');aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiGeneration=0
+let openedAt=0,usedAI=false
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(taskId,()=>{usage.reset();aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
 async function generate(){
@@ -90,7 +91,7 @@ async function generate(){
   const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
   const changed:string[]=[];const baseline:Record<string,string>={}
   for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field);baseline[field]=value}}
-  usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
+  if(changed.length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
   const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
   aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
  }catch{if(token===aiGeneration)aiNotice.value='AI服务暂不可用，可继续手动填写。'}
@@ -123,7 +124,7 @@ async function open(row:BusinessRow){
   }
   if(token!==opening)return
   if(!found.length){ElMessage.warning('请先在待办工作台领取对应加工任务');return}
-  usage.reset();aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';visible.value=true
+  usage.reset();aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';openedAt=performance.now();usedAI=false;visible.value=true
  }catch{ElMessage.error('无法读取加工任务或原料详情')}
 }
 // Exact thousandths using string arithmetic via BigInt; no floating point quantity comparisons.
@@ -144,7 +145,7 @@ async function save(){
  const payload=JSON.stringify(data)
  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
+ try{const batchId=await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing',data:{processingBatchId:batchId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
  catch{formError.value='登记失败，请检查权限、数据或任务版本；相同内容重试将沿用请求编号。'}
  finally{saving.value=false}
 }
