@@ -46,6 +46,18 @@ public class SeedDraftController {
             return result;
         }));
     }
+    @PostMapping("/releases/{id}/ai-draft")
+    public CommonResult<Map> receiptDraft(@PathVariable("id") long id,@RequestBody Draft body){
+        return CommonResult.success(SeedErrors.invoke(()->{
+            var actor=access.require("receipt:confirm");
+            if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
+                throw new IllegalArgumentException("INVALID_INPUT");
+            authorizeTask(actor,id,body.taskId(),"release","receipt:confirm");
+            Map result=call("receipt",body.text());
+            authorizeTask(access.require("receipt:confirm"),id,body.taskId(),"release","receipt:confirm");
+            return result;
+        }));
+    }
     private Map call(String skill,String text){
         String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
         if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
@@ -65,7 +77,10 @@ public class SeedDraftController {
         catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
     }
     private void authorize(SeedAccess.Actor actor,long id,long taskId){
-        var rows=jdbc.queryForList("SELECT candidate_role FROM seed_task WHERE tenant_id=? AND id=? AND biz_type='production_batch' AND biz_id=? AND action='processing:complete' AND status='CLAIMED' AND assignee_id=? AND candidate_dept_id=?",actor.tenantId(),taskId,id,actor.userId(),actor.deptId());
+        authorizeTask(actor,id,taskId,"production_batch","processing:complete");
+    }
+    private void authorizeTask(SeedAccess.Actor actor,long id,long taskId,String type,String action){
+        var rows=jdbc.queryForList("SELECT candidate_role FROM seed_task WHERE tenant_id=? AND id=? AND biz_type=? AND biz_id=? AND action=? AND status='CLAIMED' AND assignee_id=? AND candidate_dept_id=?",actor.tenantId(),taskId,type,id,action,actor.userId(),actor.deptId());
         if(rows.size()!=1||!actor.roles().contains(rows.get(0).get("candidate_role")))throw new AccessDeniedException("Task unavailable");
     }
 }
