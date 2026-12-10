@@ -19,7 +19,27 @@
     <p style="white-space:pre-wrap">{{item.excerpt}}</p>
    </el-card>
    <p>知识参考不自动填入业务实测值，请核对原文。</p>
+   <div v-if="knowledge.knowledgeExecutionId">
+    <el-select v-model="knowledgeVerdict" placeholder="评价回答" :disabled="knowledgeRated||knowledgeRatingBusy">
+     <el-option label="有帮助" value="HELPFUL"/><el-option label="无帮助" value="UNHELPFUL"/><el-option label="回答错误" value="INCORRECT"/>
+    </el-select>
+    <el-select v-model="citationVerdict" :disabled="knowledgeRated||knowledgeRatingBusy">
+     <el-option label="尚未核查" value="NOT_CHECKED"/>
+     <el-option label="引用支持回答" value="SUPPORTED" :disabled="!knowledge.citationIds.length"/>
+     <el-option label="引用不支持回答" value="UNSUPPORTED" :disabled="!knowledge.citationIds.length"/>
+    </el-select>
+    <el-button :disabled="busy||knowledgeRated||knowledgeRatingBusy||!knowledgeVerdict" @click="rateKnowledge">提交评价</el-button>
+    <p v-if="knowledgeRated">评价已记录</p><p v-if="knowledgeRatingError">{{knowledgeRatingError}}</p>
+   </div>
   </section>
+  <el-button :disabled="busy" @click="loadKnowledgeMetrics">知识回答评价统计</el-button>
+  <el-dialog v-model="knowledgeMetricsVisible" title="最近7天知识回答评价">
+   <el-alert v-if="knowledgeMetricsError" :title="knowledgeMetricsError" type="warning" :closable="false"/>
+   <el-table :data="knowledgeMetrics" v-loading="knowledgeMetricsBusy" empty-text="暂无真实评价">
+    <el-table-column prop="verdict" label="回答评价"/><el-table-column prop="citation_verdict" label="引用评价"/><el-table-column prop="sample_count" label="样本数"/>
+   </el-table>
+   <p>仅统计员工主动反馈，不代表总体回答或引用准确率。</p>
+  </el-dialog>
   <el-button :disabled="busy" @click="loadMetrics">我的运行统计</el-button>
   <el-button :disabled="busy" @click="loadRouteMetrics">意图识别反馈统计</el-button>
   <el-dialog v-model="routeMetricsVisible" title="最近7天意图识别反馈">
@@ -157,8 +177,26 @@ const labels:Record<string,string>={production:'生产计划',processing:'加工
 const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
 const options=ref<string[]>([]),plan=ref<Plan>(),candidates=ref<Candidate[]>([]),selected=ref<Candidate>(),draft=ref<Draft>()
 type Evidence={evidenceId:string;name:string;startChar:number;endChar:number;score:number;excerpt:string}
-type Knowledge={status:string;evidence:Evidence[];answer:string;citationIds:string[]}
+type Knowledge={knowledgeExecutionId?:string;status:string;evidence:Evidence[];answer:string;citationIds:string[]}
 const knowledge=ref<Knowledge>()
+const knowledgeVerdict=ref(''),citationVerdict=ref('NOT_CHECKED'),knowledgeRated=ref(false),knowledgeRatingBusy=ref(false),knowledgeRatingError=ref('')
+watch(knowledge,()=>{knowledgeVerdict.value='';citationVerdict.value='NOT_CHECKED';knowledgeRated.value=false;knowledgeRatingError.value=''})
+async function rateKnowledge(){
+ const id=knowledge.value?.knowledgeExecutionId
+ if(!id||knowledgeRatingBusy.value||knowledgeRated.value||!knowledgeVerdict.value)return
+ knowledgeRatingBusy.value=true;knowledgeRatingError.value=''
+ try{await request.post({url:'/seed/assistant/knowledge-feedback',data:{executionId:id,verdict:knowledgeVerdict.value,citationVerdict:citationVerdict.value}});if(knowledge.value?.knowledgeExecutionId===id)knowledgeRated.value=true}
+ catch{if(knowledge.value?.knowledgeExecutionId===id)knowledgeRatingError.value='评价保存失败'}
+ finally{knowledgeRatingBusy.value=false}
+}
+const knowledgeMetricsVisible=ref(false),knowledgeMetricsBusy=ref(false),knowledgeMetricsError=ref(''),knowledgeMetrics=ref<{verdict:string;citation_verdict:string;sample_count:number}[]>([])
+async function loadKnowledgeMetrics(){
+ if(knowledgeMetricsBusy.value)return
+ knowledgeMetricsVisible.value=true;knowledgeMetricsBusy.value=true;knowledgeMetricsError.value='';knowledgeMetrics.value=[]
+ try{knowledgeMetrics.value=await request.get<{verdict:string;citation_verdict:string;sample_count:number}[]>({url:'/seed/assistant/knowledge-metrics'})}
+ catch{knowledgeMetricsError.value='评价统计暂不可用'}
+ finally{knowledgeMetricsBusy.value=false}
+}
 function searchKnowledge(){return run(fetchKnowledge)}
 async function fetchKnowledge(token:number){if(question.value.length>500){notice.value='知识问题请精简至500字以内';return;}knowledge.value=undefined;budget('knowledge');const result=await request.post<Knowledge>({url:'/seed/assistant/knowledge',data:{text:question.value}});if(token===epoch)knowledge.value=result}
 const guidance=ref<Knowledge>(),guidanceError=ref('')
