@@ -56,3 +56,9 @@ B0–B8设计初稿已提交，非实际功能验收。B9.0迁移SQL及CI已提�
 - 新增 SeedTaskRouting：显式部门路由、同租户启用员工/角色/部门筛选及权限复核，无候选时拒绝。尚未核对系统表全部字段或编译，未接入业务服务；无候选调度队列待实现。
 - 基线 98ed3284 的 schema run 48619896214 与 Java run 48619896199 查询时仍运行。
 - 角色初始化、服务级事务测试、B9.2仍未完成。下一步核对系统表和CI、修正路由、实现角色初始化及测试。未修改本地库。
+
+## B9.1 角色初始化检查点
+- 核对 backend/sql/mysql/ruoyi-vue-pro.sql：system_users/user_role/role/dept 路由查询字段均存在；menu 为全局表，role_menu 有 tenant_id。
+- schema run 48620044823 success（含跨租户及回滚步骤）；Java run 48620044415 查询时仍运行。
+- 新增 database/business/manual/seed_role_init.sql：显式租户、九类角色、权限按钮与角色菜单关联；不分配员工、不覆盖现有非初始化角色。需隔离库验证、核对租户套餐菜单约束及缓存，未执行。
+- B9.1 服务级事务测试、角色初始化实测、路由集成及B9.2待完成。未修改本地库。
