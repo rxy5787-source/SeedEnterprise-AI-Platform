@@ -27,7 +27,7 @@ export const seedNavigation = [
   { path: '/ai-qa', name: 'SeedAsk', title: 'AI智能问答', icon: 'ep:chat-dot-round',
     view: () => import('@/views/D0Rag/Index.vue') },
   { path: '/business-assistants', name: 'SeedAssistants', title: '业务智能助手', icon: 'ep:briefcase',
-    access: 'assistants', description: '规划面向研发、质量和经营团队的业务助手。' },
+    view: () => import('@/views/SeedProduct/Assistants.vue') },
   { path: '/ai-capabilities', name: 'SeedCapabilities', title: 'AI能力中心', icon: 'ep:cpu',
     access: 'capabilities', description: '规划本地模型管理、能力配置和发布。' },
   { path: '/effect-evaluation', name: 'SeedEvaluation', title: '效果评估中心', icon: 'ep:data-analysis',
