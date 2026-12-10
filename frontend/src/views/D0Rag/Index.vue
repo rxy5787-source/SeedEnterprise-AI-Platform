@@ -58,30 +58,36 @@
           <aside class="chat-history">
             <el-button type="primary" :disabled="busy" @click="newSession">＋ 新建会话</el-button>
             <h3>历史会话</h3>
+            <el-input v-model="sessionKeyword" clearable placeholder="搜索当前知识库会话" aria-label="搜索会话" />
             <p v-if="!sessions.length" class="muted">暂无历史会话</p>
-            <el-button v-for="session in sessions" :key="session.id" :type="session.id === activeSession ? 'primary' : 'default'" :disabled="busy" @click="openSession(session.id)">{{ session.title }}</el-button>
+            <el-button v-for="session in filteredSessions" :key="session.id" :type="session.id === activeSession ? 'primary' : 'default'" :disabled="busy" @click="openSession(session.id)"><span class="session-title" :title="session.title">{{ session.title }}</span></el-button>
+            <el-empty v-if="sessions.length && !filteredSessions.length" :image-size="48" description="没有匹配的会话" />
           </aside>
           <main class="chat-main">
+            <header class="chat-heading"><div><strong>{{ sessions.find(s => s.id === activeSession)?.title || '新会话' }}</strong><p class="muted">{{ currentLibrary?.name }} · 知识库问答</p></div><el-tag effect="plain" type="info">原文溯源</el-tag></header>
             <div class="chat-scroll" ref="chatScroll">
-            <div v-if="!turns.length" class="chat-welcome"><h2>有什么业务问题需要查询？</h2><p class="muted">基于当前知识库回答，并提供原文依据。每次提问独立检索，请写明对象。</p></div>
+            <div v-if="!turns.length" class="chat-welcome"><h2>有什么业务问题需要查询？</h2><p class="muted">基于当前知识库回答，并提供原文依据。每次提问独立检索，请写明对象。</p><div class="suggestions"><el-button v-for="prompt in prompts" :key="prompt" :disabled="busy" @click="question = prompt">{{ prompt }}</el-button></div></div>
             <article v-for="turn in turns" :key="turn.id" class="chat-turn">
               <div class="chat-user"><p class="chat-question">{{ turn.question }}</p></div>
-              <div class="answer-label">AI 助手</div>
+              <div class="answer-label"><Icon icon="ep:chat-dot-round" /> AI 助手</div>
               <p class="excerpt">{{ turn.answer }}</p>
+              <p v-if="turn.sources.length" class="source-label">参考资料（{{ turn.sources.length }}）</p>
               <details v-for="source in turn.sources" :key="source.reference">
                 <summary>[{{ source.reference }}] {{ source.name }} · 第 {{ source.number }} 段</summary>
                 <p class="excerpt">{{ source.excerpt }}</p>
               </details>
-              <p class="muted">{{ turn.elapsed_ms }} ms · {{ turn.sources.length }} 条引用</p>
+              <p class="muted">{{ (turn.elapsed_ms / 1000).toFixed(2) }} 秒 · {{ turn.sources.length }} 条引用</p>
               <el-button size="small" :type="turn.feedback === 'helpful' ? 'success' : 'default'" :disabled="busy" @click="rate(turn, 'helpful')">有帮助</el-button>
               <el-button size="small" :type="turn.feedback === 'unhelpful' ? 'warning' : 'default'" :disabled="busy" @click="rate(turn, 'unhelpful')">无帮助</el-button>
+              <el-button size="small" @click="copyAnswer(turn.answer)"><Icon icon="ep:copy-document" />复制回答</el-button>
             </article>
+            <div v-if="pendingQuestion" class="pending-turn" role="status"><div class="chat-user"><p class="chat-question">{{ pendingQuestion }}</p></div><p class="muted">正在检索知识库并生成回答，请稍候…</p></div>
             </div>
             <form class="chat-composer" @submit.prevent="sendTurn">
               <label class="question">问题
-                <el-input v-model.trim="question" type="textarea" :rows="3" maxlength="500" :disabled="busy" placeholder="请输入完整问题" />
+                <el-input v-model.trim="question" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" maxlength="500" show-word-limit :disabled="busy" placeholder="输入业务问题，写明品种、批次或资料名称" />
               </label>
-              <el-button native-type="submit" type="primary" :disabled="busy || !question">发送</el-button>
+              <el-button native-type="submit" type="primary" :loading="!!pendingQuestion" :disabled="busy || !question"><Icon icon="ep:promotion" />发送</el-button>
             </form>
           </main>
         </div>
@@ -128,10 +134,19 @@ type Answer = { answer: string; sources: { reference: number; number: number; na
 type Session = { id: number; title: string }
 type Turn = Answer & { id: number; question: string; elapsed_ms: number; feedback: 'helpful' | 'unhelpful' | null }
 const sessions = ref<Session[]>([])
+const sessionKeyword = ref('')
+const filteredSessions = computed(() => sessions.value.filter(s => s.title.toLowerCase().includes(sessionKeyword.value.trim().toLowerCase())))
+const prompts = ['当前知识库包含哪些资料？', '请总结资料中的关键事实', '资料中有哪些批次或检测记录？']
+const pendingQuestion = ref('')
+const message = useMessage()
+async function copyAnswer(answer: string) {
+  try { await navigator.clipboard.writeText(answer); message.success('已复制回答') }
+  catch { message.error('复制失败，请手动选择文本复制') }
+}
 const turns = ref<Turn[]>([])
 const activeSession = ref<number>()
 const chatScroll = ref<HTMLElement>()
-watch(() => [activeSession.value, turns.value.length], async () => {
+watch(() => [activeSession.value, turns.value.length, pendingQuestion.value], async () => {
   await nextTick()
   if (chatScroll.value) chatScroll.value.scrollTop = chatScroll.value.scrollHeight
 }, { flush: 'post' })
@@ -224,6 +239,7 @@ function loadDocuments() {
 
 function sessionPath() { return '/' + selected.value + '/sessions' }
 async function refreshSessions() {
+  sessionKeyword.value = ''
   sessions.value = []
   turns.value = []
   activeSession.value = undefined
@@ -256,11 +272,14 @@ function openSession(id: number) {
 function sendTurn() {
   return run('正在检索并生成回答…', async () => {
     if (activeSession.value === undefined) await createSession()
-    const turn = await request<Turn>(sessionPath() + '/' + activeSession.value + '/turns',
-      JSON.stringify({ question: question.value }), 'application/json')
-    turns.value.push(turn)
-    question.value = ''
-    sessions.value = await request<Session[]>(sessionPath())
+    pendingQuestion.value = question.value
+    try {
+      const turn = await request<Turn>(sessionPath() + '/' + activeSession.value + '/turns',
+        JSON.stringify({ question: pendingQuestion.value }), 'application/json')
+      turns.value.push(turn)
+      question.value = ''
+      sessions.value = await request<Session[]>(sessionPath())
+    } finally { pendingQuestion.value = '' }
   })
 }
 function rate(turn: Turn, feedback: 'helpful' | 'unhelpful') {
@@ -357,4 +376,17 @@ summary { cursor: pointer; }
 .chat-composer .question { flex: 1; width: auto; min-width: 0; }
 .chat-turn .excerpt { line-height: 1.8; }
 @media (max-width: 700px) { .chat-page .chat-layout { height: auto; } .chat-history { max-height: 180px; } .chat-scroll { min-height: 300px; max-height: 60vh; } }
+.chat-page .chat-layout { grid-template-columns: minmax(200px, 260px) minmax(0,1fr); }
+.chat-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 20px; border-bottom:1px solid var(--el-border-color-light); }
+.chat-heading p { margin:4px 0 0; font-size:13px; }
+.session-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-history :deep(.el-button) { width:100%; min-height:36px; }
+.chat-turn { padding:20px 0; }
+.chat-turn details { background:var(--el-fill-color-light); border:1px solid var(--el-border-color-light); border-radius:8px; padding:12px; margin:8px 0; }
+.source-label { font-size:13px; font-weight:600; }
+.suggestions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:24px; }
+.suggestions :deep(.el-button) { margin:0; white-space:normal; height:auto; min-height:36px; }
+.chat-composer { align-items:center; }
+.chat-composer :deep(.el-textarea__inner) { border-radius:8px; padding:12px; }
+@media (max-width:700px) { .chat-page .chat-layout { grid-template-columns:1fr; } }
 </style>
