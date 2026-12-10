@@ -29,11 +29,30 @@ public class SeedAssistantRuntime {
   String outcome="FAILED";
   try{
    T result=work.get();
+   if("plan".equals(operation)&&result instanceof cn.iocoder.yudao.framework.common.pojo.CommonResult<?> response&&response.getData() instanceof Map<?,?> data){
+    String predicted=data.get("skill") instanceof String skill?skill:"CLARIFY";
+    jdbc.update("UPDATE seed_assistant_execution SET routed_skill=? WHERE id=? AND tenant_id=? AND actor_id=?",predicted,id,actor.tenantId(),actor.userId());
+    @SuppressWarnings("unchecked") Map<String,Object> mutable=new java.util.LinkedHashMap<>((Map<String,Object>)data);
+    mutable.put("routeExecutionId",Long.toString(id));
+    @SuppressWarnings("unchecked") T wrapped=(T)cn.iocoder.yudao.framework.common.pojo.CommonResult.success(mutable);
+    result=wrapped;
+   }
    outcome="SUCCEEDED";
    return result;
   }finally{
    jdbc.update("UPDATE seed_assistant_execution SET status=?,finished_at=CURRENT_TIMESTAMP(3),duration_ms=? WHERE id=? AND tenant_id=? AND actor_id=? AND status='RUNNING'",outcome,(System.nanoTime()-start)/1000000L,id,actor.tenantId(),actor.userId());
   }
+ }
+ public void routeFeedback(long id,String selected){
+  var a=access.current();
+  int n=jdbc.update("""
+   INSERT INTO seed_assistant_route_feedback(execution_id,predicted_skill,selected_skill)
+   SELECT id,routed_skill,? FROM seed_assistant_execution
+   WHERE id=? AND tenant_id=? AND actor_id=? AND dept_id=? AND operation='plan' AND status='SUCCEEDED' AND routed_skill IS NOT NULL
+   ON DUPLICATE KEY UPDATE execution_id=execution_id
+   """,selected,id,a.tenantId(),a.userId(),a.deptId());
+  var rows=jdbc.queryForList("SELECT f.selected_skill FROM seed_assistant_route_feedback f JOIN seed_assistant_execution e ON e.id=f.execution_id WHERE e.id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=?",id,a.tenantId(),a.userId(),a.deptId());
+  if(rows.size()!=1||!selected.equals(rows.get(0).get("selected_skill")))throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409,"反馈不可用或已记录其他选择");
  }
  public List<Map<String,Object>> metrics(){
   var actor=access.current();
