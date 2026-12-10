@@ -1,7 +1,7 @@
 """Standalone loopback-only quality report analysis. No business write tools."""
 from seed_draft_agent import generate_draft
 from seed_document_parser import extract_document
-from seed_business_evidence import retrieve
+from seed_business_evidence import retrieve, authorize_evidence
 import os
 import json
 import hmac
@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_POST(self):
-        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate", "/internal/document/extract", "/internal/quality/evidence"):
+        if self.path not in ("/internal/quality/analyze", "/internal/draft/generate", "/internal/document/extract", "/internal/quality/evidence", "/internal/quality/authorize-evidence"):
             return self.reply(404, {"error": "NOT_FOUND"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + TOKEN).encode()):
             return self.reply(403, {"error": "FORBIDDEN"})
@@ -106,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(snapshot,dict) or set(snapshot) != {'tenant','owner','department','question'}:
                     raise ValueError('INVALID_INPUT')
                 return self.reply(200, {'evidence':retrieve(snapshot['tenant'],snapshot['owner'],snapshot['department'],snapshot['question'])})
+            if self.path == '/internal/quality/authorize-evidence':
+                if not isinstance(snapshot,dict) or set(snapshot) != {'tenant','owner','department','evidence'}:
+                    raise ValueError('INVALID_INPUT')
+                return self.reply(200, {'allowed':authorize_evidence(snapshot['tenant'],snapshot['owner'],snapshot['department'],snapshot['evidence'])})
             result = analyze(snapshot)
             self.reply(200, {"model": MODEL, "promptVersion": PROMPT_VERSION, "output": result})
         except ValueError as exc:
