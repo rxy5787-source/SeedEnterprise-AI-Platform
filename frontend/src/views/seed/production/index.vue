@@ -72,6 +72,7 @@ const editing=ref<BusinessRow|null>(null), form=ref<Record<string,string>>({})
 const varieties=ref<BusinessRow[]>([]), sites=ref<BusinessRow[]>([])
 let generation=0
 let aiToken=0
+let openedAt=0,usedAI=false,pendingPayload='',pendingKey=''
 const usage=useDraftUsage()
 const usageId=usage.executionId
 async function discardDraft(){try{await usage.report('DISCARDED');aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
@@ -99,7 +100,7 @@ async function generatePlan(){
    if(matches.length===1){form.value[id]=String(matches[0].id);baseline[id]=form.value[id]}
    else{form.value[id]='';notes.push(label+'未唯一匹配，请手动选择')}
   }
-  usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
+  if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={planNo:'计划编号',quantity:'计划产量',startDate:'开始日期',endDate:'结束日期',varietyName:'品种',siteName:'基地'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
  }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
@@ -130,7 +131,7 @@ async function open(row?:BusinessRow){
   }catch{ElMessage.error('无法读取品种或基地');return}
   if(row)form.value={planNo:String(row.plan_no),varietyId:String(row.variety_id),siteId:String(row.site_id),quantity:String(row.planned_qty),startDate:String(row.start_date),endDate:String(row.end_date)}
  }
- visible.value=true
+ openedAt=performance.now();usedAI=false;pendingPayload='';pendingKey='';visible.value=true
 }
 async function save(){
  if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
@@ -139,8 +140,16 @@ async function save(){
  if(r==='plans'&&(!/^\d{1,15}(\.\d{1,3})?$/.test(data.quantity)||Number(data.quantity)<=0||data.endDate<data.startDate)){ElMessage.warning('请检查产量与日期');return}
  saving.value=true
  try{
-  if(editing.value)await businessWrite('plans/'+editing.value.id,{expectedVersion:editing.value.version,plan:data},key(),'put')
-  else await businessWrite(r,data,key())
+  const payload=JSON.stringify([r,editing.value?.id,editing.value?.version,data])
+  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=key()}
+  if(editing.value)await businessWrite('plans/'+editing.value.id,{expectedVersion:editing.value.version,plan:data},pendingKey,'put')
+  else {
+   const planId=await businessWrite(r,data,pendingKey)
+   const elapsedMs=Math.round(performance.now()-openedAt)
+   if(r==='plans'&&openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){
+    try{await request.post({url:'/seed/operation-timing/plan',data:{planId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}
+   }
+  }
   if(r==='plans'){try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}}visible.value=false;ElMessage.success('保存成功');reload()
  }catch{ElMessage.error('保存失败，请检查数据及权限')}
  finally{saving.value=false}
