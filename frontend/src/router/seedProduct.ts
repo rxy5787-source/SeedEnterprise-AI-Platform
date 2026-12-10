@@ -31,7 +31,7 @@ export const seedNavigation = [
   { path: '/ai-capabilities', name: 'SeedCapabilities', title: 'AI能力中心', icon: 'ep:cpu',
     access: 'capabilities', view: () => import('@/views/SeedProduct/Capabilities.vue') },
   { path: '/effect-evaluation', name: 'SeedEvaluation', title: '效果评估中心', icon: 'ep:data-analysis',
-    access: 'evaluation', description: '规划问答质量、引用准确性和使用反馈评估。' }
+    access: 'evaluation', view: () => import('@/views/SeedProduct/Evaluation.vue') }
 ] as const
 
 export function seedRouteAllowed(path: string, roles: string[]) {
