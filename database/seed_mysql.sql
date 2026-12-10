@@ -1,9 +1,9 @@
 -- Synthetic, local-only D0 baseline. Supply @seed_admin_hash and @seed_oauth_secret before import.
 START TRANSACTION;
 INSERT INTO system_tenant (id,name,contact_user_id,contact_name,contact_mobile,status,websites,package_id,expire_time,account_count)
-VALUES (1,'芋道源码',1,'本地演示管理员','',0,'',0,'2099-12-31 23:59:59',100);
+VALUES (1,'种业企业',1,'本地演示管理员','',0,'',0,'2099-12-31 23:59:59',100);
 INSERT INTO system_dept (id,name,parent_id,sort,status,tenant_id)
-VALUES (103,'模拟种业部门',0,1,0,1);
+VALUES (103,'种业企业总部',0,1,0,1);
 INSERT INTO system_users (id,username,password,nickname,dept_id,email,mobile,avatar,status,tenant_id)
 VALUES (1,'admin',@seed_admin_hash,'本地演示管理员',103,'','','',0,1);
 INSERT INTO system_role (id,name,code,sort,data_scope,status,type,tenant_id) VALUES
