@@ -75,11 +75,12 @@ let aiToken=0
 let openedAt=0,usedAI=false,pendingPayload='',pendingKey=''
 const usage=useDraftUsage()
 const usageId=usage.executionId
-async function discardDraft(){try{await usage.report('DISCARDED');aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+const assistantExecutionId=ref('')
+async function discardDraft(){try{await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
-function resetAI(){usage.reset();aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+function resetAI(){usage.reset();assistantExecutionId.value='';aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generatePlan(){
  if(aiLoading.value||resource.value!=='plans'||!visible.value)return
  const token=++aiToken,initial=JSON.stringify(form.value)
@@ -93,6 +94,7 @@ async function generatePlan(){
  finally{if(token===aiToken)aiLoading.value=false}
 }
 function applyDraft(draft:AssistantDraft){
+ assistantExecutionId.value=''
   const notes:string[]=[];const baseline:Record<string,string>={}
   for(const k of ['planNo','quantity','startDate','endDate']){
    const v=draft.fields?.[k]
@@ -105,7 +107,7 @@ function applyDraft(draft:AssistantDraft){
    if(matches.length===1){form.value[id]=String(matches[0].id);baseline[id]=form.value[id]}
    else{form.value[id]='';notes.push(label+'未唯一匹配，请手动选择')}
   }
-  if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
+  if(Object.keys(baseline).length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';}usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={planNo:'计划编号',quantity:'计划产量',startDate:'开始日期',endDate:'结束日期',varietyName:'品种',siteName:'基地'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
 }
@@ -143,11 +145,12 @@ async function save(){
  if(r==='plans'&&(!/^\d{1,15}(\.\d{1,3})?$/.test(data.quantity)||Number(data.quantity)<=0||data.endDate<data.startDate)){ElMessage.warning('请检查产量与日期');return}
  saving.value=true
  try{
-  const payload=JSON.stringify([r,editing.value?.id,editing.value?.version,data])
+  const writeData=r==='plans'&&!editing.value&&assistantExecutionId.value?{...data,draftExecutionId:assistantExecutionId.value}:data
+  const payload=JSON.stringify([r,editing.value?.id,editing.value?.version,writeData])
   if(payload!==pendingPayload){pendingPayload=payload;pendingKey=key()}
   if(editing.value)await businessWrite('plans/'+editing.value.id,{expectedVersion:editing.value.version,plan:data},pendingKey,'put')
   else {
-   const planId=await businessWrite(r,data,pendingKey)
+   const planId=await businessWrite(r,writeData,pendingKey)
    const elapsedMs=Math.round(performance.now()-openedAt)
    if(r==='plans'&&openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){
     try{await request.post({url:'/seed/operation-timing/plan',data:{planId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}
@@ -166,6 +169,6 @@ async function submit(row:BusinessRow){
   await businessWrite('plans/'+row.id+'/submit',{expectedVersion:row.version,reviewerDeptId:value},key());ElMessage.success('已提交审批');reload()
  }catch{}
 }
-onMounted(async()=>{reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft){await open();if(visible.value)applyDraft(draft)}}})
+onMounted(async()=>{reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft&&resource.value==='plans'){await open();if(visible.value)applyDraft(draft)}}})
 onBeforeUnmount(()=>{generation++;aiToken++})
 </script>
