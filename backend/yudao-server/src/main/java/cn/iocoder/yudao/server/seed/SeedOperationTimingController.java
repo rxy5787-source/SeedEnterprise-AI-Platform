@@ -1,0 +1,25 @@
+package cn.iocoder.yudao.server.seed;
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.AccessDeniedException;
+import java.util.Set;
+@RestController
+@RequestMapping("/seed/operation-timing")
+public class SeedOperationTimingController {
+ private final SeedAccess access;
+ private final JdbcTemplate jdbc;
+ public SeedOperationTimingController(SeedAccess access,JdbcTemplate jdbc){this.access=access;this.jdbc=jdbc;}
+ public record Sample(long processingBatchId,String mode,long elapsedMs){}
+ @PostMapping
+ public CommonResult<Boolean> record(@RequestBody Sample body){
+  return CommonResult.success(SeedErrors.invoke(()->{
+   var actor=access.require("processing:complete");
+   if(body==null||body.mode()==null||!Set.of("MANUAL","AI_ASSISTED").contains(body.mode())||body.elapsedMs()<1||body.elapsedMs()>3600000)throw new IllegalArgumentException("INVALID_INPUT");
+   var rows=jdbc.queryForList("SELECT id FROM seed_processing_batch WHERE tenant_id=? AND id=? AND dept_id=? AND creator=?",actor.tenantId(),body.processingBatchId(),actor.deptId(),Long.toString(actor.userId()));
+   if(rows.size()!=1)throw new AccessDeniedException("Processing record unavailable");
+   jdbc.update("INSERT INTO seed_operation_timing(tenant_id,actor_id,processing_batch_id,mode,elapsed_ms) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",actor.tenantId(),actor.userId(),body.processingBatchId(),body.mode(),body.elapsedMs());
+   return true;
+  }));
+ }
+}
