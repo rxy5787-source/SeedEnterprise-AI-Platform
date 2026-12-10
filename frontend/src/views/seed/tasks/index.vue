@@ -26,7 +26,7 @@
       </el-table-column>
     </el-table>
     <el-button v-if="cursor" class="mt-3" :loading="loading" @click="load(true)">加载更多</el-button>
-    <el-collapse class="mt-4"><el-collapse-item title="部门任务调度（仅授权调度员）"><DispatchPanel/></el-collapse-item></el-collapse>
+    <el-collapse class="mt-4"><el-collapse-item title="部门任务调度（仅授权调度员）"><DispatchPanel/></el-collapse-item><el-collapse-item title="部门流转配置（仅授权调度员）"><RoutePanel/></el-collapse-item></el-collapse>
     <el-drawer v-model="drawer" title="业务详情" size="min(680px, 95%)">
       <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
       <el-descriptions v-loading="detailLoading" :column="1" border>
@@ -46,6 +46,7 @@ import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import InspectionForm from './InspectionForm.vue'
 import TaskAction from './TaskAction.vue'
 import DispatchPanel from './DispatchPanel.vue'
+import RoutePanel from './RoutePanel.vue'
 import { ElMessage } from 'element-plus'
 import { taskPage, claimTask, businessDetail } from '@/api/seed/business'
 import type { SeedTask, TaskScope, BusinessRow } from '@/api/seed/business'
