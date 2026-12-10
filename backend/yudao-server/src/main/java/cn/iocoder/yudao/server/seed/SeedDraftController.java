@@ -30,19 +30,35 @@ public class SeedDraftController {
         if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
             throw new IllegalArgumentException("INVALID_INPUT");
         authorize(actor,id,body.taskId());
+        Map result=call("processing",body.text());
+        authorize(access.require("processing:complete"),id,body.taskId());
+        return result;
+    }
+    public record PlanDraft(String text){}
+    @PostMapping("/plans/ai-draft")
+    public CommonResult<Map> planDraft(@RequestBody PlanDraft body){
+        return CommonResult.success(SeedErrors.invoke(()->{
+            access.require("plan:write");
+            if(body==null||body.text()==null||body.text().isBlank()||body.text().length()>8000)
+                throw new IllegalArgumentException("INVALID_INPUT");
+            Map result=call("production",body.text());
+            access.require("plan:write");
+            return result;
+        }));
+    }
+    private Map call(String skill,String text){
         String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
         if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
         try{
             var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/draft/generate"))
                 .timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token)
                 .header("Content-Type","application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("skill","processing","text",body.text())))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("skill",skill,"text",text)))).build();
             var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
             try(var stream=response.body()){
                 byte[] bytes=stream.readNBytes(65537);
                 if(response.statusCode()!=200||bytes.length>65536)throw new IllegalArgumentException("INVALID_INPUT");
                 var result=json.readValue(bytes,Map.class);
-                authorize(access.require("processing:complete"),id,body.taskId());
                 return result;
             }
         }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
