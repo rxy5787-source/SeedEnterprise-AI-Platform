@@ -40,6 +40,7 @@
 </template>
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import InspectionForm from './InspectionForm.vue'
 import TaskAction from './TaskAction.vue'
 import { ElMessage } from 'element-plus'
@@ -94,6 +95,19 @@ async function inspect(row: SeedTask) {
   } catch { if (token === detailGeneration) detailError.value = '无法读取业务详情，请确认权限。' }
   finally { if (token === detailGeneration) detailLoading.value = false }
 }
-onMounted(reload)
+const route=useRoute()
+onMounted(async()=>{
+ await load()
+ const id=route.query.taskId
+ if(typeof id!=='string'||!/^\d+$/.test(id))return
+ let row=rows.value.find(t=>t.id===id&&t.status==='CLAIMED')
+ for(let i=0;!row&&cursor.value&&i<49;i++){
+  await load(true)
+  if(error.value)break
+  row=rows.value.find(t=>t.id===id&&t.status==='CLAIMED')
+ }
+ if(row)await inspect(row)
+ else ElMessage.warning('未找到可办理的指定任务，请刷新或手动选择。')
+})
 onBeforeUnmount(() => { generation++; detailGeneration++ })
 </script>
