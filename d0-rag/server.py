@@ -253,6 +253,32 @@ class Handler(BaseHTTPRequestHandler):
                         "INSERT INTO library(tenant,owner,name,description,category,created_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
                         (*identity, name.strip(), description.strip(), category))
                     return {"id": cursor.lastrowid}
+            shared_read = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/shared/(documents|ask)", url.path)
+            if shared_read:
+                library = int(shared_read[1])
+                def authorize_shared():
+                    auth = local_json(AUTH,headers={"Authorization":self.headers["Authorization"],"tenant-id":self.headers["tenant-id"]},timeout=12)
+                    u = auth.get("data",{}).get("user",{})
+                    if auth.get("code") != 0 or str(u.get("id")) != str(identity[1]):
+                        raise Problem(403,"无法确认身份")
+                    dept = u.get("deptId")
+                    dept = int(dept) if str(dept).isdigit() else 0
+                    row = connection.execute("""
+                        SELECT l.id FROM library l JOIN library_share s ON s.library_id=l.id
+                        WHERE l.id=? AND l.tenant=? AND l.owner<>?
+                        AND (s.scope='TENANT' OR (s.scope='DEPARTMENT' AND s.dept_id=?))
+                    """,(library,*identity,dept)).fetchone()
+                    if not row:
+                        raise Problem(404,"共享知识库不可访问")
+                authorize_shared()
+                if shared_read[2] == "documents" and self.command == "GET":
+                    return [dict(row) for row in connection.execute(
+                        "SELECT d.id,d.name,d.created_at,length(CAST(d.content AS BLOB)) AS size_bytes,(SELECT count(*) FROM chunk c WHERE c.document_id=d.id) AS chunks FROM document d WHERE library_id=? ORDER BY id DESC LIMIT 200",(library,))]
+                if shared_read[2] == "ask" and self.command == "POST":
+                    result = self.ask(connection,library,self.json_text("question",500))
+                    authorize_shared()
+                    return result
+                raise Problem(405,"共享知识库仅支持只读查询")
             share = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/sharing", url.path)
             if share:
                 library = int(share[1])
