@@ -82,6 +82,37 @@ public class SeedDraftController {
             return result;
         }));
     }
+    @PostMapping("/processing-batches/{id}/inspection/document")
+    public CommonResult<Map> inspectionDocument(@PathVariable("id") long id,
+            @RequestParam("taskId") long taskId,
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file){
+        return CommonResult.success(SeedErrors.invoke(()->{
+            var actor=access.require("report:submit");
+            authorizeTask(actor,id,taskId,"processing_batch","report:submit");
+            if(file.isEmpty()||file.getSize()>8L*1024*1024)throw new IllegalArgumentException("INVALID_INPUT");
+            String name=file.getOriginalFilename();
+            String ext=name==null?"":name.substring(name.lastIndexOf('.')+1).toLowerCase(java.util.Locale.ROOT);
+            if(!java.util.Set.of("xlsx","docx","pdf","png","jpg","jpeg","txt","csv","tsv").contains(ext))
+                throw new IllegalArgumentException("INVALID_INPUT");
+            String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
+            if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
+            try{
+                var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/document/extract"))
+                    .timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token)
+                    .header("X-Document-Name","document."+ext).header("Content-Type","application/octet-stream")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(file.getBytes())).build();
+                var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
+                try(var stream=response.body()){
+                    byte[] bytes=stream.readNBytes(131073);
+                    if(response.statusCode()!=200||bytes.length>131072)throw new IllegalArgumentException("INVALID_INPUT");
+                    Map result=json.readValue(bytes,Map.class);
+                    authorizeTask(access.require("report:submit"),id,taskId,"processing_batch","report:submit");
+                    return result;
+                }
+            }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
+            catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
+        }));
+    }
     private Map call(String skill,String text){
         String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
         if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
