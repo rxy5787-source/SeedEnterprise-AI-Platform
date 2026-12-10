@@ -40,11 +40,17 @@ public class SeedEvaluationController {
   if(permissions.getEnableUserRoleListByUserIdFromCache(actor.userId()).stream().noneMatch(r->Set.of("super_admin","seed_technical_admin","seed_ai_product_manager","seed_department_lead").contains(r.getCode())))throw new AccessDeniedException("Evaluation access denied");
   var rows=jdbc.queryForList("""
    SELECT skill,COUNT(*) AS attempts,
-   COUNT(CASE WHEN status='SUCCEEDED' THEN 1 END) AS succeeded,
-   COUNT(CASE WHEN status='FAILED' THEN 1 END) AS failed,
-   COUNT(CASE WHEN status='RUNNING' THEN 1 END) AS running,
-   AVG(elapsed_ms) AS avg_ms
-   FROM seed_skill_execution WHERE tenant_id=? AND actor_id=? GROUP BY skill ORDER BY skill
+   COUNT(CASE WHEN e.status='SUCCEEDED' THEN 1 END) AS succeeded,
+   COUNT(CASE WHEN e.status='FAILED' THEN 1 END) AS failed,
+   COUNT(CASE WHEN e.status='RUNNING' THEN 1 END) AS running,
+   AVG(e.elapsed_ms) AS avg_ms,
+   COUNT(CASE WHEN e.status='SUCCEEDED' AND u.decision='CONFIRMED' THEN 1 END) AS confirmed,
+   COUNT(CASE WHEN e.status='SUCCEEDED' AND u.decision='DISCARDED' THEN 1 END) AS discarded,
+   COUNT(CASE WHEN e.status='SUCCEEDED' AND u.execution_id IS NULL THEN 1 END) AS unknown_usage,
+   COALESCE(SUM(CASE WHEN e.status='SUCCEEDED' AND u.decision='CONFIRMED' THEN u.applied_fields ELSE 0 END),0) AS applied_fields,
+   COALESCE(SUM(CASE WHEN e.status='SUCCEEDED' AND u.decision='CONFIRMED' THEN u.modified_fields ELSE 0 END),0) AS modified_fields
+   FROM seed_skill_execution e LEFT JOIN seed_skill_usage u ON u.execution_id=e.id AND u.tenant_id=e.tenant_id AND u.actor_id=e.actor_id
+   WHERE e.tenant_id=? AND e.actor_id=? GROUP BY e.skill ORDER BY e.skill
    """,actor.tenantId(),actor.userId());
   return CommonResult.success(Map.of("scope","本人已记录的智能填表执行","rows",rows));
  }
