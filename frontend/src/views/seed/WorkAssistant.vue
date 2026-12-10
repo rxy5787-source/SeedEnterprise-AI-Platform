@@ -35,6 +35,20 @@
    <el-button :disabled="busy" @click="router.push('/seed/tasks')">前往待办</el-button>
   </template>
   <el-button v-if="skill && skill!=='knowledge' && plan" type="primary" :loading="busy" :disabled="plan.requiresTask&&!selected" @click="generate">生成业务草稿</el-button>
+  <section v-if="skill && skill!=='knowledge' && plan">
+   <el-button :disabled="busy" @click="run(fetchGuidance)">刷新业务规范参考</el-button>
+   <el-alert v-if="guidanceError" :title="guidanceError" type="warning" :closable="false"/>
+   <template v-if="guidance">
+    <h3>当前业务的企业规范参考</h3>
+    <p style="white-space:pre-wrap">{{guidance.answer}}</p>
+    <el-collapse>
+     <el-collapse-item v-for="item in guidance.evidence" :key="item.evidenceId" :title="item.name">
+      <p style="white-space:pre-wrap">{{item.excerpt}}</p>
+     </el-collapse-item>
+    </el-collapse>
+    <p>仅供人工核对，不会将制度中的示例数值或阈值写入业务草稿。</p>
+   </template>
+  </section>
   <template v-if="draft">
    <h3>待确认草稿</h3>
    <el-alert title="以下为AI提取结果，不代表业务数据已保存。" type="warning" :closable="false"/>
@@ -68,14 +82,23 @@ type Knowledge={status:string;evidence:Evidence[];answer:string;citationIds:stri
 const knowledge=ref<Knowledge>()
 function searchKnowledge(){return run(fetchKnowledge)}
 async function fetchKnowledge(token:number){if(question.value.length>500){notice.value='知识问题请精简至500字以内';return;}knowledge.value=undefined;const result=await request.post<Knowledge>({url:'/seed/assistant/knowledge',data:{text:question.value}});if(token===epoch)knowledge.value=result}
+const guidance=ref<Knowledge>(),guidanceError=ref('')
+async function fetchGuidance(token:number){
+ const current=skill.value
+ guidance.value=undefined;guidanceError.value=''
+ try{
+  const result=await request.get<Knowledge>({url:'/seed/assistant/skills/'+current+'/guidance'})
+  if(token===epoch&&skill.value===current)guidance.value=result
+ }catch{if(token===epoch)guidanceError.value='业务规范暂不可用，可继续人工核对草稿。'}
+}
 let epoch=0
 async function run(action:(token:number)=>Promise<void>){if(busy.value)return;const token=++epoch;busy.value=true;error.value='';try{await action(token)}catch(e){if(token===epoch)error.value=e instanceof Error?e.message:'请求失败，请重试'}finally{if(token===epoch)busy.value=false}}
 function clearDraft(){draft.value=undefined;supplement.value=''}
-function reset(){knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function reset(){guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
-function identify(){return run(async token=>{knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token)})}
-function choose(){clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
-function loadTasks(append:boolean){return run(async token=>{const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch)apply(p,append)})}
+function identify(){return run(async token=>{guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
+function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
+function loadTasks(append:boolean){return run(async token=>{const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch){apply(p,append);if(!append)await fetchGuidance(token)}})}
 function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
 function generate(){return run(async token=>{draft.value=undefined;const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
 function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}question.value=combined;supplement.value='';return generate()}
