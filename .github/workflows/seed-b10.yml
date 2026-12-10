@@ -19,9 +19,9 @@ jobs:
           node-version: '22.22.1'
       - run: corepack enable
       - run: corepack pnpm install --frozen-lockfile
-      - run: corepack pnpm ts:check
+      # Vite generates auto-import declarations required by vue-tsc on a clean checkout.
       - run: corepack pnpm build:local
-        if: success() || failure()
+      - run: corepack pnpm ts:check
   python:
     runs-on: ubuntu-latest
     steps:
