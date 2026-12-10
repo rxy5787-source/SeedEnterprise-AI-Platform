@@ -119,6 +119,8 @@ public class SeedAssistantController {
    return CommonResult.success(true);
   });
  }
+ @GetMapping("/route-metrics")
+ public CommonResult<Map<String,Object>> routeMetrics(){return CommonResult.success(runtime.routeMetrics());}
  @GetMapping("/metrics")
  public CommonResult<List<Map<String,Object>>> metrics(){return CommonResult.success(runtime.metrics());}
  @GetMapping("/executions")
