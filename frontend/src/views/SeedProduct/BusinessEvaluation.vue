@@ -43,6 +43,18 @@
    <el-table-column label="平均耗时（秒）"><template #default="{row}">{{(Number(row.avg_ms)/1000).toFixed(2)}}</template></el-table-column>
   </el-table>
   <p>从打开表单至保存成功的客户端上报耗时，包含等待及停顿；仅本人五类业务成功样本（田间记录包含整个收获表单），非随机对照实验，不代表因果节省工时。</p>
+  <h3>统一助手字段提取评价（最近7天）</h3>
+  <el-button :loading="fieldBusy" @click="loadFields">刷新字段评价</el-button>
+  <el-alert v-if="fieldError" :title="fieldError" type="warning" :closable="false"/>
+  <el-table :data="fieldRows" empty-text="暂无真实字段评价">
+   <el-table-column label="业务场景"><template #default="{row}">{{names[row.skill]||row.skill}}</template></el-table-column>
+   <el-table-column prop="field" label="字段"/>
+   <el-table-column prop="correct" label="正确"/>
+   <el-table-column prop="incorrect" label="错误" sortable/>
+   <el-table-column prop="unsure" label="待核实"/>
+   <el-table-column label="已核实一致率"><template #default="{row}">{{rate(row.correct,row.correct+row.incorrect)}}</template></el-table-column>
+  </el-table>
+  <p>仅统计本人主动评价的字段；待核实不计入一致率，未评价字段不计入样本。不代表总体准确率或最终业务保存结果。</p>
  </SeedPanel>
 </template>
 <script setup lang="ts">
@@ -60,6 +72,28 @@ async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skill
 const timingNames:Record<string,string>={receipt:'仓储入库',production:'新建生产计划',processing:'加工登记',harvest:'收获及田间记录',inspection:'质量检测'}
 const timings=ref<Record<string,unknown>[]>([]),timingBusy=ref(false),timingError=ref('')
 async function loadTiming(){if(timingBusy.value)return;timingBusy.value=true;timingError.value='';timings.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/timing'});timings.value=r.rows}catch{timingError.value='耗时统计不可用，请检查V006至V009迁移。'}finally{timingBusy.value=false}}
-onMounted(()=>{void load();void loadSkills();void loadTiming()})
+type FieldCount={skill:string;field_name:string;verdict:string;sample_count:number}
+type FieldRow={skill:string;field:string;correct:number;incorrect:number;unsure:number}
+const fieldRows=ref<FieldRow[]>([]),fieldBusy=ref(false),fieldError=ref('')
+async function loadFields(){
+ if(fieldBusy.value)return
+ fieldBusy.value=true;fieldError.value='';fieldRows.value=[]
+ try{
+  const rows=await request.get<FieldCount[]>({url:'/seed/assistant/snapshots/field-metrics'})
+  const groups=new Map<string,FieldRow>()
+  for(const r of rows){
+   const key=JSON.stringify([r.skill,r.field_name])
+   const row=groups.get(key)||{skill:r.skill,field:r.field_name,correct:0,incorrect:0,unsure:0}
+   const count=Number(r.sample_count)
+   if(r.verdict==='CORRECT')row.correct+=count
+   else if(r.verdict==='INCORRECT')row.incorrect+=count
+   else if(r.verdict==='UNSURE')row.unsure+=count
+   groups.set(key,row)
+  }
+  fieldRows.value=[...groups.values()].sort((a,b)=>b.incorrect-a.incorrect||a.skill.localeCompare(b.skill)||a.field.localeCompare(b.field))
+ }catch{fieldError.value='字段评价暂不可用，请检查权限及V017迁移。'}
+ finally{fieldBusy.value=false}
+}
+onMounted(()=>{void load();void loadSkills();void loadTiming();void loadFields()})
 </script>
 <style scoped>.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}</style>
