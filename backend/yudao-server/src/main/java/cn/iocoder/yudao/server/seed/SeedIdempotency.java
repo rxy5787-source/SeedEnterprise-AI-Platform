@@ -42,12 +42,16 @@ public class SeedIdempotency {
                 """, actor.tenantId(),actor.deptId(),Long.toString(actor.userId()),
                 action,key,hash,actor.userId());
             var row = jdbc.queryForMap("""
-                SELECT actor_id,request_hash,result_ref FROM seed_idempotency
+                SELECT actor_id,dept_id,request_hash,result_ref FROM seed_idempotency
                 WHERE tenant_id=? AND action=? AND request_key=? FOR UPDATE
                 """,actor.tenantId(),action,key);
             if (((Number) row.get("actor_id")).longValue() != actor.userId()
                     || !Objects.equals(hash,row.get("request_hash")))
                 throw new IllegalArgumentException("IDEMPOTENCY_CONFLICT");
+            access.requireOwnDepartment(actor,actor.tenantId(),((Number)row.get("dept_id")).longValue());
+            var current=access.require(action);
+            if(current.userId()!=actor.userId()||current.tenantId()!=actor.tenantId()||current.deptId()!=actor.deptId())
+                throw new org.springframework.security.access.AccessDeniedException("Business identity changed");
             authorizeObject.run();
             String previous = (String) row.get("result_ref");
             if (!previous.isEmpty()) return previous;
