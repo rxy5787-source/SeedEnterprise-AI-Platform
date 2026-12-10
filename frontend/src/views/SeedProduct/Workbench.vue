@@ -20,8 +20,8 @@
       <article>
         <Icon icon="ep:briefcase" class="tile-icon" />
         <h2>业务智能助手</h2>
-        <p>面向种业研发、质量和经营场景的助手规划。</p>
-        <el-tag type="info" effect="plain">待建设</el-tag>
+        <p>面向种业研发、质量和经营场景的资料查询助手。</p>
+        <RouterLink to="/business-assistants">进入业务智能助手 <span aria-hidden="true">→</span></RouterLink>
       </article>
     </section>
   </div>
