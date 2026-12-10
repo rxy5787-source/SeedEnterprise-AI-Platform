@@ -1,6 +1,7 @@
 <template>
  <el-form label-position="top" v-loading="loading">
   <h3>质量检测录入</h3>
+  <el-alert v-if="pendingDraft" title="已接收AI草稿，请先选择实际适用的检验标准，再匹配指标及单位。" type="info" :closable="false"/>
   <el-form-item label="检验标准"><el-select v-model="standardId" filterable @change="selectStandard"><el-option v-for="s in standards" :key="String(s.id)" :value="String(s.id)" :label="String(s.name)+' / '+String(s.crop)+' / V'+String(s.revision)"/></el-select></el-form-item>
   <el-form-item label="报告编号"><el-input v-model="reportNo" maxlength="64"/></el-form-item>
   <el-form-item label="样品编号"><el-input v-model="sampleNo" maxlength="64"/></el-form-item>
@@ -25,12 +26,14 @@
  </el-form>
 </template>
 <script setup lang="ts">
+import type {AssistantDraft} from '../assistantHandoff'
+import {nextTick} from 'vue'
 import {useDraftUsage} from '../draftUsage'
 import request from '@/config/axios'
 import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
 import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
 import type {SeedTask,BusinessRow} from '@/api/seed/business'
-const props=defineProps<{task:SeedTask;detail:BusinessRow}>()
+const props=defineProps<{task:SeedTask;detail:BusinessRow;assistantDraft?:AssistantDraft}>()
 const emit=defineEmits<{(e:'completed'):void}>()
 const standards=ref<BusinessRow[]>([]),standardId=ref(''),reportNo=ref(''),sampleNo=ref(''),testedAt=ref(''),department=ref('')
 const metrics=ref<{id:string;code:string;name:string;unit:string;range:string;required:boolean;value:string}[]>([])
@@ -68,7 +71,12 @@ async function generate(){
   const draft=await request.post<{executionId:string;fields:{reportNo?:string;sampleNo?:string;testedAt?:string;measurements?:{name:string;value:string;unit:string}[]};missing:string[];issues:string[]}>({url:'/seed/processing-batches/'+props.task.biz_id+'/inspection/ai-draft',data:{taskId:props.task.id,text:aiText.value}})
   if(token!==aiToken)return
   if(snapshot()!==initial){aiNotice.value='表单已修改，请重新提取。';return}
-  const f=draft.fields,notes:string[]=[],baseline:Record<string,string>={}
+  applyDraft(draft)
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动录入。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
+function applyDraft(draft:AssistantDraft){
+  const f=draft.fields as {reportNo?:string;sampleNo?:string;testedAt?:string;measurements?:{name:string;value:string;unit:string}[]},notes:string[]=[],baseline:Record<string,string>={}
   if(f.reportNo){reportNo.value=f.reportNo;baseline.reportNo=f.reportNo}
   if(f.sampleNo){sampleNo.value=f.sampleNo;baseline.sampleNo=f.sampleNo}
   if(f.testedAt){testedAt.value=f.testedAt;baseline.testedAt=f.testedAt}
@@ -82,9 +90,8 @@ async function generate(){
   for(const m of metrics.value){const values=matched.get(m.id);if(!values)continue;if(new Set(values).size!==1){notes.push('实测值冲突：'+m.name);continue}m.value=values[0];baseline['metric:'+m.id]=m.value.trim();count++}
   if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已填充 '+count+' 项实测指标，请对照原文核实。',...notes,...(draft.missing||[]),...(draft.issues||[])].join('；')
- }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动录入。'}
- finally{if(token===aiToken)aiLoading.value=false}
 }
+const pendingDraft=ref<AssistantDraft|undefined>(props.assistantDraft)
 async function load(){
  loading.value=true
  try{let before:string|undefined;const all:BusinessRow[]=[];for(let i=0;i<50;i++){const p=await businessPage('standards',before);all.push(...p.items.filter(s=>s.status==='ACTIVE'));if(!p.nextCursor)break;before=p.nextCursor}standards.value=all}
@@ -92,7 +99,7 @@ async function load(){
 }
 async function selectStandard(){
  const token=++generation;metrics.value=[];error.value='';loading.value=true
- try{const d=await businessDetail('standards',standardId.value);if(token!==generation)return;if(d.status!=='ACTIVE'||!Array.isArray(d.items))throw new Error('invalid standard');metrics.value=(d.items as BusinessRow[]).map(i=>({id:String(i.id),code:String(i.metric_code),name:String(i.metric_name),unit:String(i.unit),range:String(i.min_value??'不限')+' ～ '+String(i.max_value??'不限'),required:i.required===true||String(i.required)==='1',value:''}))}
+ try{const d=await businessDetail('standards',standardId.value);if(token!==generation)return;if(d.status!=='ACTIVE'||!Array.isArray(d.items))throw new Error('invalid standard');metrics.value=(d.items as BusinessRow[]).map(i=>({id:String(i.id),code:String(i.metric_code),name:String(i.metric_name),unit:String(i.unit),range:String(i.min_value??'不限')+' ～ '+String(i.max_value??'不限'),required:i.required===true||String(i.required)==='1',value:''}));await nextTick();if(token===generation&&pendingDraft.value){const draft=pendingDraft.value;pendingDraft.value=undefined;applyDraft(draft)}}
  catch{if(token===generation)error.value='标准指标读取失败'}finally{if(token===generation)loading.value=false}
 }
 async function save(){
