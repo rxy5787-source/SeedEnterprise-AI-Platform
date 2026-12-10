@@ -58,19 +58,20 @@ public class SeedAssistantController {
    catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
   })));
  }
- public record DraftRequest(String skill,String businessId,String taskId,String text){}
+ public record DraftRequest(String skill,String businessId,String taskId,String text,String sessionId){}
  @PostMapping("/draft")
  public CommonResult<Map> draft(@RequestBody DraftRequest body){
   return SeedErrors.invoke(()->{
    if(body==null||body.skill()==null||!PERMISSIONS.containsKey(body.skill())||body.text()==null||body.text().isBlank()||body.text().length()>8000)throw new IllegalArgumentException("INVALID_INPUT");
    access.require(PERMISSIONS.get(body.skill()));
+   Long sessionId=body.sessionId()==null?null:positiveId(body.sessionId());
    if("production".equals(body.skill())){
     if(body.businessId()!=null||body.taskId()!=null)throw new IllegalArgumentException("INVALID_INPUT");
-    return runtime.execute("draft",body.skill(),null,null,()->drafts.planDraft(new SeedDraftController.PlanDraft(body.text())));
+    return runtime.execute("draft",body.skill(),null,null,sessionId,()->drafts.planDraft(new SeedDraftController.PlanDraft(body.text())));
    }
    long id=positiveId(body.businessId()),task=positiveId(body.taskId());
    var request=new SeedDraftController.Draft(task,body.text());
-   return runtime.execute("draft",body.skill(),id,task,()->switch(body.skill()){
+   return runtime.execute("draft",body.skill(),id,task,sessionId,()->switch(body.skill()){
     case "processing" -> drafts.draft(id,request);
     case "receipt" -> drafts.receiptDraft(id,request);
     case "field_records" -> drafts.fieldDraft(id,request);
