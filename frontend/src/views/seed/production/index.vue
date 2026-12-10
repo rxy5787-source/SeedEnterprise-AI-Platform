@@ -88,6 +88,11 @@ async function generatePlan(){
   const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/plans/ai-draft',data:{text:aiText.value}})
   if(token!==aiToken||!visible.value)return
   if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已修改，请重新生成。';return}
+  applyDraft(draft)
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
+function applyDraft(draft:AssistantDraft){
   const notes:string[]=[];const baseline:Record<string,string>={}
   for(const k of ['planNo','quantity','startDate','endDate']){
    const v=draft.fields?.[k]
@@ -103,8 +108,6 @@ async function generatePlan(){
   if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={planNo:'计划编号',quantity:'计划产量',startDate:'开始日期',endDate:'结束日期',varietyName:'品种',siteName:'基地'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
- }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
- finally{if(token===aiToken)aiLoading.value=false}
 }
 const key=()=>crypto.randomUUID()
 const masterPage=(r:'varieties'|'sites',before?:string)=>request.get<BusinessRow[]>({url:'/seed/'+r+'/page',params:{before,limit:20}})
@@ -163,6 +166,6 @@ async function submit(row:BusinessRow){
   await businessWrite('plans/'+row.id+'/submit',{expectedVersion:row.version,reviewerDeptId:value},key());ElMessage.success('已提交审批');reload()
  }catch{}
 }
-onMounted(reload)
+onMounted(async()=>{reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft){await open();if(visible.value)applyDraft(draft)}}})
 onBeforeUnmount(()=>{generation++;aiToken++})
 </script>
