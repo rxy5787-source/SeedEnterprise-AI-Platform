@@ -12,7 +12,7 @@
     <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" placeholder="描述实际农事活动及明确发生时间"/>
     <el-button :loading="aiLoading" :disabled="!aiText.trim()||saving" @click="generateRecords">生成并追加记录</el-button>
     <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
-    <el-button v-if="usageId" :disabled="saving||aiLoading" @click="discardDraft">放弃并移除AI记录</el-button>
+    <el-button v-if="usageId||assistantExecutionId" :disabled="saving||aiLoading" @click="discardDraft">放弃并移除AI记录</el-button>
     <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已逐条核实AI生成的记录</el-checkbox>
    </el-card>
    <div v-for="(f,i) in records" :key="i">
@@ -60,7 +60,7 @@ onBeforeUnmount(()=>{aiToken++})
 type FieldRow=ReturnType<typeof blank>
 let tracked:{row:FieldRow;index:number;original:FieldRow}[]=[]
 function finalFields(){const out:Record<string,string>={};for(const t of tracked){const row=records.value.find(r=>r===t.row);for(const k of ['recordType','occurredAt','description'] as const)if(t.original[k])out[t.index+':'+k]=row?.[k]??''}return out}
-async function discardDraft(){try{await usage.report('DISCARDED');assistantExecutionId.value='';records.value=records.value.filter(r=>!tracked.some(t=>t.row===r));tracked=[];if(!records.value.length)records.value=[blank()];aiApplied.value=false;aiConfirmed.value=false}catch{aiNotice.value='反馈失败，请重试'}}
+async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';records.value=records.value.filter(r=>!tracked.some(t=>t.row===r));tracked=[];if(!records.value.length)records.value=[blank()];aiApplied.value=false;aiConfirmed.value=false}catch{aiNotice.value='反馈失败，请重试'}}
 async function generateRecords(){
  if(usageId.value||assistantExecutionId.value){aiNotice.value='请先提交或放弃当前AI草稿';return}
  if(aiLoading.value||props.task.status!=='CLAIMED'||a.value!=='harvest:complete')return
