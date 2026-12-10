@@ -22,7 +22,11 @@
       </el-table-column>
     </el-table>
     <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
-    <el-dialog v-model="visible" :title="editing?'编辑生产计划':'新增'+tabs.find(t=>t.key===resource)?.label" width="min(600px,95%)" :close-on-click-modal="false">
+    <el-dialog v-model="submitVisible" title="提交生产计划审批" width="min(500px,95%)" :close-on-click-modal="false">
+ <DepartmentSelect v-if="submitVisible" v-model="reviewDept" initiating-action="plan:submit" target-action="plan:review"/>
+ <template #footer><el-button :disabled="submitting" @click="submitVisible=false">取消</el-button><el-button type="primary" :loading="submitting" :disabled="!reviewDept" @click="confirmSubmit">确认提交</el-button></template>
+ </el-dialog>
+ <el-dialog v-model="visible" :title="editing?'编辑生产计划':'新增'+tabs.find(t=>t.key===resource)?.label" width="min(600px,95%)" :close-on-click-modal="false">
       <el-card v-if="resource==='plans'" shadow="never" class="mb-4">
         <h3>AI生成生产计划</h3>
         <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" placeholder="描述计划编号、品种、基地、计划产量及明确起止日期"/>
@@ -45,6 +49,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
@@ -163,11 +168,15 @@ async function save(){
 async function activate(row:BusinessRow){
  try{await ElMessageBox.confirm('确认启用该品种？','启用品种');await businessWrite('varieties/'+row.id+'/activate',{expectedVersion:row.version},key());reload()}catch{}
 }
-async function submit(row:BusinessRow){
- try{
-  const {value}=await ElMessageBox.prompt('请输入审核部门ID','提交审批',{inputPattern:/^[1-9]\d*$/,inputErrorMessage:'请输入有效部门ID'})
-  await businessWrite('plans/'+row.id+'/submit',{expectedVersion:row.version,reviewerDeptId:value},key());ElMessage.success('已提交审批');reload()
- }catch{}
+const submitVisible=ref(false),reviewDept=ref(''),submitting=ref(false),submitRow=ref<BusinessRow>(),submitKey=ref('')
+function submit(row:BusinessRow){submitRow.value=row;reviewDept.value='';submitKey.value=key();submitVisible.value=true}
+async function confirmSubmit(){
+ const row=submitRow.value
+ if(!row||!reviewDept.value||submitting.value)return
+ submitting.value=true
+ try{await businessWrite('plans/'+row.id+'/submit',{expectedVersion:row.version,reviewerDeptId:reviewDept.value},submitKey.value);ElMessage.success('已提交审批');submitVisible.value=false;reload()}
+ catch{ElMessage.error('提交失败，请检查部门规则及计划状态')}
+ finally{submitting.value=false}
 }
 onMounted(async()=>{reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft&&resource.value==='plans'){await open();if(visible.value)applyDraft(draft)}}})
 onBeforeUnmount(()=>{generation++;aiToken++})
