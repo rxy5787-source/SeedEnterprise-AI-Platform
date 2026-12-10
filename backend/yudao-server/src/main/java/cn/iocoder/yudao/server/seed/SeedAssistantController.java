@@ -119,6 +119,17 @@ public class SeedAssistantController {
    return CommonResult.success(true);
   });
  }
+ public record KnowledgeFeedback(String executionId,String verdict,String citationVerdict){}
+ @PostMapping("/knowledge-feedback")
+ public CommonResult<Boolean> knowledgeFeedback(@RequestBody KnowledgeFeedback body){
+  return SeedErrors.invoke(()->{
+   if(body==null||body.verdict()==null||body.citationVerdict()==null)throw new IllegalArgumentException("INVALID_INPUT");
+   runtime.knowledgeFeedback(positiveId(body.executionId()),body.verdict(),body.citationVerdict());
+   return CommonResult.success(true);
+  });
+ }
+ @GetMapping("/knowledge-metrics")
+ public CommonResult<List<Map<String,Object>>> knowledgeMetrics(){return CommonResult.success(runtime.knowledgeMetrics());}
  @GetMapping("/route-metrics")
  public CommonResult<Map<String,Object>> routeMetrics(){return CommonResult.success(runtime.routeMetrics());}
  @GetMapping("/metrics")
