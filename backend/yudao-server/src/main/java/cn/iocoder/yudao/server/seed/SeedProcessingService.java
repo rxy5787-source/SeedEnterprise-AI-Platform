@@ -18,7 +18,7 @@ public class SeedProcessingService {
     public SeedProcessingService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,SeedTaskRouting routing,ObjectMapper json){
         this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.routing=routing;this.json=json;
     }
-    public record Process(int expectedVersion,long taskId,int taskVersion,String batchNo,String input,String output,String loss,String lossReason,String packageSpec,long qualityDeptId){}
+    public record Process(int expectedVersion,long taskId,int taskVersion,String batchNo,String input,String output,String loss,String lossReason,String packageSpec,long qualityDeptId,String draftExecutionId){}
     public String process(String key,long sourceId,Process b){
         if(b==null||sourceId<=0||b.taskId()<=0||b.batchNo()==null||b.batchNo().isBlank()||b.batchNo().length()>64||
             (b.packageSpec()!=null&&b.packageSpec().length()>128)) throw new IllegalArgumentException("INVALID_INPUT");
@@ -56,6 +56,26 @@ public class SeedProcessingService {
             if(remaining.signum()>0) workflow.enqueue("processing:complete",event,"production_batch",sourceId,"processing:complete","seed_processing_operator",actor.deptId());
             long created=workflow.history("processing:complete",actor.deptId(),"processing_batch",id,"create",null,status,b.lossReason());
             if(!terminated) workflow.enqueue("processing:complete",created,"processing_batch",id,"report:submit","seed_quality_operator",b.qualityDeptId());
+            if(b.draftExecutionId()!=null&&!b.draftExecutionId().isBlank()){
+                long executionId;
+                try{executionId=Long.parseLong(b.draftExecutionId());}catch(NumberFormatException e){throw new IllegalArgumentException("INVALID_INPUT");}
+                var snapshots=jdbc.queryForList("SELECT d.fields_json FROM seed_assistant_draft_snapshot d JOIN seed_assistant_execution e ON e.id=d.execution_id WHERE d.execution_id=? AND d.skill='processing' AND d.business_id=? AND d.task_id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.status='SUCCEEDED' AND e.operation='draft' FOR UPDATE",executionId,sourceId,b.taskId(),actor.tenantId(),actor.userId(),actor.deptId());
+                if(snapshots.size()!=1)throw new org.springframework.security.access.AccessDeniedException("Draft unavailable");
+                try{
+                    var original=json.readTree(String.valueOf(snapshots.get(0).get("fields_json")));
+                    var comparison=json.createObjectNode();
+                    String[] keys={"batchNo","input","output","loss","lossReason","packageSpec"};
+                    String[] values={b.batchNo(),input.toPlainString(),output.toPlainString(),loss.toPlainString(),b.lossReason(),b.packageSpec()};
+                    for(int i=0;i<keys.length;i++){
+                        var node=original.get(keys[i]);
+                        if(node==null||!node.isTextual()||node.asText().isBlank()){comparison.put(keys[i],"NOT_EXTRACTED");continue;}
+                        boolean equal=Objects.equals(node.asText(),values[i]);
+                        if(i>=1&&i<=3){try{equal=new BigDecimal(node.asText()).compareTo(new BigDecimal(values[i]))==0;}catch(NumberFormatException ignored){equal=false;}}
+                        comparison.put(keys[i],equal?"UNCHANGED":"CHANGED");
+                    }
+                    jdbc.update("INSERT INTO seed_assistant_processing_outcome(execution_id,processing_batch_id,tenant_id,comparison_json) VALUES(?,?,?,?)",executionId,id,actor.tenantId(),json.writeValueAsString(comparison));
+                }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
+            }
             return Long.toString(id);
         });
     }
