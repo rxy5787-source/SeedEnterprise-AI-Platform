@@ -150,6 +150,18 @@
   </section>
   <template v-if="draft">
    <h3>待确认草稿</h3>
+   <el-button :disabled="busy" @click="showDraftVersions=!showDraftVersions">本次工作草稿版本（{{draftVersions.length}}）</el-button>
+   <section v-if="showDraftVersions">
+    <el-select v-model="compareVersion" placeholder="选择历史版本">
+     <el-option v-for="v in draftVersions" :key="v.version" :label="'版本 '+v.version" :value="v.version"/>
+    </el-select>
+    <el-table :data="draftDiff()" empty-text="请选择历史版本">
+     <el-table-column prop="field" label="字段"/>
+     <el-table-column prop="before" label="历史提取值"/>
+     <el-table-column prop="after" label="当前提取值"/>
+    </el-table>
+    <p>仅比较模型输出变化，不代表人工确认准确率。历史草稿不可直接提交。</p>
+   </section>
    <el-alert title="以下为AI提取结果，不代表业务数据已保存。" type="warning" :closable="false"/>
    <el-table :data="Object.entries(draft.fields).map(([field,value])=>({field,value}))">
     <el-table-column prop="field" label="字段"/>
@@ -176,6 +188,21 @@ const router=useRouter()
 const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库',knowledge:'企业知识问答'}
 const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
 const options=ref<string[]>([]),plan=ref<Plan>(),candidates=ref<Candidate[]>([]),selected=ref<Candidate>(),draft=ref<Draft>()
+const draftVersions=ref<{version:number;fields:Record<string,unknown>}[]>([])
+const showDraftVersions=ref(false),compareVersion=ref<number>()
+let draftSequence=0
+function clearDraftVersions(){draftVersions.value=[];compareVersion.value=undefined;showDraftVersions.value=false;draftSequence=0}
+function recordDraft(value:Draft){
+ draftVersions.value=[...draftVersions.value,{version:++draftSequence,fields:JSON.parse(JSON.stringify(value.fields))}].slice(-10)
+ draft.value=value
+}
+function draftDiff(){
+ const old=draftVersions.value.find(v=>v.version===compareVersion.value)
+ if(!old||!draft.value)return []
+ const current=draft.value.fields as Record<string,unknown>
+ const display=(v:unknown)=>v===undefined?'（缺失）':JSON.stringify(v)
+ return [...new Set([...Object.keys(old.fields),...Object.keys(current)])].filter(k=>display(old.fields[k])!==display(current[k])).map(k=>({field:k,before:display(old.fields[k]),after:display(current[k])}))
+}
 type Evidence={evidenceId:string;name:string;startChar:number;endChar:number;score:number;excerpt:string}
 type Knowledge={knowledgeExecutionId?:string;status:string;evidence:Evidence[];answer:string;citationIds:string[]}
 const knowledge=ref<Knowledge>()
@@ -339,16 +366,16 @@ async function run(action:(token:number)=>Promise<void>,kind:Phase='planning'){
  finally{if(token===epoch)busy.value=false}
 }
 function retry(){if(retryAction)void run(retryAction,retryPhase)}
-watch(question,()=>{if(!busy.value){clearRouteFeedback();clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
+watch(question,()=>{if(!busy.value){clearDraftVersions();clearRouteFeedback();clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
 function clearDraft(){draft.value=undefined;supplement.value=''}
-function reset(){clearRouteFeedback();session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function reset(){clearDraftVersions();clearRouteFeedback();session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
-function identify(){return run(async token=>{clearRouteFeedback();guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;routeExecutionId.value=p.routeExecutionId||'';options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
+function identify(){return run(async token=>{clearDraftVersions();clearRouteFeedback();guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;routeExecutionId.value=p.routeExecutionId||'';options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
 function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
 function loadTasks(append:boolean){return run(async token=>{budget('planning');const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch){apply(p,append);if(!append)await fetchGuidance(token)}})}
 function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
-function generate(){return run(async token=>{draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result})}
-function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}return run(async token=>{question.value=combined;supplement.value='';draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)draft.value=result},'draft')}
+function generate(){return run(async token=>{draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)recordDraft(result)})}
+function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}return run(async token=>{question.value=combined;supplement.value='';draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)recordDraft(result)},'draft')}
 function openBusiness(){if(draft.value&&['production','processing','receipt','field_records','inspection'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
 onBeforeUnmount(()=>{epoch++;historyEpoch++;history.value=[]})
 </script>
