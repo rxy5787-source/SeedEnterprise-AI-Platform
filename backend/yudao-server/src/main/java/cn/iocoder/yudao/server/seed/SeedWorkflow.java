@@ -68,6 +68,7 @@ public class SeedWorkflow {
             AND status='OPEN' AND assignee_id IS NULL
             """,actor.userId(),Long.toString(actor.userId()),actor.tenantId(),taskId,version);
         if(n!=1) throw new IllegalArgumentException("TASK_CONFLICT");
+        history((String)row.get("action"),actor.deptId(),"task",taskId,"claim","OPEN","CLAIMED",null);
     }
     public void finish(String action,long taskId,int version,String type,long bizId) {
         requireTransaction();
@@ -83,6 +84,7 @@ public class SeedWorkflow {
             WHERE tenant_id=? AND id=? AND version=? AND status='CLAIMED'
             """,Long.toString(actor.userId()),actor.tenantId(),taskId,version);
         if(n!=1) throw new IllegalArgumentException("TASK_CONFLICT");
+        history(action,actor.deptId(),"task",taskId,"finish","CLAIMED","DONE",null);
     }
     private static Long number(Object value) {
         return value==null?null:((Number)value).longValue();
