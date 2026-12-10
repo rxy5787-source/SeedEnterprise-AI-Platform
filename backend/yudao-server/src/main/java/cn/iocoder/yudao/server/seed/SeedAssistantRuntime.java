@@ -35,6 +35,20 @@ public class SeedAssistantRuntime {
    jdbc.update("UPDATE seed_assistant_execution SET status=?,finished_at=CURRENT_TIMESTAMP(3),duration_ms=? WHERE id=? AND tenant_id=? AND actor_id=? AND status='RUNNING'",outcome,(System.nanoTime()-start)/1000000L,id,actor.tenantId(),actor.userId());
   }
  }
+ public List<Map<String,Object>> metrics(){
+  var actor=access.current();
+  return jdbc.queryForList("""
+   SELECT operation,COUNT(*) AS total,
+    SUM(CASE WHEN status='SUCCEEDED' THEN 1 ELSE 0 END) AS returned_count,
+    SUM(CASE WHEN status='FAILED' THEN 1 ELSE 0 END) AS failed_count,
+    SUM(CASE WHEN status='RUNNING' AND started_at < CURRENT_TIMESTAMP(3)-INTERVAL 10 MINUTE THEN 1 ELSE 0 END) AS unknown_count,
+    SUM(CASE WHEN status='RUNNING' AND started_at >= CURRENT_TIMESTAMP(3)-INTERVAL 10 MINUTE THEN 1 ELSE 0 END) AS running_count,
+    AVG(CASE WHEN status='SUCCEEDED' THEN duration_ms END) AS avg_return_ms
+   FROM seed_assistant_execution
+   WHERE tenant_id=? AND actor_id=? AND dept_id=? AND started_at >= CURRENT_TIMESTAMP(3)-INTERVAL 7 DAY
+   GROUP BY operation ORDER BY operation
+   """,actor.tenantId(),actor.userId(),actor.deptId());
+ }
  public List<Map<String,Object>> recent(){
   var actor=access.current();
   return jdbc.queryForList("SELECT CAST(id AS CHAR) AS id,operation,CASE WHEN status='RUNNING' AND started_at < CURRENT_TIMESTAMP(3) - INTERVAL 10 MINUTE THEN 'UNKNOWN' ELSE status END AS status,started_at,finished_at,duration_ms FROM seed_assistant_execution WHERE tenant_id=? AND actor_id=? AND dept_id=? ORDER BY id DESC LIMIT 50",actor.tenantId(),actor.userId(),actor.deptId());
