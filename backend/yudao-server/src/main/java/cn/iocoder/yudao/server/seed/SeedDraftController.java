@@ -116,6 +116,7 @@ public class SeedDraftController {
             Map result=call(skill,text);
             reauthorize.run();
             if(!skill.equals(result.get("skill"))||!(result.get("fields") instanceof Map))throw new IllegalArgumentException("INVALID_INPUT");
+            result.put("executionId",Long.toString(id));
             status="SUCCEEDED";return result;
         }finally{
             jdbc.update("UPDATE seed_skill_execution SET status=?,elapsed_ms=?,finish_time=NOW() WHERE tenant_id=? AND id=? AND status='RUNNING'",status,(System.nanoTime()-start)/1000000,actor.tenantId(),id);
