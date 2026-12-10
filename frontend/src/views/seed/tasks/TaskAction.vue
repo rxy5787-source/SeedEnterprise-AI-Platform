@@ -7,6 +7,13 @@
    <el-form-item label="收获批次编号"><el-input v-model="batchNo" maxlength="64"/></el-form-item>
    <el-form-item label="收获数量（kg）"><el-input v-model="quantity"/></el-form-item>
    <el-form-item label="收获日期"><el-date-picker v-model="harvestDate" value-format="YYYY-MM-DD"/></el-form-item>
+   <el-card shadow="never" class="mb-4">
+    <h3>AI批量生成田间记录</h3>
+    <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" placeholder="描述实际农事活动及明确发生时间"/>
+    <el-button :loading="aiLoading" :disabled="!aiText.trim()||saving" @click="generateRecords">生成并追加记录</el-button>
+    <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
+    <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已逐条核实AI生成的记录</el-checkbox>
+   </el-card>
    <div v-for="(f,i) in records" :key="i">
     <el-input v-model="f.recordType" placeholder="田间记录类型" maxlength="32"/>
     <el-date-picker v-model="f.occurredAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss"/>
@@ -18,11 +25,12 @@
   <el-form-item v-if="task.action==='exception:handle'" label="处置方案"><el-input v-model="disposition" type="textarea"/></el-form-item>
   <el-form-item v-if="deptField" label="后续处理部门ID"><el-input v-model="dept"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
-  <el-button type="primary" :loading="saving" @click="save">提交处理结果</el-button>
+  <el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">提交处理结果</el-button>
  </el-form>
 </template>
 <script setup lang="ts">
-import {ref,computed} from 'vue'
+import request from '@/config/axios'
+import {ref,computed,watch,onBeforeUnmount} from 'vue'
 import {businessWrite} from '@/api/seed/business'
 import type {SeedTask,BusinessRow} from '@/api/seed/business'
 const props=defineProps<{task:SeedTask;detail:BusinessRow}>()
@@ -35,9 +43,32 @@ const supported=computed(()=>['plan:review','harvest:complete','report:review','
 const labels:Record<string,string>={approve:'通过',return:'退回',reject:'不合格隔离',retest:'重新检验',terminate:'终止批次'}
 const choices=computed(()=>a.value==='plan:review'?['approve','return']:a.value==='report:review'?['return',...(props.detail.rule_result==='PASS'?['approve']:props.detail.rule_result==='FAIL'?['reject']:[])]:a.value==='exception:decide'?['retest','terminate']:[])
 const deptField=computed(()=>a.value==='harvest:complete'?'processingDeptId':a.value==='report:review'?'nextDeptId':a.value==='exception:handle'?'reviewerDeptId':a.value==='exception:decide'&&decision.value==='retest'?'qualityDeptId':'')
+const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
+let aiToken=0
+watch(records,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
+watch(()=>props.task.id,()=>{aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false;aiText.value='';aiNotice.value='';records.value=[blank()]})
+onBeforeUnmount(()=>{aiToken++})
+async function generateRecords(){
+ if(aiLoading.value||props.task.status!=='CLAIMED'||a.value!=='harvest:complete')return
+ const token=++aiToken,initial=JSON.stringify(records.value)
+ aiLoading.value=true;aiNotice.value=''
+ try{
+  const draft=await request.post<{fields:{records?:Record<string,unknown>[]};missing:string[]}>({url:'/seed/plans/'+props.task.biz_id+'/field-records/ai-draft',data:{taskId:props.task.id,text:aiText.value}})
+  if(token!==aiToken)return
+  if(initial!==JSON.stringify(records.value)){aiNotice.value='记录已修改，请重新生成。';return}
+  const rows=draft.fields?.records
+  if(!Array.isArray(rows)||!rows.length){aiNotice.value='未提取到记录，请补充描述。';return}
+  const existing=records.value.filter(r=>r.recordType||r.occurredAt||r.description)
+  if(existing.length+rows.length>200){aiNotice.value='记录总数不能超过200条';return}
+  records.value=[...existing,...rows.map(r=>({recordType:typeof r.recordType==='string'?r.recordType:'',occurredAt:typeof r.occurredAt==='string'?r.occurredAt:'',description:typeof r.description==='string'?r.description:''}))]
+  aiApplied.value=true;aiConfirmed.value=false
+  aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...(draft.missing||[])].join('；')
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
 let previous='',key=''
 async function save(){
- if(saving.value)return
+ if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
  error.value=''
  const t=props.task,d=decision.value
  if(t.status!=='CLAIMED'||props.detail.version===undefined||(choices.value.length&&!choices.value.includes(d))||(['return','reject','retest','terminate'].includes(d)&&!reason.value.trim())||(deptField.value&&!/^[1-9]\d*$/.test(dept.value))){error.value='请检查决定、处理意见、部门和业务版本';return}
