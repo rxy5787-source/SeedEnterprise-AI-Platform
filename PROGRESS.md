@@ -140,3 +140,8 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - 基线 7c6e715d：Java run 48648063274 backend package（跳过 Maven 测试）与 rules 成功；schema run 48648063270 成功，但仅实际执行 V001/V002，不能视为 V001–V023 完整迁移。
 - 8b97ec2f 新增 seed-b10.yml，执行 Vue 锁定依赖/类型检查/构建、Python 编译及 SQLite 单测、隔离 MySQL 基础结构与完整迁移台账、重复执行、checksum 拒绝。尚未取得新工作流结果，不宣称通过。
 - 下一步查询 B10 CI 各步骤结果并修复失败，补实际全量 schema、角色及并发测试。Windows、本地模型及业务端到端未验收。本轮未改 main 或用户数据库。
+
+## B10 T01/T02 缺陷修复
+- run 48649744516：Python编译/单测及Vue构建通过，类型检查失败（大量自动导入名称缺失），完整迁移失败（MySQL ERROR 4163，锁名超过64字符），checksum步骤跳过。
+- 5b4f63ef：获取与释放锁统一使用64字符以内名称；abfa6b33：先构建生成声明再类型检查。两项待新CI复测，未关闭检查。
+- 下一步查询新CI日志，修复剩余类型和迁移错误；未修改main或本地数据库。
