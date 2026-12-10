@@ -41,3 +41,7 @@
 
 ## 执行策略更新（2026-12-11，用户明确授权）
 B9.2–B9.8集中实际开发，不以逐模块验收作为推进门槛，不等待人工验收；保留所有未实现功能和未验证风险，开发期间进行必要的源码契约与安全检查。B10统一执行编译、接口、事务、权限、端到端及AI评测并修复问题，B11交付。此策略覆盖上文逐阶段测试门槛及执行循环中的逐批测试要求，不取消最终验收，不将未测试功能标记为通过。继续遵守分支、费用、数据及安全限制。
+
+
+## B9.7 scope expansion — AI-assisted business work
+Prioritize natural-language and document-to-editable business drafts, not chat-only analysis. Reuse existing business APIs and authorization. Implement registry, bounded intent routing, draft extraction, missing-field clarification, authorized reference resolution, deterministic validation, explicit human confirmation, then existing business submission. Never invent business IDs, measurements or approvals; no arbitrary SQL or model-directed writes. Start with processing registration, then production, inspection and receipt; extend to document parsing and authorized reports. Local free models only. Formal acceptance remains B10. Existing quality analysis remains in scope.
