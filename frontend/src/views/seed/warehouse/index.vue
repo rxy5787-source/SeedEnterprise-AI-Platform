@@ -6,6 +6,7 @@
   <el-button @click="reload">刷新</el-button>
   <el-button v-if="tab==='warehouses'" type="primary" @click="openWarehouse">新增仓库</el-button>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
+  <p v-if="tab==='stock-transactions'">流水为只读历史记录，变化后余额不代表当前库存；当前数量请查看库存批次。</p>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
    <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"/>
@@ -52,11 +53,12 @@ import {ElMessage} from 'element-plus'
 import {businessPage,businessDetail,businessWrite,taskPage} from '@/api/seed/business'
 import type {BusinessRow,SeedTask} from '@/api/seed/business'
 defineOptions({name:'SeedWarehouseManagement'})
-const tabs=[{key:'releases',label:'放行及待入库'},{key:'warehouses',label:'仓库档案'},{key:'receipts',label:'入库记录'},{key:'inventory',label:'库存批次'}]
+const tabs=[{key:'releases',label:'放行及待入库'},{key:'warehouses',label:'仓库档案'},{key:'receipts',label:'入库记录'},{key:'inventory',label:'库存批次'},{key:'stock-transactions',label:'库存流水'}]
 const columns:Record<string,string[][]>={
  releases:[['batch_id','加工批次ID'],['released_qty','放行量（kg）'],['remaining_qty','剩余待入库（kg）'],['status','状态']],
  warehouses:[['code','仓库编码'],['name','名称'],['address','地址'],['status','状态']],
  receipts:[['receipt_no','入库单号'],['release_id','放行ID'],['warehouse_id','仓库ID'],['qty','入库量（kg）'],['received_at','入库时间']],
+ 'stock-transactions':[['lot_id','库存批次ID'],['warehouse_id','仓库ID'],['processing_batch_id','加工批次ID'],['source_type','来源类型'],['source_id','来源单据ID'],['delta_qty','变化量（kg）'],['balance_after','变化后余额（kg）'],['operator_id','操作人员ID'],['occurred_at','操作时间']],
  inventory:[['warehouse_id','仓库ID'],['processing_batch_id','加工批次ID'],['on_hand','在库量（kg）'],['reserved','预留量（kg）'],['status','状态']]
 }
 const tab=ref('releases'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null),loading=ref(false),error=ref('')
