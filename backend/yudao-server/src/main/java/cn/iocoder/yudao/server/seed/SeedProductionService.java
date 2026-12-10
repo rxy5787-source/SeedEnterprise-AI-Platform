@@ -143,7 +143,7 @@ public class SeedProductionService {
 
 
     public record FieldRecord(String recordType,java.time.LocalDateTime occurredAt,String description){}
-    public record Harvest(int expectedVersion,long taskId,int taskVersion,String batchNo,String quantity,LocalDate harvestDate,long processingDeptId,java.util.List<FieldRecord> fieldRecords){}
+    public record Harvest(int expectedVersion,long taskId,int taskVersion,String batchNo,String quantity,LocalDate harvestDate,long processingDeptId,java.util.List<FieldRecord> fieldRecords,String draftExecutionId,java.util.List<Integer> draftRowMapping){}
     public String harvest(String key,long id,Harvest body){
         if(body==null||id<=0||body.taskId()<=0||body.processingDeptId()<=0||body.batchNo()==null||body.batchNo().isBlank()||body.batchNo().length()>64||body.harvestDate()==null||body.harvestDate().isAfter(LocalDate.now()))
             throw new IllegalArgumentException("INVALID_INPUT");
@@ -177,6 +177,40 @@ public class SeedProductionService {
             workflow.history("harvest:complete",actor.deptId(),"plan",id,"complete_harvest",old,next,null);
             long event=workflow.history("harvest:complete",actor.deptId(),"production_batch",batchId,"create",null,"AVAILABLE",null);
             workflow.enqueue("harvest:complete",event,"production_batch",batchId,"processing:complete","seed_processing_operator",dept);
+            if(body.draftExecutionId()!=null&&!body.draftExecutionId().isBlank()){
+                long executionId;
+                try{executionId=Long.parseLong(body.draftExecutionId());}catch(NumberFormatException e){throw new IllegalArgumentException("INVALID_INPUT");}
+                var snapshots=jdbc.queryForList("SELECT d.fields_json FROM seed_assistant_draft_snapshot d JOIN seed_assistant_execution e ON e.id=d.execution_id WHERE d.execution_id=? AND d.skill='field_records' AND d.business_id=? AND d.task_id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.status='SUCCEEDED' AND e.operation='draft' FOR UPDATE",executionId,id,body.taskId(),actor.tenantId(),actor.userId(),actor.deptId());
+                if(snapshots.size()!=1)throw new org.springframework.security.access.AccessDeniedException("Draft unavailable");
+                try{
+                    var original=json.readTree(String.valueOf(snapshots.get(0).get("fields_json"))).path("records");
+                    var mapping=body.draftRowMapping();
+                    if(!original.isArray()||original.size()>50||mapping==null||mapping.size()!=original.size())throw new IllegalArgumentException("INVALID_INPUT");
+                    var used=new java.util.HashSet<Integer>();
+                    var comparison=json.createObjectNode();
+                    var rows=comparison.putArray("records");
+                    for(int i=0;i<original.size();i++){
+                        Integer index=mapping.get(i);
+                        if(index==null||index< -1||index>=body.fieldRecords().size()||(index>=0&&!used.add(index)))throw new IllegalArgumentException("INVALID_INPUT");
+                        var result=rows.addObject();
+                        result.put("originalIndex",i);
+                        if(index==-1){result.put("status","REMOVED");continue;}
+                        result.put("status","RETAINED");
+                        var f=body.fieldRecords().get(index);
+                        String[] keys={"recordType","occurredAt","description"};
+                        String[] values={f.recordType(),f.occurredAt().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME),f.description()};
+                        for(int j=0;j<keys.length;j++){
+                            var node=original.get(i).get(keys[j]);
+                            if(node==null||!node.isTextual()||node.asText().isBlank()){result.put(keys[j],"NOT_EXTRACTED");continue;}
+                            boolean equal=Objects.equals(node.asText(),values[j]);
+                            if(j==1){try{equal=java.time.LocalDateTime.parse(node.asText()).equals(f.occurredAt());}catch(java.time.format.DateTimeParseException ignored){equal=false;}}
+                            result.put(keys[j],equal?"UNCHANGED":"CHANGED");
+                        }
+                    }
+                    comparison.put("unmappedFinalRows",body.fieldRecords().size()-used.size());
+                    jdbc.update("INSERT INTO seed_assistant_harvest_outcome(execution_id,production_batch_id,tenant_id,comparison_json) VALUES(?,?,?,?)",executionId,batchId,actor.tenantId(),json.writeValueAsString(comparison));
+                }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalArgumentException("INVALID_INPUT",e);}
+            }
             return Long.toString(batchId);
         });
     }
