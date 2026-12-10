@@ -46,4 +46,19 @@ public class SeedOperationTimingController {
    return true;
   }));
  }
+ public record TaskSample(long recordId,String mode,long elapsedMs){}
+ @PostMapping("/harvest")
+ public CommonResult<Boolean> harvest(@RequestBody TaskSample body){return taskSample(body,"harvest:complete","seed_production_batch","seed_harvest_timing");}
+ @PostMapping("/inspection")
+ public CommonResult<Boolean> inspection(@RequestBody TaskSample body){return taskSample(body,"report:submit","seed_quality_report","seed_inspection_timing");}
+ private CommonResult<Boolean> taskSample(TaskSample body,String permission,String table,String ledger){
+  return CommonResult.success(SeedErrors.invoke(()->{
+   var actor=access.require(permission);
+   if(body==null||body.mode()==null||!Set.of("MANUAL","AI_ASSISTED").contains(body.mode())||body.elapsedMs()<1||body.elapsedMs()>3600000)throw new IllegalArgumentException("INVALID_INPUT");
+   var rows=jdbc.queryForList("SELECT id FROM "+table+" WHERE tenant_id=? AND id=? AND dept_id=? AND creator=?",actor.tenantId(),body.recordId(),actor.deptId(),Long.toString(actor.userId()));
+   if(rows.size()!=1)throw new AccessDeniedException("Business record unavailable");
+   jdbc.update("INSERT INTO "+ledger+"(tenant_id,actor_id,record_id,mode,elapsed_ms) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id",actor.tenantId(),actor.userId(),body.recordId(),body.mode(),body.elapsedMs());
+   return true;
+  }));
+ }
 }
