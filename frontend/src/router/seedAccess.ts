@@ -13,7 +13,14 @@ export function seedAccess(roles: readonly string[]) {
   const product = has(seedRoles.product)
   const lead = has(seedRoles.lead)
   const knowledge = has(seedRoles.knowledge)
+  const business = (...codes: string[]) => codes.some(code => has('seed_'+code))
   return {
+    businessTasks: business('production_operator','production_reviewer','processing_operator','quality_operator','quality_reviewer','warehouse_operator','business_dispatcher'),
+    production: business('rd_operator','production_operator','production_reviewer'),
+    processing: business('production_operator','processing_operator'),
+    quality: business('quality_operator','quality_reviewer'),
+    warehouse: business('warehouse_operator','warehouse_manager'),
+    trace: business('production_operator','production_reviewer','processing_operator','quality_operator','quality_reviewer','warehouse_operator','warehouse_manager'),
     manageKnowledge: superAdmin || technical || knowledge,
     assistants: superAdmin || technical || product || lead,
     capabilities: superAdmin || technical || product,
