@@ -90,11 +90,27 @@ public class SeedQualityAnalysisController {
   catch(Exception e){return List.of();}
   return List.of();
  }
+ private boolean evidenceAllowed(SeedAccess.Actor actor,Object stored){
+  try{
+   if(stored==null)return false;
+   var evidence=json.readTree(String.valueOf(stored));
+   if(!evidence.isArray()||evidence.size()>5)return false;
+   if(evidence.isEmpty())return true;
+   String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
+   if(token==null||token.length()<32)return false;
+   var body=json.writeValueAsString(Map.of("tenant",actor.tenantId(),"owner",actor.userId(),"department",actor.deptId(),"evidence",evidence));
+   var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/quality/authorize-evidence")).timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+token).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+   var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
+   try(var stream=response.body()){byte[] bytes=stream.readNBytes(1025);return response.statusCode()==200&&bytes.length<=1024&&json.readTree(bytes).path("allowed").isBoolean()&&json.readTree(bytes).path("allowed").asBoolean();}
+  }catch(InterruptedException e){Thread.currentThread().interrupt();return false;}
+  catch(Exception e){return false;}
+ }
  private Map<String,Object> read(long id,long execution){
   var actor=access.current();var report=query.detail("reports",id);
   var row=jdbc.queryForMap("SELECT id,report_version,status,error_code,output_json,evidence_json,model,prompt_version,elapsed_ms,create_time,finish_time FROM seed_ai_execution WHERE tenant_id=? AND report_id=? AND id=? AND actor_id=?",actor.tenantId(),id,execution,actor.userId());
   row.put("id",String.valueOf(row.get("id")));
   if(!Objects.equals(String.valueOf(report.get("version")),String.valueOf(row.get("report_version")))){row.put("status","STALE");row.put("output_json",null);row.put("evidence_json",null);}
+  if("SUCCEEDED".equals(row.get("status"))&&!evidenceAllowed(actor,row.get("evidence_json"))){row.put("status","STALE");row.put("error_code","EVIDENCE_ACCESS_UNAVAILABLE");row.put("output_json",null);row.put("evidence_json",null);}
   return row;
  }
  @GetMapping("/{id}/ai-analyses")
