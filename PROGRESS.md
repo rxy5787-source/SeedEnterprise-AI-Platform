@@ -135,3 +135,8 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - 新增 docs/business/B9-final-checkpoint.md 与 B10-acceptance.md，汇总源码交付、遗留实现、12类验收任务和24项AI用例。
 - B9集中开发批次结束，不代表功能或验收完成；B10待执行，优先核对最新CI、完整构建及隔离迁移，再修复阻塞。B11未开始。
 - 本轮仅文档提交，未运行测试、未修改main或本地数据库。
+
+## B10 T01/T02 首轮 CI（2026-12-11）
+- 基线 7c6e715d：Java run 48648063274 backend package（跳过 Maven 测试）与 rules 成功；schema run 48648063270 成功，但仅实际执行 V001/V002，不能视为 V001–V023 完整迁移。
+- 8b97ec2f 新增 seed-b10.yml，执行 Vue 锁定依赖/类型检查/构建、Python 编译及 SQLite 单测、隔离 MySQL 基础结构与完整迁移台账、重复执行、checksum 拒绝。尚未取得新工作流结果，不宣称通过。
+- 下一步查询 B10 CI 各步骤结果并修复失败，补实际全量 schema、角色及并发测试。Windows、本地模型及业务端到端未验收。本轮未改 main 或用户数据库。
