@@ -86,6 +86,9 @@
     <el-option v-for="item in options" :key="item" :label="labels[item]||item" :value="item"/>
    </el-select>
   </template>
+  <el-button v-if="routeExecutionId && skill && !routeConfirmed" :disabled="busy||feedbackBusy" @click="confirmRoute">确认当前业务类型正确</el-button>
+  <p v-if="routeConfirmed">本次意图反馈已记录。</p>
+  <p v-if="feedbackError">{{feedbackError}}</p>
   <template v-if="plan?.requiresTask">
    <el-table :data="candidates" highlight-current-row @current-change="selectTask" empty-text="暂无匹配的已领取任务">
     <el-table-column prop="businessId" label="业务编号"/>
@@ -131,7 +134,7 @@ import request from '@/config/axios'
 import {stageDraft,type AssistantDraft} from './assistantHandoff'
 import StatisticsPanel from './StatisticsPanel.vue'
 type Candidate={taskId:string;businessId:string;businessType:string;taskVersion:number}
-type Plan={status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
+type Plan={routeExecutionId?:string;status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
 type Draft=AssistantDraft & {clarification?:{questions:{field:string;question:string}[]}}
 const router=useRouter()
 const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库',knowledge:'企业知识问答'}
@@ -251,6 +254,16 @@ async function deleteSession(row:SavedSession){
  catch{sessionError.value='删除失败，请刷新历史记录'}
  finally{sessionBusy.value=false}
 }
+const routeExecutionId=ref(''),routeConfirmed=ref(false),feedbackBusy=ref(false),feedbackError=ref('')
+function clearRouteFeedback(){routeExecutionId.value='';routeConfirmed.value=false;feedbackError.value=''}
+async function confirmRoute(){
+ if(!routeExecutionId.value||!skill.value||busy.value||feedbackBusy.value||routeConfirmed.value)return
+ const id=routeExecutionId.value,chosen=skill.value
+ feedbackBusy.value=true;feedbackError.value=''
+ try{await request.post({url:'/seed/assistant/route-feedback',data:{executionId:id,selectedSkill:chosen}});if(routeExecutionId.value===id)routeConfirmed.value=true}
+ catch{if(routeExecutionId.value===id)feedbackError.value='反馈保存失败，请重试'}
+ finally{feedbackBusy.value=false}
+}
 let epoch=0
 let retryAction:((token:number)=>Promise<void>)|undefined
 let retryPhase:Phase='idle'
@@ -263,11 +276,11 @@ async function run(action:(token:number)=>Promise<void>,kind:Phase='planning'){
  finally{if(token===epoch)busy.value=false}
 }
 function retry(){if(retryAction)void run(retryAction,retryPhase)}
-watch(question,()=>{if(!busy.value){clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
+watch(question,()=>{if(!busy.value){clearRouteFeedback();clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
 function clearDraft(){draft.value=undefined;supplement.value=''}
-function reset(){session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+function reset(){clearRouteFeedback();session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
-function identify(){return run(async token=>{guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
+function identify(){return run(async token=>{clearRouteFeedback();guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;routeExecutionId.value=p.routeExecutionId||'';options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
 function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
 function loadTasks(append:boolean){return run(async token=>{budget('planning');const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch){apply(p,append);if(!append)await fetchGuidance(token)}})}
 function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row||undefined;clearDraft()}
