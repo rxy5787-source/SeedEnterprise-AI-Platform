@@ -19,6 +19,30 @@ public class SeedAssistantController {
  private static final Map<String,String> PERMISSIONS=Map.of("production","plan:write","processing","processing:complete","field_records","harvest:complete","inspection","report:submit","receipt","receipt:confirm");
  public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks,SeedDraftController drafts){this.access=access;this.json=json;this.tasks=tasks;this.drafts=drafts;}
  public record Intent(String text){}
+ @PostMapping("/knowledge")
+ public CommonResult<Map> knowledge(@RequestBody Intent body){
+  return CommonResult.success(SeedErrors.invoke(()->{
+   var actor=access.current();
+   if(body==null||body.text()==null||body.text().isBlank()||body.text().length()>500)throw new IllegalArgumentException("INVALID_INPUT");
+   String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
+   if(token==null||token.length()<32)throw new IllegalArgumentException("INVALID_INPUT");
+   try{
+    var payload=Map.of("tenant",actor.tenantId(),"owner",actor.userId(),"department",actor.deptId(),"question",body.text());
+    var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:48182/internal/assistant/knowledge")).timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+token).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+    var response=client.send(req,HttpResponse.BodyHandlers.ofInputStream());
+    try(var stream=response.body()){
+     byte[] bytes=stream.readNBytes(131073);
+     if(response.statusCode()!=200||bytes.length>131072)throw new IllegalArgumentException("INVALID_INPUT");
+     var current=access.current();
+     if(current.userId()!=actor.userId()||current.tenantId()!=actor.tenantId()||current.deptId()!=actor.deptId())throw new org.springframework.security.access.AccessDeniedException("Identity changed");
+     Map result=json.readValue(bytes,Map.class);
+     if(!(result.get("evidence") instanceof List<?> list)||list.size()>5)throw new IllegalArgumentException("INVALID_INPUT");
+     return result;
+    }
+   }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
+   catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
+  }));
+ }
  public record DraftRequest(String skill,String businessId,String taskId,String text){}
  @PostMapping("/draft")
  public CommonResult<Map> draft(@RequestBody DraftRequest body){
