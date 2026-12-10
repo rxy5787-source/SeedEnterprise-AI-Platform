@@ -17,8 +17,8 @@ SKILLS = {
     },
     "production": {
         "description": "生产计划",
-        "fields": ("planNo", "quantity", "startDate", "endDate"),
-        "required": ("planNo", "quantity", "startDate", "endDate"),
+        "fields": ("planNo", "quantity", "startDate", "endDate", "varietyName", "siteName"),
+        "required": ("planNo", "quantity", "startDate", "endDate", "varietyName", "siteName"),
         "quantities": ("quantity",),
     },
 }
