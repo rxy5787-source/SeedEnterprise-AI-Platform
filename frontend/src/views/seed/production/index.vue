@@ -1,5 +1,6 @@
 <template>
   <ContentWrap>
+    <StatisticsPanel :allowed-kinds="['production']" class="mb-4"/>
     <h2>研发与生产管理</h2>
     <el-tabs v-model="resource" @tab-change="reload">
       <el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label" />
@@ -43,6 +44,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import StatisticsPanel from '../StatisticsPanel.vue'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/config/axios'
