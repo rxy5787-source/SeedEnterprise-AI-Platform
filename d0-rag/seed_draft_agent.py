@@ -1,7 +1,7 @@
 """Bounded model extraction; never executes business actions."""
 import json
 import urllib.request
-from seed_draft_registry import SKILLS, validate_draft
+from seed_draft_registry import SKILLS, validate_draft, clarification
 
 def generate_draft(text, skill):
     if skill not in SKILLS or not isinstance(text, str) or not 0 < len(text.strip()) <= 8000:
@@ -31,6 +31,7 @@ def generate_draft(text, skill):
                 raise ValueError("INVALID_OUTPUT")
             fields = json.loads(json.loads(raw)["message"]["content"])
             result = validate_draft(skill, fields)
+            result["clarification"] = clarification(result)
             result["model"] = "qwen3:1.7b"
             result["promptVersion"] = "draft-v1"
             result["sourceText"] = text
