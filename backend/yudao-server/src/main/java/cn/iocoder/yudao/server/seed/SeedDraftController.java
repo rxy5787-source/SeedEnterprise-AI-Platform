@@ -30,9 +30,7 @@ public class SeedDraftController {
         if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
             throw new IllegalArgumentException("INVALID_INPUT");
         authorize(actor,id,body.taskId());
-        Map result=call("processing",body.text());
-        authorize(access.require("processing:complete"),id,body.taskId());
-        return result;
+        return loggedCall("processing",body.text(),()->authorize(access.require("processing:complete"),id,body.taskId()));
     }
     public record PlanDraft(String text){}
     @PostMapping("/plans/ai-draft")
@@ -41,9 +39,7 @@ public class SeedDraftController {
             access.require("plan:write");
             if(body==null||body.text()==null||body.text().isBlank()||body.text().length()>8000)
                 throw new IllegalArgumentException("INVALID_INPUT");
-            Map result=call("production",body.text());
-            access.require("plan:write");
-            return result;
+            return loggedCall("production",body.text(),()->access.require("plan:write"));
         }));
     }
     @PostMapping("/releases/{id}/ai-draft")
@@ -53,9 +49,7 @@ public class SeedDraftController {
             if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
                 throw new IllegalArgumentException("INVALID_INPUT");
             authorizeTask(actor,id,body.taskId(),"release","receipt:confirm");
-            Map result=call("receipt",body.text());
-            authorizeTask(access.require("receipt:confirm"),id,body.taskId(),"release","receipt:confirm");
-            return result;
+            return loggedCall("receipt",body.text(),()->authorizeTask(access.require("receipt:confirm"),id,body.taskId(),"release","receipt:confirm"));
         }));
     }
     @PostMapping("/plans/{id}/field-records/ai-draft")
@@ -65,9 +59,7 @@ public class SeedDraftController {
             if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
                 throw new IllegalArgumentException("INVALID_INPUT");
             authorizeTask(actor,id,body.taskId(),"plan","harvest:complete");
-            Map result=call("field_records",body.text());
-            authorizeTask(access.require("harvest:complete"),id,body.taskId(),"plan","harvest:complete");
-            return result;
+            return loggedCall("field_records",body.text(),()->authorizeTask(access.require("harvest:complete"),id,body.taskId(),"plan","harvest:complete"));
         }));
     }
     @PostMapping("/processing-batches/{id}/inspection/ai-draft")
@@ -77,9 +69,7 @@ public class SeedDraftController {
             if(id<=0||body==null||body.taskId()<=0||body.text()==null||body.text().isBlank()||body.text().length()>8000)
                 throw new IllegalArgumentException("INVALID_INPUT");
             authorizeTask(actor,id,body.taskId(),"processing_batch","report:submit");
-            Map result=call("inspection",body.text());
-            authorizeTask(access.require("report:submit"),id,body.taskId(),"processing_batch","report:submit");
-            return result;
+            return loggedCall("inspection",body.text(),()->authorizeTask(access.require("report:submit"),id,body.taskId(),"processing_batch","report:submit"));
         }));
     }
     @PostMapping("/processing-batches/{id}/inspection/document")
@@ -112,6 +102,24 @@ public class SeedDraftController {
             }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
             catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
         }));
+    }
+    private Map loggedCall(String skill,String text,Runnable reauthorize){
+        var actor=access.current();
+        var holder=new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(connection->{
+            var ps=connection.prepareStatement("INSERT INTO seed_skill_execution(tenant_id,dept_id,actor_id,skill,status) VALUES(?,?,?,?,'RUNNING')",java.sql.Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1,actor.tenantId());ps.setLong(2,actor.deptId());ps.setLong(3,actor.userId());ps.setString(4,skill);return ps;
+        },holder);
+        long id=java.util.Objects.requireNonNull(holder.getKey()).longValue();
+        long start=System.nanoTime();String status="FAILED";
+        try{
+            Map result=call(skill,text);
+            reauthorize.run();
+            if(!skill.equals(result.get("skill"))||!(result.get("fields") instanceof Map))throw new IllegalArgumentException("INVALID_INPUT");
+            status="SUCCEEDED";return result;
+        }finally{
+            jdbc.update("UPDATE seed_skill_execution SET status=?,elapsed_ms=?,finish_time=NOW() WHERE tenant_id=? AND id=? AND status='RUNNING'",status,(System.nanoTime()-start)/1000000,actor.tenantId(),id);
+        }
     }
     private Map call(String skill,String text){
         String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
