@@ -63,6 +63,8 @@ public class SeedEvaluationController {
   rows.forEach(row->row.put("scene","processing"));
   receipts.forEach(row->row.put("scene","receipt"));
   var combined=new ArrayList<Map<String,Object>>(rows);combined.addAll(receipts);
-  return CommonResult.success(Map.of("scope","本人加工及入库成功样本","rows",combined));
+  var plans=jdbc.queryForList("SELECT mode,COUNT(*) AS samples,AVG(elapsed_ms) AS avg_ms,MIN(elapsed_ms) AS min_ms,MAX(elapsed_ms) AS max_ms FROM seed_plan_timing WHERE tenant_id=? AND actor_id=? GROUP BY mode",actor.tenantId(),actor.userId());
+  plans.forEach(row->row.put("scene","production"));combined.addAll(plans);
+  return CommonResult.success(Map.of("scope","本人加工、入库及新建生产计划成功样本","rows",combined));
  }
 }
