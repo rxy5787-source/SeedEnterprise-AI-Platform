@@ -33,8 +33,9 @@ public class SeedAssistantRuntime {
   String outcome="FAILED";
   try{
    T result=work.get();
+   if(result instanceof cn.iocoder.yudao.framework.common.pojo.CommonResult<?> response&&!response.isSuccess())return result;
    if("plan".equals(operation)&&result instanceof cn.iocoder.yudao.framework.common.pojo.CommonResult<?> response&&response.getData() instanceof Map<?,?> data){
-    String predicted=data.get("skill") instanceof String skill?skill:"CLARIFY";
+    String predicted=data.get("skill") instanceof String routed?routed:"CLARIFY";
     jdbc.update("UPDATE seed_assistant_execution SET routed_skill=? WHERE id=? AND tenant_id=? AND actor_id=?",predicted,id,actor.tenantId(),actor.userId());
     @SuppressWarnings("unchecked") Map<String,Object> mutable=new java.util.LinkedHashMap<>((Map<String,Object>)data);
     mutable.put("routeExecutionId",Long.toString(id));
