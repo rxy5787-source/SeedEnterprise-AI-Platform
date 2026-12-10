@@ -25,7 +25,7 @@
 |name|VARCHAR(128)|是|责任岗位录入或业务计算，提交后受状态约束|
 |address|VARCHAR(255)|是|责任岗位录入或业务计算，提交后受状态约束|
 |area|DECIMAL(18,6)|否|责任岗位录入或业务计算，提交后受状态约束|
-|area_unit|undefined|否|责任岗位录入或业务计算，提交后受状态约束|
+|area_unit|VARCHAR(16)|否|责任岗位录入或业务计算，提交后受状态约束|
 |status|VARCHAR(32)|是|服务端生成/受控动作|
 
 ## seed_production_plan (P0)
@@ -36,7 +36,7 @@
 |variety_id|BIGINT|是|授权关联/服务端校验|
 |site_id|BIGINT|是|授权关联/服务端校验|
 |planned_qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |owner_id|BIGINT|是|授权关联/服务端校验|
 |start_date|DATE|是|责任岗位录入或业务计算，提交后受状态约束|
 |end_date|DATE|是|责任岗位录入或业务计算，提交后受状态约束|
@@ -50,7 +50,7 @@
 |batch_no|VARCHAR(64)|是|服务端编号（样本号由质检登记）|
 |plan_id|BIGINT|是|授权关联/服务端校验|
 |harvest_qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |harvest_date|DATE|是|责任岗位录入或业务计算，提交后受状态约束|
 |status|VARCHAR(32)|是|服务端生成/受控动作|
 |owner_id|BIGINT|是|授权关联/服务端校验|
@@ -75,7 +75,7 @@
 |output_qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
 |loss_qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
 |loss_reason|TEXT|否|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |package_spec|VARCHAR(128)|否|责任岗位录入或业务计算，提交后受状态约束|
 |processed_at|DATETIME|否|责任岗位录入或业务计算，提交后受状态约束|
 |status|VARCHAR(32)|是|服务端生成/受控动作|
@@ -87,7 +87,7 @@
 |production_batch_id|BIGINT|是|授权关联/服务端校验|
 |processing_batch_id|BIGINT|是|授权关联/服务端校验|
 |input_qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 
 ## seed_quality_standard (P0)
 责任域：质量；流程：F06。
@@ -109,7 +109,7 @@
 |standard_id|BIGINT|是|授权关联/服务端校验|
 |metric_code|VARCHAR(64)|是|责任岗位录入或业务计算，提交后受状态约束|
 |metric_name|VARCHAR(128)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |min_value|DECIMAL(18,6)|否|责任岗位录入或业务计算，提交后受状态约束|
 |max_value|DECIMAL(18,6)|否|责任岗位录入或业务计算，提交后受状态约束|
 |required|BIT|是|责任岗位录入或业务计算，提交后受状态约束|
@@ -137,7 +137,7 @@
 |report_id|BIGINT|是|授权关联/服务端校验|
 |standard_item_id|BIGINT|是|授权关联/服务端校验|
 |measured_value|DECIMAL(18,6)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |rule_result|VARCHAR(32)|是|服务端生成/受控动作|
 
 ## seed_quality_exception (P0)
@@ -158,7 +158,7 @@
 |batch_id|BIGINT|是|授权关联/服务端校验|
 |report_id|BIGINT|是|授权关联/服务端校验|
 |released_qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |reviewer_id|BIGINT|是|授权关联/服务端校验|
 |released_at|DATETIME|是|服务端生成/受控动作|
 |status|VARCHAR(32)|是|服务端生成/受控动作|
@@ -180,7 +180,7 @@
 |release_id|BIGINT|是|授权关联/服务端校验|
 |warehouse_id|BIGINT|是|授权关联/服务端校验|
 |qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |received_at|DATETIME|是|责任岗位录入或业务计算，提交后受状态约束|
 |operator_id|BIGINT|是|授权关联/服务端校验|
 
@@ -190,7 +190,7 @@
 |---|---|---|---|
 |warehouse_id|BIGINT|是|授权关联/服务端校验|
 |processing_batch_id|BIGINT|是|授权关联/服务端校验|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 |on_hand|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
 |reserved|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
 |status|VARCHAR(32)|是|服务端生成/受控动作|
@@ -285,7 +285,7 @@
 |order_id|BIGINT|是|授权关联/服务端校验|
 |variety_id|BIGINT|是|授权关联/服务端校验|
 |qty|DECIMAL(18,3)|是|责任岗位录入或业务计算，提交后受状态约束|
-|unit|undefined|是|责任岗位录入或业务计算，提交后受状态约束|
+|unit|VARCHAR(16)|是|责任岗位录入或业务计算，提交后受状态约束|
 
 ## seed_stock_reservation (P1)
 责任域：仓储；流程：F10 F11。
