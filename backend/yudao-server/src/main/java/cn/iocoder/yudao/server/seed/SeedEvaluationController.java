@@ -54,4 +54,11 @@ public class SeedEvaluationController {
    """,actor.tenantId(),actor.userId());
   return CommonResult.success(Map.of("scope","本人已记录的智能填表执行","rows",rows));
  }
+ @GetMapping("/timing")
+ public CommonResult<Map<String,Object>> timing(){
+  var actor=access.current();
+  if(permissions.getEnableUserRoleListByUserIdFromCache(actor.userId()).stream().noneMatch(r->Set.of("super_admin","seed_technical_admin","seed_ai_product_manager","seed_department_lead").contains(r.getCode())))throw new AccessDeniedException("Evaluation access denied");
+  var rows=jdbc.queryForList("SELECT mode,COUNT(*) AS samples,AVG(elapsed_ms) AS avg_ms,MIN(elapsed_ms) AS min_ms,MAX(elapsed_ms) AS max_ms FROM seed_operation_timing WHERE tenant_id=? AND actor_id=? GROUP BY mode",actor.tenantId(),actor.userId());
+  return CommonResult.success(Map.of("scope","本人加工登记成功样本","rows",rows));
+ }
 }
