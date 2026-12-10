@@ -38,6 +38,7 @@
         <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
         <p>AI生成内容仅供参考，请逐项核实后提交。</p>
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
+        <el-button v-if="usageId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
       </el-card>
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="加工任务" required>
@@ -57,6 +58,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import {useDraftUsage} from '../draftUsage'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import request from '@/config/axios'
 import { ref,onMounted,onBeforeUnmount,watch } from 'vue'
@@ -69,23 +71,26 @@ const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),form
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
 const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpec:'',qualityDeptId:''})
 const form=ref(blank())
+const usage=useDraftUsage()
+const usageId=usage.executionId
+async function discardDraft(){try{await usage.report('DISCARDED');aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiGeneration=0
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(taskId,()=>{aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
+watch(taskId,()=>{usage.reset();aiGeneration++;aiLoading.value=false;if(aiApplied.value)aiConfirmed.value=false})
 async function generate(){
  if(aiLoading.value||!source.value||!taskId.value)return
  const token=++aiGeneration
  const initial=JSON.stringify(form.value)
  aiLoading.value=true;aiNotice.value=''
  try{
-  const draft=await request.post<{fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/production-batches/'+source.value.id+'/ai-draft',data:{taskId:taskId.value,text:aiText.value}})
+  const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/production-batches/'+source.value.id+'/ai-draft',data:{taskId:taskId.value,text:aiText.value}})
   if(token!==aiGeneration||!visible.value)return
   if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已被修改，请重新生成以避免覆盖。';return}
   const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
-  const changed:string[]=[]
-  for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field)}}
-  aiApplied.value=changed.length>0;aiConfirmed.value=false
+  const changed:string[]=[];const baseline:Record<string,string>={}
+  for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field);baseline[field]=value}}
+  usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
   const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
   aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
  }catch{if(token===aiGeneration)aiNotice.value='AI服务暂不可用，可继续手动填写。'}
@@ -118,7 +123,7 @@ async function open(row:BusinessRow){
   }
   if(token!==opening)return
   if(!found.length){ElMessage.warning('请先在待办工作台领取对应加工任务');return}
-  aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';visible.value=true
+  usage.reset();aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';visible.value=true
  }catch{ElMessage.error('无法读取加工任务或原料详情')}
 }
 // Exact thousandths using string arithmetic via BigInt; no floating point quantity comparisons.
@@ -139,7 +144,7 @@ async function save(){
  const payload=JSON.stringify(data)
  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);visible.value=false;ElMessage.success('加工登记成功');reload()}
+ try{await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
  catch{formError.value='登记失败，请检查权限、数据或任务版本；相同内容重试将沿用请求编号。'}
  finally{saving.value=false}
 }
