@@ -2,7 +2,6 @@
   <div class="change-avatar">
     <CropperAvatar
       ref="cropperRef"
-      :btnProps="{ preIcon: 'ant-design:cloud-upload-outlined' }"
       :showBtn="false"
       :deferSuccess="true"
       :value="img"
@@ -30,7 +29,10 @@ const userStore = useUserStore()
 
 const cropperRef = ref()
 const message = useMessage()
+const saving = ref(false)
 const handelUpload = async ({ data }) => {
+  if (saving.value) return
+  saving.value = true
   const epoch = getSessionEpoch()
   try {
   const { httpRequest } = useUpload()
@@ -53,6 +55,8 @@ const handelUpload = async ({ data }) => {
   message.success('头像已保存')
   } catch {
     if (isCurrentSession(epoch)) message.error('头像保存失败，请重试')
+  } finally {
+    saving.value = false
   }
 }
 </script>
