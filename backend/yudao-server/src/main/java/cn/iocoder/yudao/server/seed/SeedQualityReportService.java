@@ -102,7 +102,7 @@ public class SeedQualityReportService {
                         if(candidates.size()!=1){row.put("status","UNMATCHED");continue;}
                         long metricId=((Number)candidates.get(0).get("id")).longValue();
                         row.put("standardItemId",Long.toString(metricId));
-                        matched.add(metricId);
+                        if(!matched.add(metricId)){row.put("status","DUPLICATE");continue;}
                         var finalValue=evaluated.stream().filter(e->e.id()==metricId).findFirst();
                         if(finalValue.isEmpty()){row.put("status","REMOVED");continue;}
                         boolean equal;
