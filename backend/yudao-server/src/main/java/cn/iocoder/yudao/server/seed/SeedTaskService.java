@@ -13,6 +13,11 @@ public class SeedTaskService {
     public SeedTaskService(JdbcTemplate jdbc,SeedAccess access,SeedWorkflow workflow) {
         this.jdbc=jdbc;this.access=access;this.workflow=workflow;
     }
+    @Transactional(rollbackFor=Exception.class)
+    public void claim(long id,int version){
+        if(id<=0||version<0) throw new IllegalArgumentException("INVALID_INPUT");
+        workflow.claim(id,version);
+    }
     public record TaskPage(List<Map<String,Object>> items, String nextCursor) {}
     public TaskPage page(String scope,long before,int limit) {
         var actor=access.current();
