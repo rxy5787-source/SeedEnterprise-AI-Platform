@@ -42,9 +42,10 @@ let generation=0,previous='',key='',aiToken=0
 let openedAt=performance.now(),usedAI=false
 const usage=useDraftUsage()
 const usageId=usage.executionId
+const assistantExecutionId=ref('')
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch([metrics,reportNo,sampleNo,testedAt],()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(standardId,()=>{usage.reset();aiToken++;aiLoading.value=false;aiConfirmed.value=false})
+watch(standardId,()=>{assistantExecutionId.value='';usage.reset();aiToken++;aiLoading.value=false;aiConfirmed.value=false})
 const documentLoading=ref(false)
 function finalFields(){return {reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,...Object.fromEntries(metrics.value.map(m=>['metric:'+m.id,m.value.trim()]))}}
 async function readTextFile(event:Event){
@@ -88,7 +89,7 @@ function applyDraft(draft:AssistantDraft){
   }
   let count=0
   for(const m of metrics.value){const values=matched.get(m.id);if(!values)continue;if(new Set(values).size!==1){notes.push('实测值冲突：'+m.name);continue}m.value=values[0];baseline['metric:'+m.id]=m.value.trim();count++}
-  if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
+  assistantExecutionId.value=Object.keys(baseline).length?draft.draftExecutionId||'':'';if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
   aiNotice.value=['已填充 '+count+' 项实测指标，请对照原文核实。',...notes,...(draft.missing||[]),...(draft.issues||[])].join('；')
 }
 const pendingDraft=ref<AssistantDraft|undefined>(props.assistantDraft)
@@ -107,7 +108,7 @@ async function save(){
  error.value=''
  const decimal=/^-?\d{1,12}(\.\d{1,6})?$/
  if(props.task.status!=='CLAIMED'||props.detail.version===undefined||!standardId.value||!reportNo.value.trim()||!sampleNo.value.trim()||!testedAt.value||!(/^[1-9]\d*$/.test(department.value))||!metrics.value.length||metrics.value.some(m=>(m.required&&!m.value.trim())||(m.value.trim()&&!decimal.test(m.value.trim())))){error.value='请检查报告信息、必检指标、实测值及审核部门';return}
- const data={expectedVersion:props.detail.version,taskId:props.task.id,taskVersion:props.task.version,standardId:standardId.value,reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,reviewerDeptId:department.value,items:metrics.value.filter(m=>m.value.trim()).map(m=>({standardItemId:m.id,value:m.value.trim(),unit:m.unit}))}
+ const data={...(assistantExecutionId.value?{draftExecutionId:assistantExecutionId.value}:{}),expectedVersion:props.detail.version,taskId:props.task.id,taskVersion:props.task.version,standardId:standardId.value,reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,reviewerDeptId:department.value,items:metrics.value.filter(m=>m.value.trim()).map(m=>({standardItemId:m.id,value:m.value.trim(),unit:m.unit}))}
  const payload=JSON.stringify(data);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
  saving.value=true
  try{const final=finalFields();const recordId=await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);await recordTiming(recordId);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
