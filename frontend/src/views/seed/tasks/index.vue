@@ -33,11 +33,13 @@
           {{ typeof value === 'object' ? JSON.stringify(value) : value }}
         </el-descriptions-item>
       </el-descriptions>
+      <TaskAction v-if="activeTask && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" @completed="completed"/>
     </el-drawer>
   </ContentWrap>
 </template>
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
+import TaskAction from './TaskAction.vue'
 import { ElMessage } from 'element-plus'
 import { taskPage, claimTask, businessDetail } from '@/api/seed/business'
 import type { SeedTask, TaskScope, BusinessRow } from '@/api/seed/business'
@@ -48,6 +50,8 @@ const cursor = ref<string | null>(null)
 const loading = ref(false), error = ref(''), busy = ref('')
 const drawer = ref(false), detailLoading = ref(false), detailError = ref('')
 const detail = ref<BusinessRow>({})
+const activeTask = ref<SeedTask|null>(null)
+function completed(){drawer.value=false;ElMessage.success('业务处理成功');reload()}
 let generation = 0, detailGeneration = 0
 const labels: Record<string,string> = {
   'plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记',
@@ -78,6 +82,7 @@ async function claim(row: SeedTask) {
 }
 async function inspect(row: SeedTask) {
   const token = ++detailGeneration
+  activeTask.value=row
   drawer.value = true; detail.value = {}; detailError.value = ''; detailLoading.value = true
   try {
     const resource = resources[row.biz_type]
