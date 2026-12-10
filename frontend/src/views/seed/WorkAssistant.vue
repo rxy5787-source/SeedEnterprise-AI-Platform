@@ -70,6 +70,19 @@
    </el-table>
    <p>统计来自本人服务端执行记录，不代表意图准确率、业务保存成功率或实际提效。</p>
   </el-dialog>
+  <el-button :disabled="busy" @click="loadSnapshots">历史业务草稿</el-button>
+  <el-dialog v-model="snapshotVisible" title="历史业务草稿（只读）" @closed="snapshotDetail=undefined;snapshotRows=[];snapshotEpoch++">
+   <el-alert v-if="snapshotError" :title="snapshotError" type="warning" :closable="false"/>
+   <el-table :data="snapshotRows" v-loading="snapshotBusy">
+    <el-table-column label="业务类型"><template #default="{row}">{{labels[row.skill]||row.skill}}</template></el-table-column>
+    <el-table-column prop="created_at" label="生成时间"/>
+    <el-table-column label="操作"><template #default="{row}"><el-button :disabled="snapshotBusy" @click="readSnapshot(row.id)">查看</el-button></template></el-table-column>
+   </el-table>
+   <el-table v-if="snapshotDetail" :data="Object.entries(snapshotDetail.fields||{}).map(([field,value])=>({field,value:JSON.stringify(value)}))">
+    <el-table-column prop="field" label="字段"/><el-table-column prop="value" label="历史提取值"/>
+   </el-table>
+   <p>仅显示当前仍有权限的草稿。历史结果不能直接提交，请重新生成并核对业务表单。</p>
+  </el-dialog>
   <el-button :disabled="busy" @click="loadHistory">我的执行历史</el-button>
   <el-dialog v-model="historyVisible" title="我的最近执行记录" width="min(850px, 95vw)">
    <el-alert v-if="historyError" :title="historyError" type="warning" :closable="false"/>
@@ -278,6 +291,25 @@ async function loadRouteMetrics(){
  catch{routeMetricsError.value='意图反馈统计暂不可用'}
  finally{routeMetricsBusy.value=false}
 }
+type Snapshot={id:string;skill:string;created_at:string;fields?:Record<string,unknown>}
+const snapshotVisible=ref(false),snapshotBusy=ref(false),snapshotError=ref(''),snapshotRows=ref<Snapshot[]>([]),snapshotDetail=ref<Snapshot>()
+let snapshotEpoch=0
+async function loadSnapshots(){
+ if(snapshotBusy.value)return
+ const token=++snapshotEpoch
+ snapshotVisible.value=true;snapshotBusy.value=true;snapshotError.value='';snapshotRows.value=[];snapshotDetail.value=undefined
+ try{const rows=await request.get<Snapshot[]>({url:'/seed/assistant/snapshots'});if(token===snapshotEpoch&&snapshotVisible.value)snapshotRows.value=rows}
+ catch{if(token===snapshotEpoch)snapshotError.value='历史草稿暂不可用'}
+ finally{snapshotBusy.value=false}
+}
+async function readSnapshot(id:string){
+ if(snapshotBusy.value)return
+ const token=++snapshotEpoch
+ snapshotBusy.value=true;snapshotDetail.value=undefined;snapshotError.value=''
+ try{const row=await request.get<Snapshot>({url:'/seed/assistant/snapshots/'+id});if(token===snapshotEpoch&&snapshotVisible.value)snapshotDetail.value=row}
+ catch{if(token===snapshotEpoch)snapshotError.value='草稿不可用或权限已变化'}
+ finally{snapshotBusy.value=false}
+}
 let historyEpoch=0
 async function loadHistory(){
  if(historyBusy.value)return
@@ -377,5 +409,5 @@ function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row|
 function generate(){return run(async token=>{draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)recordDraft(result)})}
 function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}return run(async token=>{question.value=combined;supplement.value='';draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId}});if(token===epoch)recordDraft(result)},'draft')}
 function openBusiness(){if(draft.value&&['production','processing','receipt','field_records','inspection'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
-onBeforeUnmount(()=>{epoch++;historyEpoch++;history.value=[]})
+onBeforeUnmount(()=>{snapshotEpoch++;snapshotDetail.value=undefined;snapshotRows.value=[];epoch++;historyEpoch++;history.value=[]})
 </script>
