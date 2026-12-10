@@ -33,12 +33,14 @@
           {{ typeof value === 'object' ? JSON.stringify(value) : value }}
         </el-descriptions-item>
       </el-descriptions>
+      <InspectionForm v-if="activeTask && activeTask.action==='report:submit' && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" @completed="completed"/>
       <TaskAction v-if="activeTask && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" @completed="completed"/>
     </el-drawer>
   </ContentWrap>
 </template>
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
+import InspectionForm from './InspectionForm.vue'
 import TaskAction from './TaskAction.vue'
 import { ElMessage } from 'element-plus'
 import { taskPage, claimTask, businessDetail } from '@/api/seed/business'
