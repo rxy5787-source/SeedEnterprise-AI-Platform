@@ -54,6 +54,29 @@ public class SeedAssistantRuntime {
   var rows=jdbc.queryForList("SELECT f.selected_skill FROM seed_assistant_route_feedback f JOIN seed_assistant_execution e ON e.id=f.execution_id WHERE e.id=? AND e.tenant_id=? AND e.actor_id=? AND e.dept_id=?",id,a.tenantId(),a.userId(),a.deptId());
   if(rows.size()!=1||!selected.equals(rows.get(0).get("selected_skill")))throw new cn.iocoder.yudao.framework.common.exception.ServiceException(409,"反馈不可用或已记录其他选择");
  }
+ public Map<String,Object> routeMetrics(){
+  var a=access.current();
+  var rows=jdbc.queryForList("""
+   SELECT f.predicted_skill,f.selected_skill,COUNT(*) AS sample_count
+   FROM seed_assistant_route_feedback f JOIN seed_assistant_execution e ON e.id=f.execution_id
+   WHERE e.tenant_id=? AND e.actor_id=? AND e.dept_id=? AND e.operation='plan'
+     AND e.status='SUCCEEDED' AND e.started_at>=CURRENT_TIMESTAMP(3)-INTERVAL 7 DAY
+   GROUP BY f.predicted_skill,f.selected_skill ORDER BY f.predicted_skill,f.selected_skill
+   """,a.tenantId(),a.userId(),a.deptId());
+  long total=0,matched=0,clarified=0;
+  for(var row:rows){
+   long count=((Number)row.get("sample_count")).longValue();
+   total+=count;
+   if("CLARIFY".equals(row.get("predicted_skill")))clarified+=count;
+   else if(java.util.Objects.equals(row.get("predicted_skill"),row.get("selected_skill")))matched+=count;
+  }
+  var result=new java.util.LinkedHashMap<String,Object>();
+  result.put("feedbackCount",total);result.put("matchedCount",matched);
+  result.put("clarifiedCount",clarified);result.put("correctedCount",total-matched-clarified);
+  result.put("agreementRate",total==clarified?null:(double)matched/(total-clarified));
+  result.put("pairs",rows);
+  return result;
+ }
  public List<Map<String,Object>> metrics(){
   var actor=access.current();
   return jdbc.queryForList("""
