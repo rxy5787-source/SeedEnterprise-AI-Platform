@@ -28,7 +28,7 @@
         <p class="answer">{{ source.excerpt }}</p>
       </details>
       <p>实际耗时：{{ result.elapsed_ms }} ms</p>
-      <RouterLink :to="{ path: '/ai-qa', query: { library } }">查看问答历史并反馈</RouterLink>
+      <RouterLink :to="{ path: '/ai-qa', query: { library, session: result.session_id } }">查看问答历史并反馈</RouterLink>
     </section>
     <p>当前为只读资料查询助手，不执行审批、修改业务数据或自动决策。</p>
   </ContentWrap>
@@ -47,7 +47,7 @@ const library = ref<number>()
 const question = ref('')
 const busy = ref(false)
 const error = ref('')
-type Result = {answer: string; elapsed_ms: number; sources: {reference: number; name: string; number: number; excerpt: string}[]}
+type Result = {session_id: number; answer: string; elapsed_ms: number; sources: {reference: number; name: string; number: number; excerpt: string}[]}
 const result = ref<Result>()
 function choose(key: string) { active.value = key; result.value = undefined; question.value = '' }
 async function request<T>(path: string, body?: string): Promise<T> {
