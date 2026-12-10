@@ -208,7 +208,17 @@ async function openShared(item:Item){clearShared();const epoch=sharedEpoch;share
 async function askShared(){if(sharedBusy.value||!sharedCurrent.value||!sharedQuestion.value)return;const epoch=sharedEpoch,id=sharedCurrent.value.id;sharedBusy.value=true;sharedAnswer.value=undefined;sharedReadError.value='';try{const answer=await request<Answer>('/'+id+'/shared/ask',JSON.stringify({question:sharedQuestion.value}),'application/json');if(epoch===sharedEpoch&&sharedVisible.value)sharedAnswer.value=answer;await refreshSharedHistory()}catch(e){if(epoch===sharedEpoch){sharedReadError.value=e instanceof Error?e.message:'查询失败';sharedDocuments.value=[];sharedHistory.value=[]}}finally{if(epoch===sharedEpoch)sharedBusy.value=false}}
 const sharingVisible=ref(false),sharingScope=ref<Scope>('PRIVATE'),sharedLibraries=ref<Item[]>([]),sharedError=ref('')
 async function loadShared(){sharedError.value='';sharedLibraries.value=[];try{sharedLibraries.value=await request<Item[]>('/shared')}catch(e){sharedError.value=e instanceof Error?e.message:'共享列表不可用'}}
-function openSharing(){sharingScope.value=currentLibrary.value?.scope||'PRIVATE';sharingVisible.value=true}
+type SharingAudit={id:number;old_scope:Scope;new_scope:Scope;old_dept:number|null;new_dept:number|null;created_at:string}
+const sharingAudit=ref<SharingAudit[]>([]),auditBusy=ref(false),auditError=ref('')
+let auditEpoch=0
+async function loadSharingAudit(){
+ const id=selected.value,epoch=++auditEpoch
+ sharingAudit.value=[];auditError.value='';auditBusy.value=true
+ try{if(id===undefined)return;const rows=await request<SharingAudit[]>('/'+id+'/sharing-audit');if(epoch===auditEpoch&&selected.value===id&&sharingVisible.value)sharingAudit.value=rows}
+ catch(e){if(epoch===auditEpoch)auditError.value=e instanceof Error?e.message:'审计记录不可用'}
+ finally{if(epoch===auditEpoch)auditBusy.value=false}
+}
+function openSharing(){sharingScope.value=currentLibrary.value?.scope||'PRIVATE';sharingVisible.value=true;void loadSharingAudit()}
 function saveSharing(){return run('正在更新共享权限…',async()=>{if(selected.value===undefined)return;const id=selected.value;const result=await request<{scope:Scope}>('/'+id+'/sharing',JSON.stringify({scope:sharingScope.value}),'application/json');const item=libraries.value.find(l=>l.id===id);if(item)item.scope=result.scope;sharingVisible.value=false;message.success('共享设置已更新')})}
 type Item = { scope?:Scope; document_count?: number; id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
 type Answer = { answer: string; sources: { reference: number; number: number; name: string; excerpt: string }[] }
