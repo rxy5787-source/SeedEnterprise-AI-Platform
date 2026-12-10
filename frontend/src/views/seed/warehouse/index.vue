@@ -68,6 +68,7 @@ const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),
 let aiToken=0
 let openedAt=0,usedAI=false
 const usageId=ref('')
+const assistantExecutionId=ref(''),assistantTaskId=ref('')
 let applied:Record<string,string>={}
 async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
  if(!usageId.value)return
@@ -75,10 +76,11 @@ async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
  await request.post({url:'/seed/skill-executions/'+id+'/usage',data:{decision,appliedFields:decision==='CONFIRMED'?fields.length:0,modifiedFields:decision==='CONFIRMED'?fields.filter(k=>String(receipt.value[k as keyof typeof receipt.value])!==applied[k]).length:0}})
  usageId.value='';applied={}
 }
-async function discardDraft(){try{await recordUsage('DISCARDED');aiApplied.value=false;aiConfirmed.value=false;receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='已放弃草稿，请手动填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+async function discardDraft(){try{await recordUsage('DISCARDED');assistantExecutionId.value='';assistantTaskId.value='';aiApplied.value=false;aiConfirmed.value=false;receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='已放弃草稿，请手动填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 watch(receipt,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
+watch(()=>receipt.value.taskId,id=>{if(assistantTaskId.value&&id!==assistantTaskId.value){assistantExecutionId.value='';assistantTaskId.value=''}})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
-function resetAI(){usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+function resetAI(){assistantExecutionId.value='';assistantTaskId.value='';usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generateReceipt(){
  if(aiLoading.value||!source.value||!receipt.value.taskId||mode.value!=='receipt')return
  const token=++aiToken,initial=JSON.stringify(receipt.value)
@@ -92,6 +94,7 @@ async function generateReceipt(){
  finally{if(token===aiToken)aiLoading.value=false}
 }
 function applyDraft(draft:AssistantDraft){
+ assistantExecutionId.value='';assistantTaskId.value='';
   const notes:string[]=[];usageId.value=draft.executionId;applied={}
   for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim()){receipt.value[k]=v;applied[k]=v}}
   const name=draft.fields?.warehouseName
@@ -102,7 +105,7 @@ function applyDraft(draft:AssistantDraft){
   }else notes.push('请核实目标仓库')
   const q=grams(receipt.value.qty),remaining=grams(String(source.value.remaining_qty))
   if(q===null||remaining===null||q<=BigInt(0)||q>remaining)notes.push('入库数量无效或超过剩余可入库量')
-  if(Object.keys(applied).length)usedAI=true;
+  if(Object.keys(applied).length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';assistantTaskId.value=receipt.value.taskId;}
   aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={receiptNo:'入库单号',qty:'入库数量',warehouseName:'仓库'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
@@ -140,7 +143,7 @@ async function save(){
  }else{
   const f=receipt.value,t=tasks.value.find(x=>x.id===f.taskId),q=grams(f.qty),remaining=grams(String(source.value?.remaining_qty))
   if(!source.value||!t||!f.warehouseId||!f.receiptNo.trim()||q===null||remaining===null||q<=BigInt(0)||q>remaining){formError.value='请检查任务、仓库、单号及剩余可入库数量';return}
-  path='releases/'+source.value.id+'/receipts';data={...f,expectedVersion:source.value.version,taskVersion:t.version}
+  path='releases/'+source.value.id+'/receipts';data={...f,expectedVersion:source.value.version,taskVersion:t.version,...(assistantExecutionId.value&&assistantTaskId.value===f.taskId?{draftExecutionId:assistantExecutionId.value}:{})}
  }
  const payload=JSON.stringify([path,data]);if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
