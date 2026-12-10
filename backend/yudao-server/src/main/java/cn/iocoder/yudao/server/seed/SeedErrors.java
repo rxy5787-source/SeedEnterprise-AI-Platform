@@ -9,6 +9,7 @@ public final class SeedErrors {
     private record Error(int code,String message) {}
     private static final Map<String,Error> ERRORS=Map.ofEntries(
         Map.entry("INVALID_INPUT",new Error(400,"业务参数不合法")),
+        Map.entry("TASK_ROUTE_UNAVAILABLE",new Error(409,"未配置有效部门流转规则或无合格接收员工")),
         Map.entry("STATE_CONFLICT",new Error(409,"业务状态已变化，请刷新")),
         Map.entry("VERSION_CONFLICT",new Error(409,"单据版本已变化，请刷新")),
         Map.entry("TASK_CONFLICT",new Error(409,"任务状态已变化，请刷新")),
