@@ -13,10 +13,30 @@ import java.util.*;
 public class SeedAssistantController {
  private final SeedAccess access;
  private final ObjectMapper json;
+ private final SeedTaskService tasks;
  private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
  private static final Map<String,String> PERMISSIONS=Map.of("production","plan:write","processing","processing:complete","field_records","harvest:complete","inspection","report:submit","receipt","receipt:confirm");
- public SeedAssistantController(SeedAccess access,ObjectMapper json){this.access=access;this.json=json;}
+ public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks){this.access=access;this.json=json;this.tasks=tasks;}
  public record Intent(String text){}
+ private static final Map<String,String> TYPES=Map.of("processing","production_batch","field_records","plan","inspection","processing_batch","receipt","release");
+ @GetMapping("/skills/{skill}/tasks")
+ public CommonResult<Map<String,Object>> candidates(@PathVariable("skill") String skill,@RequestParam(value="before",defaultValue="9223372036854775807") long before){
+  return CommonResult.success(SeedErrors.invoke(()->buildPlan(skill,List.of(skill),before)));
+ }
+ private Map<String,Object> buildPlan(String skill,List<String> options,long before){
+  String permission=PERMISSIONS.get(skill);
+  if(permission==null||before<=0)throw new IllegalArgumentException("INVALID_INPUT");
+  access.require(permission);
+  if("production".equals(skill))return Map.of("status","READY_FOR_DRAFT","skill",skill,"options",options,"requiresTask",false,"requiresHumanConfirmation",true);
+  var page=tasks.page("mine",before,100);
+  var candidates=page.items().stream().filter(row->permission.equals(row.get("action"))&&TYPES.get(skill).equals(row.get("biz_type"))).map(row->Map.of("taskId",row.get("id"),"businessId",row.get("biz_id"),"businessType",row.get("biz_type"),"taskVersion",row.get("version"))).toList();
+  var plan=new LinkedHashMap<String,Object>();
+  plan.put("status",candidates.isEmpty()?(page.nextCursor()==null?"NO_CLAIMED_TASK":"MORE_TASKS_AVAILABLE"):"SELECT_TASK");
+  plan.put("skill",skill);plan.put("options",options);plan.put("requiresTask",true);plan.put("requiresHumanConfirmation",true);
+  plan.put("candidates",candidates);plan.put("nextCursor",page.nextCursor());
+  plan.put("instruction","请选择本人已领取的业务任务；系统不会自动领取或提交任务");
+  return plan;
+ }
  @PostMapping("/plan")
  public CommonResult<Map<String,Object>> plan(@RequestBody Intent body){
   return CommonResult.success(SeedErrors.invoke(()->{
@@ -39,7 +59,7 @@ public class SeedAssistantController {
      var skill=result.path("skill");
      if(skill.isNull())return Map.<String,Object>of("status","CLARIFY","options",options);
      if(!skill.isTextual()||!options.contains(skill.asText()))throw new IllegalArgumentException("INVALID_INPUT");
-     return Map.<String,Object>of("status","SELECTED","skill",skill.asText(),"options",options,"requiresTask",!skill.asText().equals("production"),"requiresHumanConfirmation",true);
+     return buildPlan(skill.asText(),options,Long.MAX_VALUE);
     }
    }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
    catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
