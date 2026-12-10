@@ -2,7 +2,7 @@
  <el-form label-position="top" v-loading="loading">
   <h3>质量检测录入</h3>
   <el-alert v-if="pendingDraft" title="已接收AI草稿，请先选择实际适用的检验标准，再匹配指标及单位。" type="info" :closable="false"/>
-  <el-form-item label="检验标准"><el-select v-model="standardId" filterable @change="selectStandard"><el-option v-for="s in standards" :key="String(s.id)" :value="String(s.id)" :label="String(s.name)+' / '+String(s.crop)+' / V'+String(s.revision)"/></el-select></el-form-item>
+  <el-form-item label="检验标准"><el-select v-model="standardId" :disabled="saving||aiLoading||documentLoading" filterable @change="selectStandard"><el-option v-for="s in standards" :key="String(s.id)" :value="String(s.id)" :label="String(s.name)+' / '+String(s.crop)+' / V'+String(s.revision)"/></el-select></el-form-item>
   <el-form-item label="报告编号"><el-input v-model="reportNo" maxlength="64"/></el-form-item>
   <el-form-item label="样品编号"><el-input v-model="sampleNo" maxlength="64"/></el-form-item>
   <el-form-item label="检测时间"><el-date-picker v-model="testedAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss"/></el-form-item>
@@ -22,7 +22,7 @@
   </el-table>
   <el-form-item label="审核部门"><DepartmentSelect v-model="department" initiating-action="report:submit" target-action="report:review"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
-  <el-button type="primary" :loading="saving" :disabled="loading||!metrics.length||aiLoading||(aiApplied&&!aiConfirmed)" @click="save">提交检验报告</el-button>
+  <el-button type="primary" :loading="saving" :disabled="loading||!metrics.length||aiLoading||documentLoading||(aiApplied&&!aiConfirmed)" @click="save">提交检验报告</el-button>
  </el-form>
 </template>
 <script setup lang="ts">
@@ -46,7 +46,7 @@ const usageId=usage.executionId
 const assistantExecutionId=ref('')
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch([metrics,reportNo,sampleNo,testedAt],()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(standardId,()=>{assistantExecutionId.value='';usage.reset();aiToken++;aiLoading.value=false;aiConfirmed.value=false})
+watch(standardId,()=>{if(aiApplied.value){reportNo.value='';sampleNo.value='';testedAt.value='';aiNotice.value='检验标准已切换，请重新提取或手动填写。'}assistantExecutionId.value='';usage.reset();aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false})
 const documentLoading=ref(false)
 function finalFields(){return {reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,...Object.fromEntries(metrics.value.map(m=>['metric:'+m.id,m.value.trim()]))}}
 async function readTextFile(event:Event){
@@ -105,7 +105,7 @@ async function selectStandard(){
  catch{if(token===generation)error.value='标准指标读取失败'}finally{if(token===generation)loading.value=false}
 }
 async function save(){
- if(saving.value||loading.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
+ if(saving.value||loading.value||aiLoading.value||documentLoading.value||(aiApplied.value&&!aiConfirmed.value))return
  error.value=''
  const decimal=/^-?\d{1,12}(\.\d{1,6})?$/
  if(props.task.status!=='CLAIMED'||props.detail.version===undefined||!standardId.value||!reportNo.value.trim()||!sampleNo.value.trim()||!testedAt.value||!(/^[1-9]\d*$/.test(department.value))||!metrics.value.length||metrics.value.some(m=>(m.required&&!m.value.trim())||(m.value.trim()&&!decimal.test(m.value.trim())))){error.value='请检查报告信息、必检指标、实测值及审核部门';return}
