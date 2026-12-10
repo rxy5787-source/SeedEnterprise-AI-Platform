@@ -43,6 +43,8 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import {takeDraft,type AssistantDraft} from '../assistantHandoff'
+import {useRoute} from 'vue-router'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import request from '@/config/axios'
 import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
@@ -85,6 +87,11 @@ async function generateReceipt(){
   const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/releases/'+source.value.id+'/ai-draft',data:{taskId:receipt.value.taskId,text:aiText.value}})
   if(token!==aiToken||!visible.value)return
   if(initial!==JSON.stringify(receipt.value)){aiNotice.value='表单已修改，请重新生成。';return}
+  applyDraft(draft)
+ }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
+ finally{if(token===aiToken)aiLoading.value=false}
+}
+function applyDraft(draft:AssistantDraft){
   const notes:string[]=[];usageId.value=draft.executionId;applied={}
   for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim()){receipt.value[k]=v;applied[k]=v}}
   const name=draft.fields?.warehouseName
@@ -99,8 +106,6 @@ async function generateReceipt(){
   aiApplied.value=true;aiConfirmed.value=false
   const labels:Record<string,string>={receiptNo:'入库单号',qty:'入库数量',warehouseName:'仓库'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
- }catch{if(token===aiToken)aiNotice.value='AI暂不可用，可手动填写。'}
- finally{if(token===aiToken)aiLoading.value=false}
 }
 async function load(append=false){
  const token=++generation;loading.value=true;error.value=''
@@ -143,6 +148,7 @@ async function save(){
  catch{formError.value='保存失败，请检查权限及业务版本；相同内容重试沿用请求编号。'}
  finally{saving.value=false}
 }
-onMounted(reload)
+const route=useRoute()
+onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(route.query.assistant!=='1'||typeof id!=='string'||typeof task!=='string')return;const draft=takeDraft('receipt',id,task);if(!draft)return;await openReceipt({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){receipt.value.taskId=task;await import('vue').then(v=>v.nextTick());applyDraft(draft)}else ElMessage.warning('原任务不可用，未填入AI草稿')})
 onBeforeUnmount(()=>{generation++;opening++;aiToken++})
 </script>
