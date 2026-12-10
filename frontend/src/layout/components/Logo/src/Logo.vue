@@ -22,6 +22,7 @@ const prefixCls = getPrefixCls('logo')
 const appStore = useAppStore()
 
 const seedBrand = import.meta.env.VITE_SEED_PRODUCT !== 'false'
+const seedLogoUrl = `${import.meta.env.BASE_URL}seed-brand.svg`
 const title = computed(() => appStore.getTitle)
 
 const layout = computed(() => appStore.getLayout)
@@ -48,7 +49,8 @@ const show = computed(
       to="/"
     >
       <!-- 图片 38px、左右内距 10px；标题空间不足时省略，顶栏让位给菜单“更多”入口 -->
-      <img class="h-38px w-38px flex-none" src="@/assets/imgs/logo.png" />
+      <img v-if="seedBrand" class="h-38px w-38px flex-none" :src="seedLogoUrl" alt="" />
+      <img v-else class="h-38px w-38px flex-none" src="@/assets/imgs/logo.png" alt="" />
       <div
         v-if="show"
         :class="[
