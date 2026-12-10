@@ -1,0 +1,198 @@
+<template>
+  <ContentWrap>
+    <section class="rag-page">
+      <h1>{{ askOnly ? 'AI智能问答' : '知识资产中心' }}</h1>
+      <el-alert v-if="error" :title="error" type="error" role="alert" show-icon :closable="false" />
+      <el-button v-if="sessionExpired" link type="primary" @click="relogin">重新登录</el-button>
+
+      <form v-if="!askOnly && canManage" @submit.prevent="create">
+        <label>知识库名称
+          <el-input v-model.trim="name" aria-label="知识库名称" required maxlength="100" />
+        </label>
+        <el-button native-type="submit" type="primary" :disabled="busy || !name">创建知识库</el-button>
+      </form>
+      <label>当前知识库
+        <el-select v-model="selected" aria-label="当前知识库" placeholder="请选择知识库"
+          :disabled="busy" @change="loadDocuments">
+          <el-option v-for="library in libraries" :key="library.id" :label="library.name" :value="library.id" />
+        </el-select>
+      </label>
+
+      <p v-if="!busy && libraries.length === 0 && !error">{{ canManage ? '暂无知识库，请先创建。' : '当前账号暂无可用知识库。' }}</p>
+      <div v-if="selected !== undefined">
+        <form v-if="!askOnly && canManage" @submit.prevent="upload">
+          <label>上传 UTF-8 TXT 或 Markdown（最多 64 KiB）
+            <input ref="fileInput" type="file" accept=".txt,.md" :disabled="busy" required />
+          </label>
+          <el-button native-type="submit" type="primary" :disabled="busy">上传并索引</el-button>
+        </form>
+        <p v-if="importStatus" role="status">{{ importStatus }}</p>
+        <ul v-if="!askOnly" aria-label="已入库文档">
+          <li v-for="doc in documents" :key="doc.id">{{ doc.name }} <el-tag type="success">已索引</el-tag></li>
+        </ul>
+        <RouterLink v-if="seedProductEnabled && !askOnly" :to="{ path: '/ai-qa', query: { library: selected } }">前往 AI智能问答</RouterLink>
+        <form v-else @submit.prevent="ask">
+          <label class="question">问题
+            <el-input v-model.trim="question" aria-label="问题" type="textarea" :rows="3" maxlength="500" />
+          </label>
+          <el-button native-type="submit" type="primary" :disabled="busy || !question">向知识库提问</el-button>
+        </form>
+        <section v-if="result" aria-label="问答结果">
+          <h2>回答</h2>
+          <p class="excerpt">{{ result.answer }}</p>
+          <details v-for="source in result.sources" :key="source.reference">
+            <summary>[{{ source.reference }}] {{ source.name }} · 第 {{ source.number }} 段</summary>
+            <p class="excerpt">{{ source.excerpt }}</p>
+          </details>
+        </section>
+      </div>
+      <p v-if="activity" role="status">{{ activity }}</p>
+    </section>
+  </ContentWrap>
+</template>
+
+<script setup lang="ts">
+import { getAccessToken, getTenantId, removeToken } from '@/utils/auth'
+import { useUserStore } from '@/store/modules/user'
+import { seedAccess, seedProductEnabled } from '@/router/seedProduct'
+
+const route = useRoute()
+const user = useUserStore()
+const askOnly = computed(() => route.name === 'SeedAsk')
+const canManage = computed(() => !seedProductEnabled || seedAccess(user.getRoles || []).manageKnowledge)
+
+type Item = { id: number; name: string }
+type Answer = { answer: string; sources: { reference: number; number: number; name: string; excerpt: string }[] }
+const libraries = ref<Item[]>([])
+const documents = ref<Item[]>([])
+const selected = ref<number>()
+const name = ref('')
+const question = ref('')
+const fileInput = ref<HTMLInputElement>()
+const activity = ref('')
+const busy = computed(() => Boolean(activity.value))
+const sessionExpired = ref(false)
+const error = ref('')
+const importStatus = ref('')
+const result = ref<Answer>()
+
+function relogin() {
+  removeToken()
+  window.location.assign('/login?redirect=%2Fd0-rag')
+}
+
+async function request<T>(path: string, body?: BodyInit, contentType?: string): Promise<T> {
+  const token = getAccessToken()
+  const tenant = getTenantId()
+  if (!token || !tenant) {
+    sessionExpired.value = true
+    throw new Error('请登录芋道并选择租户后重试。')
+  }
+  const headers: Record<string, string> = {
+    Authorization: 'Bearer ' + token,
+    'tenant-id': String(tenant)
+  }
+  if (contentType) headers['Content-Type'] = contentType
+  let response: Response
+  try {
+    response = await fetch('/d0-rag-api/libraries' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers,
+      body
+    })
+  } catch {
+    throw new Error('无法连接知识库服务，请稍后重试。')
+  }
+  if (response.status === 401) {
+    sessionExpired.value = true
+    throw new Error('登录已失效或当前租户不可访问，请重新登录。')
+  }
+  if (response.status === 502) {
+    throw new Error('本地模型或芋道服务暂不可用，请恢复服务后重试。')
+  }
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('知识库服务响应异常，请稍后重试。')
+  }
+  const output = await response.json()
+  if (!response.ok) throw new Error(output.error || '请求失败，请稍后重试。')
+  return output
+}
+
+async function run(message: string, action: () => Promise<void>) {
+  if (busy.value) return
+  activity.value = message
+  error.value = ''
+  sessionExpired.value = false
+  try {
+    await action()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '请求失败'
+  } finally {
+    activity.value = ''
+  }
+}
+
+async function refreshDocuments() {
+  documents.value = await request<Item[]>('/' + selected.value + '/documents')
+}
+
+function loadDocuments() {
+  result.value = undefined
+  importStatus.value = ''
+  documents.value = []
+  if (!askOnly.value) return run('正在读取文档列表…', refreshDocuments)
+}
+
+function create() {
+  return run('正在创建知识库…', async () => {
+    const item = await request<{ id: number }>('', JSON.stringify({ name: name.value }), 'application/json')
+    libraries.value = await request<Item[]>('')
+    selected.value = item.id
+    name.value = ''
+    result.value = undefined
+    importStatus.value = ''
+    await refreshDocuments()
+  })
+}
+
+function upload() {
+  const file = fileInput.value?.files?.[0]
+  if (!file) return
+  return run('正在上传、解析并生成向量…', async () => {
+    importStatus.value = ''
+    const info = await request<{ chunks: number; dimensions: number }>(
+      '/' + selected.value + '/documents?name=' + encodeURIComponent(file.name), file, 'application/octet-stream'
+    )
+    importStatus.value = '已入库：' + info.chunks + ' 个片段，' + info.dimensions + ' 维向量'
+    if (fileInput.value) fileInput.value.value = ''
+    await refreshDocuments()
+  })
+}
+
+function ask() {
+  return run('正在检索资料并等待本地模型回答…', async () => {
+    result.value = undefined
+    result.value = await request<Answer>(
+      '/' + selected.value + '/ask', JSON.stringify({ question: question.value }), 'application/json'
+    )
+  })
+}
+
+onMounted(() => run('正在加载知识库…', async () => {
+  libraries.value = await request<Item[]>('')
+  const requested = Number(route.query.library)
+  selected.value = libraries.value.find((item) => item.id === requested)?.id ?? libraries.value[0]?.id
+  if (selected.value !== undefined && !askOnly.value) await refreshDocuments()
+}))
+</script>
+
+<style scoped>
+.rag-page { max-width: 52rem; margin: auto; color: var(--el-text-color-primary); }
+form { margin: 1rem 0; display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
+label { display: grid; gap: .35rem; width: min(100%, 24rem); }
+.question { width: min(100%, 36rem); }
+li { margin-block: .35rem; }
+details { padding: .6rem 0; border-bottom: 1px solid var(--el-border-color); }
+summary { cursor: pointer; }
+.excerpt { white-space: pre-wrap; }
+</style>

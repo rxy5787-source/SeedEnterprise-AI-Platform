@@ -1,0 +1,82 @@
+# 种业企业AI知识与业务赋能平台
+
+面向种业研发、质量和经营团队的本地知识管理与问答工作台。员工查看和询问本人可访问的知识库，知识管理员上传和索引资料，技术管理员使用芋道系统管理。部门负责人和 AI 产品经理可查看对应的规划入口。
+
+## 功能和进度
+
+| 模块 | 当前状态 |
+| --- | --- |
+| 企业工作台 | 已实现产品入口与导航 |
+| 知识资产中心 | 已实现知识库创建、UTF-8 TXT/Markdown 上传和索引 |
+| AI智能问答 | 已实现本地 Qwen 问答、拒答和片段级原文引用 |
+| 业务智能助手 | 待建设 |
+| AI能力中心 | 待建设 |
+| 效果评估中心 | 待建设 |
+| 系统管理 | 复用芋道登录、用户、部门、角色、菜单和审计日志 |
+
+本次提交保存当前 D0 可运行基线。知识库仍按租户和所有者隔离，部门共享、原生 AI 联调和 D1 界面重构留待后续。详见 [GOAL.md](GOAL.md)、[PROGRESS.md](PROGRESS.md)、[产品信息架构](产品信息架构.md)、[功能取舍清单](功能取舍清单.md)和 [D0 验收记录](D0验收.md)。
+
+## 架构
+
+- `frontend/` 为 Vue 3、Element Plus 和 Vite，开发代理转发本地 RAG 请求。
+- `backend/` 为芋道 JDK 17 Spring Boot 单体。D0 运行系统管理与基础设施，使用 MySQL 和 Redis。
+- `d0-rag/` 为标准库 Python 服务，使用芋道令牌验证用户和租户，以 SQLite 保存独立知识库和索引。Ollama 运行 Qwen 聊天模型和向量模型。
+- `database/` 含脱敏 MySQL 种子和 SQLite 结构。后端的基础结构、Quartz 建表脚本和上游迁移位于 `backend/sql/`。非 MySQL 方言以结构参考为主，D0 启动仅验证 MySQL。
+- `fixtures/` 为明确标注的合成测试文本及上传失败样本。
+
+## 本地启动
+
+需要 JDK 17、Maven、Python 3.10+、MySQL 8、Redis、Ollama，以及 Node.js 22.22.1 至 22.x 或 24.11+。前端使用项目锁定的 pnpm 10.28.0。以下命令从仓库根目录开始，每个长期运行进程用单独终端启动。
+
+1. 打包后端。
+
+   ```sh
+   mvn -f backend/pom.xml -pl yudao-server -am -Dmaven.test.skip=true package
+   ```
+
+2. 启动本机 MySQL 和 Redis，在 MySQL 创建一个空库 `seed_d0`，为本地账号授权该库。按需在本地提供 `SEED_MYSQL_HOST`、`SEED_MYSQL_PORT`、`SEED_MYSQL_USER`、`SEED_MYSQL_PASSWORD`、`SEED_MYSQL_DATABASE`、`SEED_MYSQL_BIN` 和 `SEED_REDIS_PORT`、`SEED_REDIS_DATABASE`、`SEED_REDIS_PASSWORD`。默认连接 MySQL `127.0.0.1:3306` 与 Redis `127.0.0.1:6379`。初始化脚本拒绝覆盖非空数据库，并交互读取本地管理员密码。
+
+   ```sh
+   python scripts/bootstrap_db.py
+   python scripts/start_backend.py
+   ```
+
+3. 在本机 Ollama 的默认端口 11434 准备 `qwen3:1.7b`。另起一个 Ollama 实例，把 `OLLAMA_HOST` 设为 `127.0.0.1:48134`，在该实例准备 `qwen3-embedding:0.6b`。建议为实例设置本地专用 `OLLAMA_MODELS` 目录并开启 `OLLAMA_NO_CLOUD=1`。示例 PowerShell 命令：
+
+   ```powershell
+   # 默认 Ollama 已运行时执行
+   ollama pull qwen3:1.7b
+   # 向量终端
+   $env:OLLAMA_HOST='127.0.0.1:48134'
+   $env:OLLAMA_MODELS=Join-Path (Get-Location) 'runtime/embedding-models'
+   $env:OLLAMA_NO_CLOUD='1'
+   ollama serve
+   # 另一终端指向向量实例后执行下载
+   $env:OLLAMA_HOST='127.0.0.1:48134'
+   ollama pull qwen3-embedding:0.6b
+   ```
+
+4. 启动 RAG 和前端。
+
+   ```sh
+   python d0-rag/server.py
+   ```
+
+   ```sh
+   cd frontend
+   corepack pnpm install --frozen-lockfile
+   corepack pnpm exec vite --mode env.local --host 127.0.0.1 --port 45173 --strictPort
+   ```
+
+5. 打开 [企业工作台](http://127.0.0.1:45173/index)，租户填写 `芋道源码`，用户名为 `admin`，密码使用初始化时设置的本地值。进入知识资产中心，上传 `fixtures/seed-lot-d0.txt`，再询问“青穗 17 种子批次的留样编号是什么？”。预期得到 `QS-D0-417` 和原文引用。
+
+本地基线使用回环地址及开发配置。发布和部署前单独设置环境凭据。项目不分发运行数据库、日志、管理员密码、模型权重或受限 AI 初始化 SQL。
+
+## 来源与许可
+
+保留两套上游源码的 MIT 许可证和版权声明：
+
+- [芋道后端 LICENSE](backend/LICENSE)，上游 `YunaiV/ruoyi-vue-pro` 的 `master-jdk17`，提交 `24ea3bfd04c6af6d2dc645104eadfb5e5907609c`。
+- [芋道前端 LICENSE](frontend/LICENSE)，上游 `yudaocode/yudao-ui-admin-vue3` 的 `master`，提交 `09932226b1a2350dabbbad4b2e9ea52855a1d86d`。
+
+依赖和第三方组件维持各自许可证。原生 AI 模块源码用于评估，受限初始化附件未纳入仓库。

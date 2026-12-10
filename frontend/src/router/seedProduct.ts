@@ -1,0 +1,56 @@
+import { Layout } from '@/utils/routerHelper'
+import { seedAccess, seedLogSections, seedSystemSections } from './seedAccess'
+
+export const seedProductEnabled = import.meta.env.VITE_SEED_PRODUCT !== 'false'
+export { seedAccess }
+
+export function seedSystemMenus(menus: AppCustomRouteRecordRaw[], roles: string[]) {
+  if (!seedProductEnabled) return menus
+  if (!seedAccess(roles).system) return []
+  return menus.flatMap((menu) => {
+    if (menu.path !== '/system') return []
+    const children = (menu.children || []).filter((child) => seedSystemSections.includes(child.path))
+      .map((child) => child.path === 'log'
+        ? { ...child, children: (child.children || []).filter((item) => seedLogSections.includes(item.path)) }
+        : child
+      )
+      .filter((child) => child.component || child.children?.length)
+    return children.length ? [{ ...menu, children }] : []
+  })
+}
+
+export const seedNavigation = [
+  { path: '/index', name: 'SeedWorkbench', title: '企业工作台', icon: 'ep:house',
+    view: () => import('@/views/SeedProduct/Workbench.vue') },
+  { path: '/d0-rag', name: 'SeedKnowledge', title: '知识资产中心', icon: 'ep:collection',
+    view: () => import('@/views/D0Rag/Index.vue') },
+  { path: '/ai-qa', name: 'SeedAsk', title: 'AI智能问答', icon: 'ep:chat-dot-round',
+    view: () => import('@/views/D0Rag/Index.vue') },
+  { path: '/business-assistants', name: 'SeedAssistants', title: '业务智能助手', icon: 'ep:briefcase',
+    access: 'assistants', description: '规划面向研发、质量和经营团队的业务助手。' },
+  { path: '/ai-capabilities', name: 'SeedCapabilities', title: 'AI能力中心', icon: 'ep:cpu',
+    access: 'capabilities', description: '规划本地模型管理、能力配置和发布。' },
+  { path: '/effect-evaluation', name: 'SeedEvaluation', title: '效果评估中心', icon: 'ep:data-analysis',
+    access: 'evaluation', description: '规划问答质量、引用准确性和使用反馈评估。' }
+] as const
+
+export function seedRouteAllowed(path: string, roles: string[]) {
+  const entry = seedNavigation.find((item) => item.path === path)
+  return !entry || !('access' in entry) || seedAccess(roles)[entry.access]
+}
+
+export const seedRoutes: AppRouteRecordRaw[] = [
+  { path: '/', redirect: '/index', name: 'SeedRoot', meta: { hidden: true } },
+  ...seedNavigation.map((entry) => ({
+    path: entry.path,
+    component: Layout,
+    name: entry.name + 'Layout',
+    meta: { title: entry.title, icon: entry.icon },
+    children: [{
+      path: '',
+      name: entry.name,
+      component: 'view' in entry ? entry.view : () => import('@/views/SeedProduct/Planned.vue'),
+      meta: { title: entry.title, icon: entry.icon, affix: entry.name === 'SeedWorkbench', noCache: true }
+    }]
+  }))
+]
