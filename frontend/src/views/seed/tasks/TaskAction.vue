@@ -24,12 +24,13 @@
    <el-button :disabled="records.length>=200" @click="records.push(blank())">添加田间记录</el-button>
   </template>
   <el-form-item v-if="task.action==='exception:handle'" label="处置方案"><el-input v-model="disposition" type="textarea"/></el-form-item>
-  <el-form-item v-if="deptField" label="后续处理部门ID"><el-input v-model="dept"/></el-form-item>
+  <el-form-item v-if="deptField" label="后续处理部门"><DepartmentSelect v-model="dept" :initiating-action="a" :target-action="routeTarget"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
   <el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">提交处理结果</el-button>
  </el-form>
 </template>
 <script setup lang="ts">
+import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
 import request from '@/config/axios'
 import type {AssistantDraft} from '../assistantHandoff'
@@ -45,6 +46,7 @@ const a=computed(()=>props.task.action)
 const supported=computed(()=>['plan:review','harvest:complete','report:review','exception:handle','exception:decide'].includes(a.value))
 const labels:Record<string,string>={approve:'通过',return:'退回',reject:'不合格隔离',retest:'重新检验',terminate:'终止批次'}
 const choices=computed(()=>a.value==='plan:review'?['approve','return']:a.value==='report:review'?['return',...(props.detail.rule_result==='PASS'?['approve']:props.detail.rule_result==='FAIL'?['reject']:[])]:a.value==='exception:decide'?['retest','terminate']:[])
+const routeTarget=computed(()=>a.value==='harvest:complete'?'processing:complete':a.value==='report:review'?(decision.value==='approve'?'receipt:confirm':decision.value==='reject'?'exception:handle':decision.value==='return'?'report:submit':''):a.value==='exception:handle'?'exception:decide':a.value==='exception:decide'&&decision.value==='retest'?'report:submit':'')
 const deptField=computed(()=>a.value==='harvest:complete'?'processingDeptId':a.value==='report:review'?'nextDeptId':a.value==='exception:handle'?'reviewerDeptId':a.value==='exception:decide'&&decision.value==='retest'?'qualityDeptId':'')
 let openedAt=performance.now(),usedAI=false
 const usage=useDraftUsage()
