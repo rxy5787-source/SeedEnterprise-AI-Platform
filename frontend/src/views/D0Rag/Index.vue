@@ -2,12 +2,26 @@
   <ContentWrap>
     <section class="rag-page">
       <h1>{{ askOnly ? 'AI智能问答' : '知识资产中心' }}</h1>
+      <template v-if="!askOnly">
+        <p class="muted">统一管理种业资料，为智能问答提供可追溯的知识来源。</p>
+        <div class="asset-stats">
+          <el-card shadow="never">可访问知识库 <h2>{{ libraries.length }}</h2></el-card>
+          <el-card shadow="never">当前库文档 <h2>{{ documents.length }}</h2></el-card>
+          <el-card shadow="never">当前库索引片段 <h2>{{ documents.reduce((sum, doc) => sum + (doc.chunks || 0), 0) }}</h2></el-card>
+        </div>
+      </template>
       <el-alert v-if="error" :title="error" type="error" role="alert" show-icon :closable="false" />
       <el-button v-if="sessionExpired" link type="primary" @click="relogin">重新登录</el-button>
 
       <form v-if="!askOnly && canManage" @submit.prevent="create">
         <label>知识库名称
           <el-input v-model.trim="name" aria-label="知识库名称" required maxlength="100" />
+        </label>
+        <label>业务分类
+          <el-select v-model="category"><el-option v-for="item in categories" :key="item" :label="item" :value="item" /></el-select>
+        </label>
+        <label>知识库说明
+          <el-input v-model.trim="description" maxlength="300" placeholder="资料范围及使用目的" />
         </label>
         <el-button native-type="submit" type="primary" :disabled="busy || !name">创建知识库</el-button>
       </form>
@@ -20,6 +34,7 @@
 
       <p v-if="!busy && libraries.length === 0 && !error">{{ canManage ? '暂无知识库，请先创建。' : '当前账号暂无可用知识库。' }}</p>
       <div v-if="selected !== undefined">
+        <p v-if="!askOnly" class="muted">{{ currentLibrary?.category || '未分类' }} · {{ currentLibrary?.description || '暂无说明' }} · 仅本人可访问</p>
         <form v-if="!askOnly && canManage" @submit.prevent="upload">
           <label>上传 UTF-8 TXT 或 Markdown（最多 64 KiB）
             <input ref="fileInput" type="file" accept=".txt,.md" :disabled="busy" required />
@@ -27,9 +42,17 @@
           <el-button native-type="submit" type="primary" :disabled="busy">上传并索引</el-button>
         </form>
         <p v-if="importStatus" role="status">{{ importStatus }}</p>
-        <ul v-if="!askOnly" aria-label="已入库文档">
-          <li v-for="doc in documents" :key="doc.id">{{ doc.name }} <el-tag type="success">已索引</el-tag></li>
-        </ul>
+        <template v-if="!askOnly">
+          <h2>文档资产</h2>
+          <el-input v-model.trim="keyword" clearable placeholder="按文件名搜索" class="asset-search" />
+          <el-table :data="filteredDocuments" empty-text="暂无匹配文档" stripe>
+            <el-table-column prop="name" label="文档名称" min-width="180" />
+            <el-table-column label="文本大小" width="110"><template #default="{ row }">{{ row.size_bytes == null ? '—' : (row.size_bytes / 1024).toFixed(1) + ' KiB' }}</template></el-table-column>
+            <el-table-column prop="chunks" label="索引片段" width="100" />
+            <el-table-column label="索引状态" width="110"><template #default="{ row }"><el-tag :type="row.chunks > 0 ? 'success' : 'info'">{{ row.chunks > 0 ? '已索引' : '未确认' }}</el-tag></template></el-table-column>
+            <el-table-column label="入库时间 (UTC)" min-width="170"><template #default="{ row }">{{ row.created_at || '历史记录' }}</template></el-table-column>
+          </el-table>
+        </template>
         <RouterLink v-if="seedProductEnabled && !askOnly" :to="{ path: '/ai-qa', query: { library: selected } }">前往 AI智能问答</RouterLink>
         <form v-else @submit.prevent="ask">
           <label class="question">问题
@@ -61,12 +84,18 @@ const user = useUserStore()
 const askOnly = computed(() => route.name === 'SeedAsk')
 const canManage = computed(() => !seedProductEnabled || seedAccess(user.getRoles || []).manageKnowledge)
 
-type Item = { id: number; name: string }
+type Item = { id: number; name: string; category?: string; description?: string; chunks?: number; size_bytes?: number; created_at?: string | null }
 type Answer = { answer: string; sources: { reference: number; number: number; name: string; excerpt: string }[] }
 const libraries = ref<Item[]>([])
 const documents = ref<Item[]>([])
 const selected = ref<number>()
 const name = ref('')
+const categories = ['未分类', '研发育种', '质量检测', '生产经营', '制度培训']
+const category = ref(categories[0])
+const description = ref('')
+const keyword = ref('')
+const currentLibrary = computed(() => libraries.value.find(item => item.id === selected.value))
+const filteredDocuments = computed(() => documents.value.filter(doc => doc.name.toLowerCase().includes(keyword.value.toLowerCase())))
 const question = ref('')
 const fileInput = ref<HTMLInputElement>()
 const activity = ref('')
@@ -145,10 +174,12 @@ function loadDocuments() {
 
 function create() {
   return run('正在创建知识库…', async () => {
-    const item = await request<{ id: number }>('', JSON.stringify({ name: name.value }), 'application/json')
+    const item = await request<{ id: number }>('', JSON.stringify({ name: name.value, category: category.value, description: description.value }), 'application/json')
     libraries.value = await request<Item[]>('')
     selected.value = item.id
     name.value = ''
+    category.value = categories[0]
+    description.value = ''
     result.value = undefined
     importStatus.value = ''
     await refreshDocuments()
@@ -187,7 +218,7 @@ onMounted(() => run('正在加载知识库…', async () => {
 </script>
 
 <style scoped>
-.rag-page { max-width: 52rem; margin: auto; color: var(--el-text-color-primary); }
+.rag-page { max-width: 76rem; margin: auto; color: var(--el-text-color-primary); }
 form { margin: 1rem 0; display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
 label { display: grid; gap: .35rem; width: min(100%, 24rem); }
 .question { width: min(100%, 36rem); }
@@ -195,4 +226,8 @@ li { margin-block: .35rem; }
 details { padding: .6rem 0; border-bottom: 1px solid var(--el-border-color); }
 summary { cursor: pointer; }
 .excerpt { white-space: pre-wrap; }
+.asset-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+.asset-stats h2 { margin: 8px 0 0; }
+.muted { color: var(--el-text-color-secondary); }
+.asset-search { max-width: 300px; margin-bottom: 12px; }
 </style>
