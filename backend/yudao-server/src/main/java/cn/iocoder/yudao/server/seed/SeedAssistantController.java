@@ -12,12 +12,13 @@ import java.util.*;
 @RequestMapping("/seed/assistant")
 public class SeedAssistantController {
  private final SeedAccess access;
+ private final SeedAssistantRuntime runtime;
  private final ObjectMapper json;
  private final SeedTaskService tasks;
  private final SeedDraftController drafts;
  private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
  private static final Map<String,String> PERMISSIONS=Map.of("production","plan:write","processing","processing:complete","field_records","harvest:complete","inspection","report:submit","receipt","receipt:confirm");
- public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks,SeedDraftController drafts){this.access=access;this.json=json;this.tasks=tasks;this.drafts=drafts;}
+ public SeedAssistantController(SeedAccess access,ObjectMapper json,SeedTaskService tasks,SeedDraftController drafts,SeedAssistantRuntime runtime){this.runtime=runtime;this.access=access;this.json=json;this.tasks=tasks;this.drafts=drafts;}
  public record Intent(String text){}
  private static final Map<String,String> GUIDANCE=Map.of(
  "production","种子生产计划编制、生产基地与品种登记操作规范",
@@ -35,7 +36,7 @@ public class SeedAssistantController {
  }
  @PostMapping("/knowledge")
  public CommonResult<Map> knowledge(@RequestBody Intent body){
-  return CommonResult.success(SeedErrors.invoke(()->{
+  return runtime.execute("knowledge",()->CommonResult.success(SeedErrors.invoke(()->{
    var actor=access.current();
    if(body==null||body.text()==null||body.text().isBlank()||body.text().length()>500)throw new IllegalArgumentException("INVALID_INPUT");
    String token=System.getenv("SEED_AI_INTERNAL_TOKEN");
@@ -55,12 +56,12 @@ public class SeedAssistantController {
     }
    }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
    catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
-  }));
+  })));
  }
  public record DraftRequest(String skill,String businessId,String taskId,String text){}
  @PostMapping("/draft")
  public CommonResult<Map> draft(@RequestBody DraftRequest body){
-  return SeedErrors.invoke(()->{
+  return runtime.execute("draft",()->SeedErrors.invoke(()->{
    if(body==null||body.skill()==null||!PERMISSIONS.containsKey(body.skill())||body.text()==null||body.text().isBlank()||body.text().length()>8000)throw new IllegalArgumentException("INVALID_INPUT");
    access.require(PERMISSIONS.get(body.skill()));
    if("production".equals(body.skill())){
@@ -76,7 +77,7 @@ public class SeedAssistantController {
     case "inspection" -> drafts.inspectionDraft(id,request);
     default -> throw new IllegalArgumentException("INVALID_INPUT");
    };
-  });
+  }));
  }
  private long positiveId(String value){
   if(value==null||!value.matches("[1-9][0-9]{0,18}"))throw new IllegalArgumentException("INVALID_INPUT");
@@ -103,9 +104,11 @@ public class SeedAssistantController {
   plan.put("instruction","请选择本人已领取的业务任务；系统不会自动领取或提交任务");
   return plan;
  }
+ @GetMapping("/executions")
+ public CommonResult<List<Map<String,Object>>> executions(){return CommonResult.success(runtime.recent());}
  @PostMapping("/plan")
  public CommonResult<Map<String,Object>> plan(@RequestBody Intent body){
-  return CommonResult.success(SeedErrors.invoke(()->{
+  return runtime.execute("plan",()->CommonResult.success(SeedErrors.invoke(()->{
    var actor=access.current();
    if(body==null||body.text()==null||body.text().isBlank()||body.text().length()>8000)throw new IllegalArgumentException("INVALID_INPUT");
    var allowed=new ArrayList<>(PERMISSIONS.entrySet().stream().filter(e->access.allows(actor,e.getValue())).map(Map.Entry::getKey).sorted().toList());
@@ -130,6 +133,6 @@ public class SeedAssistantController {
     }
    }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalArgumentException("INVALID_INPUT");}
    catch(java.io.IOException e){throw new IllegalArgumentException("INVALID_INPUT");}
-  }));
+  })));
  }
 }
