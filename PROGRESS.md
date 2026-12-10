@@ -83,3 +83,10 @@ B0–B8设计初稿已提交，非实际功能验收。B9.0迁移SQL及CI已提�
 - B9.4 88c9e868、86a23939、d7c80a51、fc75022b、82573947、fa2fca91、bb5bca26、505ba50d：标准、指标、报告、规则判定、独立审核、隔离、放行、异常处置及复检API；查询待补。
 - B9.5 7d1848b9、0bba939d：仓库、分次入库、库存余额及流水、状态流转API；查询与追溯待补。
 - 下一步：公共任务领取/查询/指派/转派接口、业务查询与追溯、计划编辑及田间记录，B9.6真实前端，再B9.7/B9.8。部门路由当前由请求指定并校验候选资格，尚需服务端配置约束；创建重放部门授权、API字段/ID契约、框架扫描、事务并发、标准适用性等仍需修正或验证。所有本节代码未正式编译或验收，不宣称通过；B10统一测试。未修改main及用户本地数据库。
+
+
+## B9.6 development checkpoint — 2026-12-11
+- Task APIs, resource queries, trace, plan edit and harvest field records: source committed.
+- Frontend API and workbench b1220f93 / 62fe5ea9; production ca11f128; processing eaa4a9ca; quality d0d458da; warehouse 4ed0c43; task actions e4ee42fb / 51575c10; inspection 37f5692 / 88ae4272; trace 16390974; role navigation 7a33e73d / 4a777199.
+- All nine B9.6 frontend work items have initial source implementations, not acceptance completion. No formal build/runtime acceptance performed per GOAL.md.
+- Remaining integration: department selector and server routing policy, dispatcher UI, direct task links for processing/receipt, granular action visibility, exact DTO/schema/source consistency, trace permissions and stock ledger, role assignment and route guard verification. Continue B9.7 AI integration and B9.8 integration before B10 formal acceptance. Main and local database unchanged.
