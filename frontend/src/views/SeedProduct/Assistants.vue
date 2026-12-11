@@ -33,7 +33,6 @@
           <div v-if="section.rows.length" class="metric-grid"><div v-for="m in metrics(section.resource,section.rows)" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div>
           <el-alert v-for="note in observations(section.resource,section.rows)" :key="note" :title="note" type="warning" :closable="false" class="mb-2"/>
           <el-table :data="section.rows" empty-text="授权范围内暂无记录"><el-table-column v-for="field in section.fields" :key="field.key" :label="field.label" min-width="120"><template #default="{row}">{{row[field.key] ?? "—"}}</template></el-table-column></el-table>
-          <p v-if="section.resource==='processing-batches'">本页加工损耗率：{{lossRate(section.rows)}}</p>
         </template>
         <p class="text-gray-500">来源：业务数据库授权查询接口。以上为结构化查询与计算，不是模型推断。</p>
       </SeedPanel>
@@ -76,7 +75,9 @@ const inventory=section('inventory','库存',['inventory:read'],{warehouse_name:
 const sections:Record<string,Section[]>={research:[plans],production:[plans,harvest,processing],quality:[reports],operations:[processing,inventory]}
 const snapshots=ref<(Section&{rows:BusinessRow[];more:boolean})[]>([])
 function lossRate(rows:BusinessRow[]){
- if(!rows.length||new Set(rows.map(r=>r.unit)).size!==1||rows.some(r=>r.input_qty==null||r.loss_qty==null))return '数据不足'
+ if(!rows.length||new Set(rows.map(r=>r.unit)).size!==1||rows.some(r=>!String(r.unit??'').trim()))return '数据不足'
+ const validQuantity=(v:unknown)=> (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))&&Number(v)>=0
+ if(rows.some(r=>!validQuantity(r.input_qty)||!validQuantity(r.loss_qty)||Number(r.loss_qty)>Number(r.input_qty)))return '数据异常，需核对'
  const input=rows.reduce((s,r)=>s+Number(r.input_qty),0),loss=rows.reduce((s,r)=>s+Number(r.loss_qty),0)
  return Number.isFinite(input)&&Number.isFinite(loss)&&input>0?(100*loss/input).toFixed(2)+'%':'数据不足'
 }
