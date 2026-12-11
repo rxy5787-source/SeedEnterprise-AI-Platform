@@ -6,6 +6,7 @@
   <el-button @click="reload">刷新</el-button>
   <el-button v-if="tab==='warehouses'&&can('seed_warehouse_manager','warehouse:write')" type="primary" @click="openWarehouse">新增仓库</el-button>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
+    <el-alert v-if="completion" :title="completion" type="success" show-icon @close="completion=''"/>
   <p v-if="tab==='stock-transactions'">流水为只读历史记录，变化后余额不代表当前库存；当前数量请查看库存批次。</p>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
@@ -67,6 +68,7 @@ const columns:Record<string,string[][]>={
  inventory:[['warehouse_name','仓库名称'],['processing_batch_no','加工批次编号'],['on_hand','在库量（kg）'],['reserved','预留量（kg）'],['status','状态']]
 }
 const tab=ref('releases'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null),loading=ref(false),error=ref('')
+const completion=ref('')
 const visible=ref(false),saving=ref(false),formError=ref(''),mode=ref<'warehouse'|'receipt'>('warehouse')
 const warehouse=ref({code:'',name:'',address:''}),receipt=ref({taskId:'',warehouseId:'',receiptNo:'',qty:''})
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),warehouses=ref<BusinessRow[]>([])
@@ -157,7 +159,7 @@ async function save(){
  }
  const payload=JSON.stringify([path,data]);if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{const receiptId=await businessWrite(path,data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(mode.value==='receipt'&&openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing/receipt',data:{receiptId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}if(mode.value==='receipt'&&usageId.value&&Object.keys(applied).length){try{await recordUsage('CONFIRMED')}catch{ElMessage.warning('业务已保存，但AI使用反馈未记录')}}visible.value=false;ElMessage.success('保存成功');reload()}
+ try{const receiptId=await businessWrite(path,data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(mode.value==='receipt'&&openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing/receipt',data:{receiptId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}if(mode.value==='receipt'&&usageId.value&&Object.keys(applied).length){try{await recordUsage('CONFIRMED')}catch{ElMessage.warning('业务已保存，但AI使用反馈未记录')}}visible.value=false;completion.value=mode.value==='receipt'?'入库登记已保存，请在库存或入库记录中核对实际数量及剩余待入库量。':'仓库信息已保存，请在仓库列表核对。';ElMessage.success('保存成功');reload()}
  catch{formError.value='保存失败，请检查权限及业务版本；相同内容重试沿用请求编号。'}
  finally{saving.value=false}
 }
