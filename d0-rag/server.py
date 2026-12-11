@@ -174,12 +174,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(405, "仅支持 POST")
             payload = json.loads(self.body(8192))
             scenarios = {
-                "research": ("plans",),
+                "research": ("varieties", "sites", "plans"),
                 "production": ("plans", "production-batches", "processing-batches"),
                 "quality": ("reports",),
                 "operations": ("processing-batches", "inventory"),
             }
             fields = {
+                "varieties": ("code", "name", "crop", "status"),
+                "sites": ("code", "name", "status"),
                 "plans": ("plan_no", "variety_name", "site_name", "planned_qty", "unit", "status"),
                 "production-batches": ("batch_no", "harvest_qty", "remaining_qty", "unit"),
                 "processing-batches": ("batch_no", "input_qty", "output_qty", "loss_qty", "loss_reason", "unit"),
@@ -193,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(400, "请选择有效场景并输入问题")
             target = payload.get("target")
             if target is not None:
-                if not isinstance(target, dict) or not isinstance(target.get("resource"), str) or target["resource"] not in scenarios[scenario] or not isinstance(target.get("id"), str) or not target["id"].isascii() or not target["id"].isdigit() or not 1 <= len(target["id"]) <= 19 or not 0 < int(target["id"]) <= 9223372036854775807:
+                if not isinstance(target, dict) or not isinstance(target.get("resource"), str) or target["resource"] not in scenarios[scenario] or target["resource"] in ("varieties", "sites") or not isinstance(target.get("id"), str) or not target["id"].isascii() or not target["id"].isdigit() or not 1 <= len(target["id"]) <= 19 or not 0 < int(target["id"]) <= 9223372036854775807:
                     raise Problem(400, "无效的目标业务记录")
             headers = {"Authorization": self.headers["Authorization"], "tenant-id": self.headers["tenant-id"]}
             sources, unavailable = [], []
@@ -210,6 +212,11 @@ class Handler(BaseHTTPRequestHandler):
                         unavailable.append(resource)
                         continue
                     rows = [page]
+                elif resource in ("varieties", "sites"):
+                    if not isinstance(page, list):
+                        unavailable.append(resource)
+                        continue
+                    rows = page[:20]
                 else:
                     if not isinstance(page, dict) or not isinstance(page.get("items"), list):
                         unavailable.append(resource)
