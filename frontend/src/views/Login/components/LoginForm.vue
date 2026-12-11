@@ -26,6 +26,14 @@
           />
         </el-form-item>
       </el-col>
+      <el-col v-if="hrDemo" :span="24" class="px-10px">
+        <el-form-item label="演示岗位快捷选择（仅本地演示）">
+          <el-select class="w-full" :disabled="loginLoading" placeholder="选择岗位，自动填写账号" @change="selectDemoAccount">
+            <el-option v-for="item in demoAccounts" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+          <p class="text-12px text-gray-500">选择岗位后，请输入演示密码并登录。</p>
+        </el-form-item>
+      </el-col>
       <el-col :span="24" class="px-10px">
         <el-form-item prop="username">
           <el-input
@@ -154,6 +162,8 @@ const verify = ref()
 const captchaType = ref('blockPuzzle') // blockPuzzle 滑块 clickWord 点击文字 pictureWord 文字验证码
 
 const seedMode = import.meta.env.VITE_SEED_PRODUCT !== 'false'
+const hrDemo = seedMode && import.meta.env.VITE_SEED_HR_DEMO === 'true' && ['localhost','127.0.0.1'].includes(location.hostname)
+const demoAccounts = [{label:'只读演示',value:'b0demo'},{label:'研发人员',value:'b0qard'},{label:'生产人员',value:'b0qaprod'},{label:'生产审核员',value:'b0qaprodrev'},{label:'加工人员',value:'b0qaprocess'},{label:'质检人员',value:'b0qaquality'},{label:'质量审核员',value:'b0qaqualityrev'},{label:'仓储人员',value:'b0qawh'},{label:'仓库管理员',value:'b0qawhmgr'},{label:'业务调度员',value:'b0qadispatch'},{label:'知识管理员',value:'hrknowledge'}]
 const getShow = computed(() => unref(getLoginState) === LoginStateEnum.LOGIN)
 
 const LoginRules = {
@@ -173,6 +183,14 @@ const loginData = reactive({
     rememberMe: true // 默认记录我。如果不需要，可手动修改
   }
 })
+
+function selectDemoAccount(value: string) {
+  if (!hrDemo || loginLoading.value || !demoAccounts.some(item => item.value === value)) return
+  loginData.loginForm.username = value
+  loginData.loginForm.password = ''
+  loginData.loginForm.tenantName = '种业企业'
+  loginData.loginForm.rememberMe = false
+}
 
 const socialList = [
   { icon: 'ant-design:wechat-filled', type: 30 },
