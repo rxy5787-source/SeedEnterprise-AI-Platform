@@ -30,6 +30,17 @@
           <div v-for="m in overview" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div>
         </div>
         <p v-if="!dataBusy" class="text-gray-500">{{ profiles[active].scope }}</p>
+        <div v-if="!dataBusy && snapshots.length" class="diagnostic">
+          <h3>业务记录核查</h3>
+          <p class="text-gray-500">规则自动检查已读取记录，不依赖模型；未发现问题不代表全量数据正常。</p>
+          <el-empty v-if="!findings.length" description="已读取记录未触发当前核查规则" :image-size="60"/>
+          <el-table v-else :data="findings" row-key="key">
+            <el-table-column prop="resource" label="来源" min-width="100"/>
+            <el-table-column prop="record" label="记录编号" min-width="130"/>
+            <el-table-column prop="reason" label="待核对事项" min-width="220"/>
+            <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="analysisBusy" @click="runSpecialty('请核对'+row.resource+'记录 '+row.record+'：'+row.reason+'。仅依据实际授权记录回答。')">AI分析</el-button></template></el-table-column>
+          </el-table>
+        </div>
         <template v-for="section in snapshots" :key="section.resource">
           <h3>{{section.label}}（本页 {{section.rows.length}} 条{{section.more ? "，还有更多" : ""}}）</h3>
           <div v-if="section.rows.length" class="metric-grid"><div v-for="m in metrics(section.resource,section.rows)" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div>
@@ -124,6 +135,36 @@ function metrics(resource:string,rows:BusinessRow[]){
  }
  return result
 }
+const findings=computed(()=>{
+ const out:{key:string;resource:string;record:string;reason:string}[]=[]
+ const quantity=(v:unknown)=> (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))&&Number(v)>=0
+ for(const section of snapshots.value)for(const row of section.rows){
+  const record=String(row.batch_no??row.plan_no??row.report_no??row.id)
+  const add=(reason:string)=>out.push({key:section.resource+':'+String(row.id)+':'+reason,resource:section.label,record,reason})
+  if(section.resource==='plans'){
+   if(active.value==='production'&&row.status==='PENDING_REVIEW')add('计划待审批，请核对审批进度')
+   if(!String(row.variety_name??'').trim()||!String(row.site_name??'').trim())add('品种或基地名称缺失')
+  }
+  if(section.resource==='production-batches'){
+   if(!quantity(row.harvest_qty)||!quantity(row.remaining_qty))add('收获量或剩余量缺失或异常')
+   else if(Number(row.remaining_qty)>Number(row.harvest_qty))add('剩余量超过收获量')
+  }
+  if(section.resource==='processing-batches'){
+   if(![row.input_qty,row.output_qty,row.loss_qty].every(quantity))add('投入、产出或损耗数量缺失或异常')
+   else if(Math.abs(Number(row.input_qty)-Number(row.output_qty)-Number(row.loss_qty))>0.000001)add('投入量与产出量加损耗量不一致')
+   if(quantity(row.loss_qty)&&Number(row.loss_qty)>0&&!String(row.loss_reason??'').trim())add('存在损耗但未记录原因')
+  }
+  if(section.resource==='reports'){
+   if(!String(row.rule_result??'').trim())add('规则判定缺失')
+   if(!String(row.sample_no??'').trim())add('样品编号缺失')
+  }
+  if(section.resource==='inventory'){
+   if(!quantity(row.on_hand)||!quantity(row.reserved))add('库存或预留数量缺失或异常')
+   else if(Number(row.reserved)>Number(row.on_hand))add('预留量超过现存量')
+  }
+ }
+ return out
+})
 function observations(resource:string,rows:BusinessRow[]){
  const notes:string[]=[]
  if(resource==='plans'&&rows.some(r=>r.status==='PENDING_REVIEW'))notes.push('本页存在待审批计划，请关注审批进度。')
