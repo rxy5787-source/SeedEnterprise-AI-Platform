@@ -1,8 +1,8 @@
 <template>
- <el-form v-if="supported" label-position="top">
+ <el-form v-if="supported" label-position="top" :disabled="saving" @submit.prevent>
   <h3>办理任务</h3>
   <el-form-item v-if="choices.length" label="处理决定"><el-select v-model="decision"><el-option v-for="c in choices" :key="c" :value="c" :label="labels[c]"/></el-select></el-form-item>
-  <el-form-item v-if="choices.length" label="处理意见"><el-input v-model="reason" type="textarea"/></el-form-item>
+  <el-form-item v-if="choices.length" label="处理意见"><el-input v-model="reason" type="textarea" maxlength="1000"/></el-form-item>
   <template v-if="task.action==='harvest:complete'">
    <el-form-item label="收获批次编号"><el-input v-model="batchNo" maxlength="64"/></el-form-item>
    <el-form-item label="收获数量（kg）"><el-input v-model="quantity"/></el-form-item>
@@ -23,10 +23,10 @@
    </div>
    <el-button :disabled="records.length>=200" @click="records.push(blank())">添加田间记录</el-button>
   </template>
-  <el-form-item v-if="task.action==='exception:handle'" label="处置方案"><el-input v-model="disposition" type="textarea"/></el-form-item>
+  <el-form-item v-if="task.action==='exception:handle'" label="处置方案"><el-input v-model="disposition" type="textarea" maxlength="4000"/></el-form-item>
   <el-form-item v-if="deptField" label="后续处理部门"><DepartmentSelect v-model="dept" :initiating-action="a" :target-action="routeTarget"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
-  <el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)||(!!deptField&&!dept)" @click="save">提交处理结果</el-button>
+  <el-button type="primary" :loading="saving" :disabled="saving||task.status!=='CLAIMED'||aiLoading||(aiApplied&&!aiConfirmed)||(!!deptField&&!dept)" @click="save">提交处理结果</el-button>
  </el-form>
 </template>
 <script setup lang="ts">
@@ -95,11 +95,13 @@ function applyDraft(draft:AssistantDraft){
   aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...warnings,...similar,...(draft.missing||[]),...(draft.issues||[])].join('；')
 }
 onMounted(()=>{if(a.value==='harvest:complete'&&props.task.status==='CLAIMED'&&props.assistantDraft)applyDraft(props.assistantDraft)})
-let previous='',key=''
+let previous='',key='',completedTask=''
+watch(()=>props.task.id,()=>{previous='';key='';completedTask=''})
 async function save(){
- if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
+ if(saving.value||completedTask===props.task.id||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
  error.value=''
  const t=props.task,d=decision.value
+ if(reason.value.trim().length>1000||disposition.value.trim().length>4000){error.value='处理意见或处置方案超过长度限制';return}
  if(t.status!=='CLAIMED'||props.detail.version===undefined||(choices.value.length&&!choices.value.includes(d))||(['return','reject','retest','terminate'].includes(d)&&!reason.value.trim())||(deptField.value&&!/^[1-9]\d*$/.test(dept.value))){error.value='请检查决定、处理意见、部门和业务版本';return}
  const data:Record<string,unknown>={expectedVersion:props.detail.version,taskId:t.id,taskVersion:t.version}
  let path=''
@@ -109,15 +111,15 @@ async function save(){
  case 'exception:handle':if(!disposition.value.trim()){error.value='请填写处置方案';return}path='exceptions/'+t.biz_id+'/handle';data.disposition=disposition.value;break
  case 'exception:decide':path='exceptions/'+t.biz_id+'/decide';Object.assign(data,{decision:d,reason:reason.value,qualityDeptId:'0'});break
  case 'harvest:complete':
-  if(!batchNo.value.trim()||!/^\d{1,15}(\.\d{1,3})?$/.test(quantity.value)||Number(quantity.value)<=0||!harvestDate.value||harvestDate.value>today()||!records.value.length||records.value.some(r=>!r.recordType.trim()||!r.occurredAt||r.occurredAt.slice(0,10)>harvestDate.value||!r.description.trim())){error.value='请检查批次编号、正数收获数量、非未来收获日期，以及每条田间记录的类型、时间和实际活动描述；记录日期不得晚于收获日期';return}
+  if(!batchNo.value.trim()||batchNo.value.trim().length>64||records.value.length>200||!/^\d{1,15}(\.\d{1,3})?$/.test(quantity.value)||Number(quantity.value)<=0||!harvestDate.value||harvestDate.value>today()||!records.value.length||records.value.some(r=>!r.recordType.trim()||!r.occurredAt||r.occurredAt.slice(0,10)>harvestDate.value||!r.description.trim())){error.value='请检查批次编号、正数收获数量、非未来收获日期，以及每条田间记录的类型、时间和实际活动描述；记录日期不得晚于收获日期';return}
   const signatures=records.value.map(r=>JSON.stringify([r.recordType.trim(),r.occurredAt,r.description.trim()]));if(new Set(signatures).size!==signatures.length){error.value='存在完全重复的田间记录，请移除后再提交';return}
-  path='plans/'+t.biz_id+'/harvest';Object.assign(data,{batchNo:batchNo.value,quantity:quantity.value,harvestDate:harvestDate.value,fieldRecords:records.value});if(assistantExecutionId.value){data.draftExecutionId=assistantExecutionId.value;data.draftRowMapping=tracked.map(t=>records.value.findIndex(row=>row===t.row))}break
+  path='plans/'+t.biz_id+'/harvest';Object.assign(data,{batchNo:batchNo.value.trim(),quantity:quantity.value,harvestDate:harvestDate.value,fieldRecords:records.value});if(assistantExecutionId.value){data.draftExecutionId=assistantExecutionId.value;data.draftRowMapping=tracked.map(t=>records.value.findIndex(row=>row===t.row))}break
  default:return
  }
  if(deptField.value)data[deptField.value]=dept.value
  const payload=JSON.stringify([path,data]);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
  saving.value=true
- try{const final=finalFields();const recordId=await businessWrite(path,data,key);if(t.action==='harvest:complete'){await recordTiming(recordId)}try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查权限及版本；相同内容重试沿用请求编号。'}finally{saving.value=false}
+ try{const final=finalFields();const recordId=await businessWrite(path,data,key);completedTask=t.id;if(t.action==='harvest:complete'){await recordTiming(recordId)}try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查权限及版本；相同内容重试沿用请求编号。'}finally{saving.value=false}
 }
 async function recordTiming(recordId:string){
  const elapsedMs=Math.round(performance.now()-openedAt)
