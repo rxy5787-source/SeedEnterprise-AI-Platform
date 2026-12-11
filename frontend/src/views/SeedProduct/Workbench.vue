@@ -9,8 +9,11 @@
           <el-card v-for="group in taskGroups" :key="group.scope" shadow="never">
             <h2>{{ group.title }}</h2>
             <p v-if="!group.rows.length">{{ loading ? '正在读取' : taskError ? '暂无法确认任务' : '本页暂无任务' }}</p>
-            <p v-for="task in group.rows.slice(0,5)" :key="task.id">{{ actionNames[task.action] || task.action }} · 任务 {{ task.id }}</p>
-            <RouterLink to="/seed/tasks">进入业务待办 →</RouterLink>
+            <div v-for="task in group.rows.slice(0,5)" :key="task.id" class="task-row">
+              <span>{{ actionNames[task.action] || task.action }} · 任务 {{ task.id }}</span>
+              <RouterLink :to="{path:'/seed/tasks',query:{taskId:task.id,scope:group.scope}}">{{ group.scope==='available'?'查看并领取':'继续办理' }} →</RouterLink>
+            </div>
+            <RouterLink :to="{path:'/seed/tasks',query:{scope:group.scope}}">查看全部 →</RouterLink>
           </el-card>
         </div>
         <p class="muted">仅展示当前账号授权的首批任务，每组最多展示5条，不代表全部待办数量。</p>
@@ -101,6 +104,7 @@ const entries = computed(() => [
 </script>
 <style scoped>
 .workspace { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:16px; }
+.task-row { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; padding:10px 0; border-bottom:1px solid var(--el-border-color-lighter); }
 .tile-icon { color:var(--el-color-primary); }
 h2 { font-size:17px; margin:12px 0; }
 p { color:var(--el-text-color-secondary); line-height:1.7; }
