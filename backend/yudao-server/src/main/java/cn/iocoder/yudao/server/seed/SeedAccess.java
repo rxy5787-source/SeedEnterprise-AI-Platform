@@ -24,7 +24,8 @@ public class SeedAccess {
         "seed_quality_reviewer", Set.of("report:review","exception:decide","standard:write","standard:activate"),
         "seed_warehouse_operator", Set.of("receipt:confirm","inventory:read"),
         "seed_warehouse_manager", Set.of("warehouse:write","inventory:read"),
-        "seed_business_dispatcher", Set.of("task:assign","task:transfer")
+        "seed_business_dispatcher", Set.of("task:assign","task:transfer"),
+        "seed_demo_viewer", Set.of("demo:read")
     );
     public SeedAccess(PermissionService permissions, AdminUserService users) {
         this.permissions = permissions;
