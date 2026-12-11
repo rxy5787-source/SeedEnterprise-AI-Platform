@@ -59,7 +59,7 @@ const hideSetting = import.meta.env.VITE_HIDE_GLOBAL_SETTING === 'true'
 // 是否是移动端
 const mobile = computed(() => appStore.getMobile)
 
-// 种业单企业模式不展示跨租户访问入口；通用后台模式仍遵循原有权限
+// 种业产品默认使用登录租户；仅非种业模式保留授权的跨租户入口
 const hasTenantVisitPermission = computed(
   () =>
     import.meta.env.VITE_SEED_PRODUCT === 'false' &&
