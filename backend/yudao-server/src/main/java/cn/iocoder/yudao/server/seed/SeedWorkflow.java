@@ -11,9 +11,11 @@ import java.util.Objects;
 public class SeedWorkflow {
     private final JdbcTemplate jdbc;
     private final SeedAccess access;
-    public SeedWorkflow(JdbcTemplate jdbc, SeedAccess access) {
+    private final SeedTaskNotice notices;
+    public SeedWorkflow(JdbcTemplate jdbc, SeedAccess access, SeedTaskNotice notices) {
         this.jdbc = jdbc;
         this.access = access;
+        this.notices = notices;
     }
     private void requireTransaction() {
         if (!TransactionSynchronizationManager.isActualTransactionActive())
@@ -49,6 +51,8 @@ public class SeedWorkflow {
             FROM seed_state_history WHERE tenant_id=? AND id=?
             """,Long.toString(actor.userId()),type,id,action,role,candidateDept,actor.tenantId(),event);
         if(n!=1) throw new IllegalStateException("Missing workflow event");
+        Long taskId = jdbc.queryForObject("SELECT id FROM seed_task WHERE tenant_id=? AND source_event_id=? AND action=? AND biz_type=? AND biz_id=?", Long.class, actor.tenantId(),event,action,type,id);
+        if(taskId != null) notices.afterCommit(actor.tenantId(),taskId);
     }
     public void claim(long taskId,int version) {
         requireTransaction();
