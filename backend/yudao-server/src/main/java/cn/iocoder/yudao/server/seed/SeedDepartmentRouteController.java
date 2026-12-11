@@ -16,8 +16,9 @@ public class SeedDepartmentRouteController {
  "exception:handle",Set.of("exception:decide"),"exception:decide",Set.of("report:submit"));
  private static final Map<String,String> TARGET_ROLES=Map.of("plan:review","seed_production_reviewer","harvest:complete","seed_production_operator","processing:complete","seed_processing_operator","report:submit","seed_quality_operator","report:review","seed_quality_reviewer","receipt:confirm","seed_warehouse_operator","exception:handle","seed_quality_operator","exception:decide","seed_quality_reviewer");
  private boolean eligible(long tenant,long dept,String action){
-  String role=TARGET_ROLES.get(action);
+  String role="plan:submit".equals(action)?"seed_production_operator":TARGET_ROLES.get(action);
   if(role==null)return false;
+  if(jdbc.queryForObject("SELECT COUNT(*) FROM system_dept WHERE tenant_id=? AND id=? AND deleted=0 AND status=0",Integer.class,tenant,dept)!=1)return false;
   return jdbc.queryForList("SELECT id FROM system_users WHERE tenant_id=? AND dept_id=? AND status=0 AND deleted=0",Long.class,tenant,dept).stream().anyMatch(id->access.eligible(id,tenant,dept,role,action));
  }
  @GetMapping("/eligible-departments")
@@ -34,8 +35,7 @@ public class SeedDepartmentRouteController {
   List<Suggestion> result=new ArrayList<>();
   for(var edge:new TreeMap<>(EDGES).entrySet()){
    String s=edge.getKey();
-   if(!eligible(a.tenantId(),a.deptId(),s) && !"plan:submit".equals(s))continue;
-   if("plan:submit".equals(s)&&!jdbc.queryForList("SELECT id FROM system_users WHERE tenant_id=? AND dept_id=? AND status=0 AND deleted=0",Long.class,a.tenantId(),a.deptId()).stream().anyMatch(id->access.eligible(id,a.tenantId(),a.deptId(),"seed_production_operator",s)))continue;
+   if(!eligible(a.tenantId(),a.deptId(),s))continue;
    for(String t:new TreeSet<>(edge.getValue())){
     if(jdbc.queryForObject("SELECT COUNT(*) FROM seed_department_route WHERE tenant_id=? AND source_dept_id=? AND initiating_action=? AND target_action=?",Integer.class,a.tenantId(),a.deptId(),s,t)>0){result.add(new Suggestion(s,t,null,null,"EXISTING"));continue;}
     var candidates=depts.stream().filter(d->eligible(a.tenantId(),Long.parseLong(d.get("id").toString()),t)).toList();
@@ -76,7 +76,8 @@ public class SeedDepartmentRouteController {
   return SeedErrors.invoke(()->{
    var a=access.require("task:assign");
    if(b==null||b.initiatingAction()==null||b.targetAction()==null||!EDGES.getOrDefault(b.initiatingAction(),Set.of()).contains(b.targetAction())||b.targetDeptId()<=0)throw new IllegalArgumentException("INVALID_INPUT");
-   if(jdbc.queryForObject("SELECT COUNT(*) FROM system_dept WHERE tenant_id=? AND id=? AND deleted=0 AND status=0",Integer.class,a.tenantId(),b.targetDeptId())!=1)throw new IllegalArgumentException("INVALID_INPUT");
+   if(b.enabled() && (!eligible(a.tenantId(),a.deptId(),b.initiatingAction()) || !eligible(a.tenantId(),b.targetDeptId(),b.targetAction())))throw new IllegalArgumentException("INVALID_INPUT");
+   if(!b.enabled() && jdbc.queryForObject("SELECT COUNT(*) FROM seed_department_route WHERE tenant_id=? AND source_dept_id=? AND initiating_action=? AND target_action=? AND target_dept_id=?",Integer.class,a.tenantId(),a.deptId(),b.initiatingAction(),b.targetAction(),b.targetDeptId())!=1)throw new IllegalArgumentException("INVALID_INPUT");
    jdbc.update("INSERT INTO seed_department_route(tenant_id,source_dept_id,initiating_action,target_action,target_dept_id,enabled) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)",a.tenantId(),a.deptId(),b.initiatingAction(),b.targetAction(),b.targetDeptId(),b.enabled()?1:0);
    return CommonResult.success(true);
   });
