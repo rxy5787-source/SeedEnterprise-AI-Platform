@@ -1,7 +1,11 @@
 <template>
  <ContentWrap>
+  <div class="work-assistant">
   <h2>AI工作助手</h2>
   <p>描述业务需求，选择真实任务，生成待人工确认的草稿。不会自动提交业务。</p>
+  <div class="work-flow"><span>01 描述需求</span><span>02 确认业务与任务</span><span>03 生成并核对草稿</span></div>
+  <section class="work-input">
+  <h3>今天需要办理什么业务？</h3>
   <el-input v-model="question" type="textarea" :rows="4" maxlength="8000" :disabled="busy" placeholder="例如：登记加工记录，投入500公斤，产出480公斤"/>
   <div>
    <label>导入业务资料（单文件，最大8MB） <input type="file" accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.txt,.csv,.tsv" :disabled="busy" @change="importDocument"/></label>
@@ -9,7 +13,8 @@
   </div>
   <el-button type="primary" :loading="busy" :disabled="!question.trim()" @click="identify">识别工作需求</el-button>
   <el-button :loading="busy" :disabled="!question.trim()||question.length>500" @click="searchKnowledge">检索企业知识</el-button>
-  <section v-if="knowledge">
+  </section>
+  <section v-if="knowledge" class="work-result">
    <h3>企业知识回答</h3>
    <p style="white-space:pre-wrap">{{knowledge.answer}}</p>
    <p v-if="!knowledge.evidence.length">未找到相关证据，请调整关键词或联系知识库管理员。</p>
@@ -32,6 +37,7 @@
     <p v-if="knowledgeRated">评价已记录</p><p v-if="knowledgeRatingError">{{knowledgeRatingError}}</p>
    </div>
   </section>
+  <details class="work-tools"><summary>历史工作、运行统计与辅助工具</summary><div class="work-tool-buttons">
   <el-button :disabled="busy" @click="loadKnowledgeMetrics">知识回答评价统计</el-button>
   <el-dialog v-model="knowledgeMetricsVisible" title="最近7天知识回答评价">
    <el-alert v-if="knowledgeMetricsError" :title="knowledgeMetricsError" type="warning" :closable="false"/>
@@ -126,7 +132,9 @@
   </el-dialog>
   <el-button :disabled="busy||sessionBusy" @click="reset">重新开始</el-button>
   <el-button :disabled="busy" @click="showStats=!showStats">业务统计</el-button>
+  </div>
   <StatisticsPanel v-if="showStats" :allowed-kinds="['production','processing','quality','receipt']"/>
+  </details>
   <el-alert v-if="phase!=='idle'" :title="phaseLabels[phase]+' · 本次工作已调用 '+calls+' / 20 次接口'" type="info" :closable="false"/>
   <el-button v-if="failed && !busy && calls<20 && retryAction" @click="retry">重试失败步骤</el-button>
   <el-alert v-if="notice" :title="notice" type="info" :closable="false"/>
@@ -163,7 +171,7 @@
    </template>
   </section>
   <template v-if="draft">
-   <h3>待确认草稿</h3>
+   <h3>03 · 待确认草稿</h3>
    <el-button :disabled="busy" @click="showDraftVersions=!showDraftVersions">本次工作草稿版本（{{draftVersions.length}}）</el-button>
    <section v-if="showDraftVersions">
     <el-select v-model="compareVersion" placeholder="选择历史版本">
@@ -193,6 +201,7 @@
    <el-button :loading="busy" :disabled="!supplement.trim()" @click="refine">补充并重新生成</el-button>
    <el-button :disabled="busy" @click="openBusiness">前往业务表单核对</el-button>
   </template>
+ </div>
  </ContentWrap>
 </template>
 <script setup lang="ts">
@@ -430,3 +439,14 @@ function refine(){const combined=question.value+'\n补充或更正：'+supplemen
 function openBusiness(){if(draft.value&&['production','processing','receipt','field_records','inspection'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
 onBeforeUnmount(()=>{snapshotEpoch++;snapshotDetail.value=undefined;snapshotRows.value=[];epoch++;historyEpoch++;history.value=[]})
 </script>
+
+<style scoped>
+.work-assistant { max-width: 1200px; margin: 0 auto; }
+.work-flow { display:flex; flex-wrap:wrap; gap:12px; margin:20px 0; }
+.work-flow span { flex:1; min-width:150px; padding:14px; border-radius:8px; background:var(--el-fill-color-light); color:var(--el-text-color-primary); }
+.work-input,.work-result,.work-tools { border:1px solid var(--el-border-color-light); border-radius:12px; padding:20px; margin:16px 0; }
+.work-input > div { margin:12px 0; }
+.work-tools summary { cursor:pointer; font-weight:600; }
+.work-tool-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.work-tool-buttons :deep(.el-button) { margin-left:0; }
+</style>
