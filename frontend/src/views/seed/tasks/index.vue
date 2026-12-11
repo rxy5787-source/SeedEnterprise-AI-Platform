@@ -18,7 +18,7 @@
       <el-table-column label="业务任务" min-width="160">
         <template #default="{ row }">{{ labels[row.action] || row.action }}</template>
       </el-table-column>
-      <el-table-column prop="biz_id" label="关联记录编号" min-width="130" />
+      <el-table-column label="业务编号 / 关联记录" min-width="180"><template #default="{row}">{{ row.business_no || ('关联记录 ' + row.biz_id) }}</template></el-table-column>
       <el-table-column label="创建时间" min-width="160"><template #default="{row}">{{formatValue("create_time",row.create_time)}}</template></el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">{{ states[row.status] || row.status }}</template>
