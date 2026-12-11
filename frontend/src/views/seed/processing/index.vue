@@ -13,7 +13,7 @@
       <template v-if="tab==='production-batches'">
         <el-table-column prop="harvest_qty" label="收获量（kg）"/>
         <el-table-column prop="remaining_qty" label="剩余原料（kg）"/>
-        <el-table-column prop="harvest_date" label="收获日期"/>
+        <el-table-column prop="harvest_date" label="收获日期"><template #default="{row}">{{displayBusinessValue("harvest_date",row.harvest_date)}}</template></el-table-column>
       </template>
       <template v-else>
         <el-table-column prop="input_qty" label="投入（kg）"/>
@@ -21,7 +21,7 @@
         <el-table-column prop="loss_qty" label="损耗（kg）"/>
         <el-table-column prop="loss_reason" label="损耗原因"/>
       </template>
-      <el-table-column prop="status" label="状态"/>
+      <el-table-column prop="status" label="状态"><template #default="{row}">{{displayBusinessValue("status",row.status)}}</template></el-table-column>
       <el-table-column label="操作" width="140">
         <template #default="{row}">
           <el-button v-if="tab==='production-batches' && row.status==='AVAILABLE'" link type="primary" @click="open(row)">加工登记</el-button>
@@ -58,6 +58,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import {displayBusinessValue} from '../businessDisplay'
 import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
 import {takeDraft,type AssistantDraft} from '../assistantHandoff'
