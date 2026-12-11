@@ -18,7 +18,7 @@
   <el-drawer v-model="drawer" title="质量业务详情" size="min(760px,95%)">
    <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"/>
    <el-descriptions v-loading="detailLoading" :column="1" border>
-    <el-descriptions-item v-for="(v,k) in detailFields" :key="k" :label="String(k)">{{displayBusinessValue(String(k),v)}}</el-descriptions-item>
+    <el-descriptions-item v-for="(v,k) in detailFields" :key="k" :label="businessFieldLabel(String(k))">{{displayBusinessValue(String(k),v)}}</el-descriptions-item>
    </el-descriptions>
    <el-table v-if="items.length" :data="items">
     <el-table-column v-for="k in itemKeys" :key="k" :prop="k" :label="itemLabels[k]||k"/>
@@ -56,7 +56,7 @@
 import {useUserStore} from '@/store/modules/user'
 const user=useUserStore()
 const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
-import {displayBusinessValue} from '../businessDisplay'
+import {displayBusinessValue,businessFieldLabel} from '../businessDisplay'
 import AnalysisPanel from './AnalysisPanel.vue'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
