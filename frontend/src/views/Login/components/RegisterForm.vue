@@ -105,6 +105,8 @@ import { LoginStateEnum, resolveLoginRedirect, useLoginState, useFormValid } fro
 defineOptions({ name: 'RegisterForm' })
 
 const { t } = useI18n()
+const message = useMessage()
+const seedMode = import.meta.env.VITE_SEED_PRODUCT !== 'false'
 const iconHouse = useIcon({ icon: 'ep:house' })
 const iconAvatar = useIcon({ icon: 'ep:avatar' })
 const iconLock = useIcon({ icon: 'ep:lock' })
@@ -133,7 +135,7 @@ const registerRules = {
   ],
   username: [
     { required: true, trigger: 'blur', message: '请输入您的账号' },
-    { min: 4, max: 30, message: '用户账号长度必须介于 4 和 30 之间', trigger: 'blur' }
+    { pattern: /^[a-zA-Z0-9]{4,30}$/, message: '用户账号须为4至30位字母或数字', trigger: 'blur' }
   ],
   nickname: [
     { required: true, trigger: 'blur', message: '请输入您的昵称' },
@@ -141,7 +143,7 @@ const registerRules = {
   ],
   password: [
     { required: true, trigger: 'blur', message: '请输入您的密码' },
-    { min: 5, max: 20, message: '用户密码长度必须介于 5 和 20 之间', trigger: 'blur' },
+    { min: 4, max: 16, message: '用户密码长度必须介于 4 和 16 之间', trigger: 'blur' },
     { pattern: /^[^<>"'|\\]+$/, message: '不能包含非法字符：< > " \' \\\ |', trigger: 'blur' }
   ],
   confirmPassword: [
@@ -155,7 +157,7 @@ const registerData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   registerForm: {
-    tenantName: import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || '',
+    tenantName: seedMode ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
     nickname: '',
     tenantId: 0,
     username: '',
@@ -176,18 +178,14 @@ const handleRegister = async (params: any) => {
   registerPending = true
   loginLoading.value = true
   try {
-    if (registerData.tenantEnable) {
-      await getTenantId()
+    if (!(await validForm())) return
+    if (registerData.tenantEnable === 'true') {
+      if (!(await getTenantId())) return
       registerData.registerForm.tenantId = authUtil.getTenantId()
     }
 
-    if (registerData.captchaEnable) {
+    if (registerData.captchaEnable === 'true') {
       registerData.registerForm.captchaVerification = params.captchaVerification
-    }
-
-    const data = await validForm()
-    if (!data) {
-      return
     }
 
     const res = await LoginApi.register(registerData.registerForm)
@@ -240,9 +238,14 @@ const getCode = async () => {
 // 获取租户 ID
 const getTenantId = async () => {
   if (registerData.tenantEnable === 'true') {
-    const res = await LoginApi.getTenantIdByName(registerData.registerForm.tenantName)
+    const res = await LoginApi.getTenantIdByName(registerData.registerForm.tenantName.trim())
+    if (!res || !/^\d+$/.test(String(res)) || Number(res) <= 0) {
+      message.error('未找到该企业，请核对企业名称后重试')
+      return false
+    }
     authUtil.setTenantId(res)
   }
+  return true
 }
 
 // 根据域名，获得租户信息
@@ -268,7 +271,7 @@ watch(
 )
 onMounted(() => {
   // getCookie()
-  getTenantByWebsite()
+  if (!seedMode) void getTenantByWebsite()
 })
 </script>
 
