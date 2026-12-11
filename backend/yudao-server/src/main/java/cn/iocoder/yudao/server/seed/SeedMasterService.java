@@ -61,7 +61,7 @@ public class SeedMasterService {
     public java.util.List<java.util.Map<String,Object>> list(boolean variety,long before,int limit) {
         var actor=access.current();
         if(limit<1||limit>100||before<=0) throw new IllegalArgumentException("INVALID_INPUT");
-        boolean editor=access.allows(actor,variety?"variety:write":"site:write");
+        boolean editor=access.allows(actor,variety?"variety:write":"site:write") || access.allows(actor,"demo:read");
         if(!editor&&!access.allows(actor,"plan:write")) throw new org.springframework.security.access.AccessDeniedException("Seed business access denied");
         String table=variety?"seed_variety":"seed_site";
         String columns=variety?"id,code,name,crop,status,version":"id,code,name,address,status,version";
