@@ -15,8 +15,30 @@
       <el-alert title="助手不会执行审批、修改业务数据或自动作出业务决策。" type="info" :closable="false" />
     </template>
     <template v-else>
-      <SeedPanel :title="current?.title" :description="current?.description">
+      <SeedPanel :title="current?.title" :description="profiles[active].purpose">
         <template #actions><el-button :disabled="busy || dataBusy || analysisBusy" @click="back">返回助手列表</el-button></template>
+        <div class="specialty-actions">
+          <el-button v-for="task in profiles[active].tasks" :key="task.label" :disabled="analysisBusy" @click="businessQuestion=task.question; analyzeBusiness()">{{task.label}}</el-button>
+        </div>
+        <p class="text-gray-500">专项分析使用实际授权记录，不执行写入或审批。</p>
+      </SeedPanel>
+      <SeedPanel  :title="profiles[active].dashboard" description="按当前账号权限读取最近20条记录，不代表全企业统计">
+        <el-alert v-if="dataBusy" title="正在读取授权业务记录…" type="info" :closable="false"/>
+        <el-button :loading="dataBusy" :disabled="dataBusy" @click="loadData">刷新业务数据</el-button>
+        <el-alert v-if="dataError" :title="dataError" type="warning" :closable="false" class="mt-3"/>
+        <div v-if="!dataBusy" class="metric-grid">
+          <div v-for="m in overview" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div>
+        </div>
+        <p v-if="!dataBusy" class="text-gray-500">{{ profiles[active].scope }}</p>
+        <template v-for="section in snapshots" :key="section.resource">
+          <h3>{{section.label}}（本页 {{section.rows.length}} 条{{section.more ? "，还有更多" : ""}}）</h3>
+          <div v-if="section.rows.length" class="metric-grid"><div v-for="m in metrics(section.resource,section.rows)" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div>
+          <el-alert v-for="note in observations(section.resource,section.rows)" :key="note" :title="note" type="warning" :closable="false" class="mb-2"/>
+          <el-table :data="section.rows" empty-text="授权范围内暂无记录"><el-table-column v-for="field in section.fields" :key="field.key" :label="field.label" min-width="120"><template #default="{row}">{{row[field.key] ?? "—"}}</template></el-table-column></el-table>
+        </template>
+        <p class="text-gray-500">来源：业务数据库授权查询接口。以上为结构化查询与计算，不是模型推断。</p>
+      </SeedPanel>
+      <SeedPanel title="相关知识资料（可选）" :description="current?.description">
         <el-alert v-if="!libraries.length && !busy" title="暂无可访问知识库，仍可查询授权业务记录。" type="info" :closable="false"><RouterLink to="/d0-rag">前往知识资产中心</RouterLink></el-alert>
         <el-form v-if="libraries.length" label-position="top" @submit.prevent="execute">
           <el-form-item label="1. 选择知识来源" required><el-select v-model="library" :disabled="busy" placeholder="选择包含相关资料的知识库" @change="result = undefined"><el-option v-for="item in libraries" :key="item.id" :label="item.name" :value="item.id" /></el-select></el-form-item>
@@ -41,18 +63,6 @@
             <p v-for="(value,key) in source.record" :key="key">{{ fieldLabel(source.resource, String(key)) }}：{{ value }}</p>
           </details>
         </template>
-      </SeedPanel>
-      <SeedPanel title="业务数据分析" description="按当前账号权限读取最近20条记录，不代表全企业统计">
-        <el-alert v-if="dataBusy" title="正在读取授权业务记录…" type="info" :closable="false"/>
-        <el-button :loading="dataBusy" :disabled="dataBusy" @click="loadData">刷新业务数据</el-button>
-        <el-alert v-if="dataError" :title="dataError" type="warning" :closable="false" class="mt-3"/>
-        <template v-for="section in snapshots" :key="section.resource">
-          <h3>{{section.label}}（本页 {{section.rows.length}} 条{{section.more ? "，还有更多" : ""}}）</h3>
-          <div v-if="section.rows.length" class="metric-grid"><div v-for="m in metrics(section.resource,section.rows)" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div>
-          <el-alert v-for="note in observations(section.resource,section.rows)" :key="note" :title="note" type="warning" :closable="false" class="mb-2"/>
-          <el-table :data="section.rows" empty-text="授权范围内暂无记录"><el-table-column v-for="field in section.fields" :key="field.key" :label="field.label" min-width="120"><template #default="{row}">{{row[field.key] ?? "—"}}</template></el-table-column></el-table>
-        </template>
-        <p class="text-gray-500">来源：业务数据库授权查询接口。以上为结构化查询与计算，不是模型推断。</p>
       </SeedPanel>
       <SeedPanel title="知识资料查询结果" description="核对回答与原始资料后再用于业务工作">
         <div v-if="busy" role="status"><el-skeleton :rows="4" animated /><p>正在读取知识库并生成回答…</p></div>
@@ -151,6 +161,22 @@ async function analyzeBusiness(){
  finally{analysisBusy.value=false}
 }
 const active = ref('research')
+const profiles:Record<string,{dashboard:string;purpose:string;scope:string;tasks:{label:string;question:string}[]}> = {
+ research:{dashboard:'品种与基地概况',purpose:'了解当前生产计划涉及的品种和基地，为研发资料核对提供线索。',scope:'当前仅有生产计划证据，不代表品种试验或育种效果。',tasks:[{label:'品种与基地梳理',question:'列出当前记录涉及的品种与基地及对应计划编号。'},{label:'研发资料缺口',question:'根据现有计划字段指出哪些研发结论缺乏证据。'}]},
+ production:{dashboard:'生产执行与加工损耗',purpose:'查看生产进度、原料与加工损耗，发现需要人工核对的记录。',scope:'各指标仅覆盖已读取的每类最多20条记录，不代表全量完成率。',tasks:[{label:'检查待审批计划',question:'列出待审批计划及其编号；没有依据时说明。'},{label:'分析加工损耗',question:'列出有损耗的加工批次、投入量、损耗量和原因，指出缺失字段。'},{label:'生成生产工作摘要',question:'按计划、收获、加工分别总结已读取记录及待核对事项。'}]},
+ quality:{dashboard:'质量报告判定概况',purpose:'核对质量报告规则判定、样品与报告状态。',scope:'规则判定不是最终放行结论；未接入的检测指标不作推断。',tasks:[{label:'汇总规则判定',question:'按报告规则判定归类，列出报告编号和状态。'},{label:'检查报告信息缺口',question:'指出报告编号、样品编号、判定或状态缺失的记录。'}]},
+ operations:{dashboard:'库存与加工经营概况',purpose:'核对库存预留、现存量和加工损耗，辅助运营管理。',scope:'不包含财务、销售收入或全企业经营绩效。',tasks:[{label:'核对库存预留',question:'列出预留量超过现存量或数量缺失的库存记录。'},{label:'检查加工损耗原因',question:'列出有损耗但原因缺失的加工记录。'}]}
+}
+const overview=computed(()=>{
+ const rows=(resource:string)=>snapshots.value.find(s=>s.resource===resource)?.rows
+ const count=(resource:string,p:(r:BusinessRow)=>boolean)=>{const data=rows(resource);return data?String(data.filter(p).length):'未读取'}
+ const distinct=(resource:string,key:string)=>{const data=rows(resource);return data?String(new Set(data.map(r=>String(r[key]??'').trim()).filter(Boolean)).size):'未读取'}
+ const metric=(label:string,value:string)=>({label,value})
+ if(active.value==='research')return [metric('本页涉及品种',distinct('plans','variety_name')),metric('本页涉及基地',distinct('plans','site_name'))]
+ if(active.value==='production')return [metric('本页待审批计划',count('plans',r=>r.status==='PENDING_REVIEW')),metric('本页收获批次',count('production-batches',()=>true)),metric('本页加工批次',count('processing-batches',()=>true)),metric('本页加工损耗率',rows('processing-batches')?lossRate(rows('processing-batches')!):'未读取')]
+ if(active.value==='quality')return [metric('本页质量报告',count('reports',()=>true)),metric('本页判定缺失',count('reports',r=>!String(r.rule_result??'').trim()))]
+ return [metric('本页库存记录',count('inventory',()=>true)),metric('本页预留超现存记录',count('inventory',r=>r.on_hand!=null&&r.reserved!=null&&Number(r.reserved)>Number(r.on_hand))),metric('本页加工损耗率',rows('processing-batches')?lossRate(rows('processing-batches')!):'未读取')]
+})
 const selectedAssistant = ref(false)
 const current = computed(() => assistants.find(item => item.key === active.value))
 const libraries = ref<{id: number; name: string}[]>([])
@@ -192,6 +218,7 @@ onMounted(() => run(async () => {
 }))
 </script>
 <style scoped>
+.specialty-actions{display:flex;flex-wrap:wrap;gap:12px}.specialty-actions :deep(.el-button){margin:0}
 .assistant-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
 .assistant-icon { display:inline-flex; padding:12px; border-radius:10px; background:var(--el-color-primary-light-9); color:var(--el-color-primary); }
 .assistant-card h2 { font-size:18px; margin:16px 0 8px; }
