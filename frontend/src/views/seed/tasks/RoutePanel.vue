@@ -6,8 +6,9 @@
  <el-form label-position="top">
  <el-form-item label="当前操作"><el-select v-model="source" @change="target=''"><el-option v-for="k in Object.keys(edges)" :key="k" :label="actionLabels[k]||k" :value="k"/></el-select></el-form-item>
  <el-form-item label="下一操作"><el-select v-model="target"><el-option v-for="k in edges[source]||[]" :key="k" :label="actionLabels[k]||k" :value="k"/></el-select></el-form-item>
- <el-form-item label="目标部门"><el-select v-model="dept" filterable><el-option v-for="d in departments" :key="d.id" :label="d.name" :value="d.id"/></el-select></el-form-item>
- <el-button :disabled="busy||!source||!target||!dept" @click="save(source,target,dept,true)">启用规则</el-button>
+ <el-form-item label="目标部门"><el-select :loading="checking" v-model="dept" filterable><el-option v-for="d in eligibleDepartments" :key="d.id" :label="d.name" :value="d.id"/></el-select></el-form-item>
+ <el-button :disabled="busy||checking||!source||!target||!dept||!eligibleDepartments.some(d=>d.id===dept)" @click="save(source,target,dept,true)">启用规则</el-button>
+ <el-alert v-if="target&&!checking&&!eligibleDepartments.length" :title="eligibilityError||'没有具备下一操作权限的启用员工，请先配置人员角色和部门。'" type="warning" :closable="false"/>
  </el-form>
  <el-table :data="coverage" class="mb-4"><el-table-column prop="label" label="业务流转检查"/><el-table-column label="配置状态"><template #default="{row}">{{row.count ? `已启用 ${row.count} 条规则（人员权限待核实）` : "尚未配置启用规则"}}</template></el-table-column><el-table-column label="操作"><template #default="{row}"><el-button link :disabled="busy" @click="source=row.source;target=row.target;dept=''">配置此环节</el-button></template></el-table-column></el-table>
  <el-table :data="rows">
@@ -20,7 +21,7 @@
  </div>
 </template>
 <script setup lang="ts">
-import {ref,onMounted,computed} from 'vue'
+import {ref,onMounted,computed,watch} from 'vue'
 import request from '@/config/axios'
 import {ElMessageBox,ElMessage} from 'element-plus'
 const actionLabels:Record<string,string>={'plan:submit':'提交生产计划','plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记','report:submit':'质量检验','report:review':'质量审核','receipt:confirm':'仓储入库','exception:handle':'异常处置','exception:decide':'处置决策'}
@@ -28,6 +29,15 @@ const edges:Record<string,string[]>={'plan:submit':['plan:review'],'plan:review'
 type Rule={initiating_action:string;target_action:string;target_dept_id:string;enabled:number|boolean}
 const rows=ref<Rule[]>([]),departments=ref<{id:string;name:string}[]>([])
 const source=ref(''),target=ref(''),dept=ref(''),busy=ref(false),error=ref('')
+const eligibleDepartments=ref<{id:string;name:string}[]>([]),checking=ref(false),eligibilityError=ref('')
+let checkToken=0
+watch(target,async t=>{
+ const token=++checkToken;dept.value='';eligibleDepartments.value=[];eligibilityError.value='';checking.value=!!t
+ if(!t)return
+ try{const result=await request.get<{id:string;name:string}[]>({url:'/seed/department-routes/eligible-departments',params:{targetAction:t}});if(token===checkToken)eligibleDepartments.value=result}
+ catch{if(token===checkToken)eligibilityError.value='人员权限检查失败，请刷新后重试'}
+ finally{if(token===checkToken)checking.value=false}
+})
 const coverage=computed(()=>Object.entries(edges).flatMap(([s,targets])=>targets.map(t=>({source:s,target:t,label:`${actionLabels[s]||s} → ${actionLabels[t]||t}`,count:rows.value.filter(r=>r.initiating_action===s&&r.target_action===t&&!!r.enabled).length}))))
 async function load(){
  if(busy.value)return
