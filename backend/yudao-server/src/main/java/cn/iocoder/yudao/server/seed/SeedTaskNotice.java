@@ -13,6 +13,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.Map;
+import org.springframework.scheduling.annotation.Scheduled;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 
 @Component
 public class SeedTaskNotice {
@@ -34,38 +36,63 @@ public class SeedTaskNotice {
         jdbc.update("INSERT INTO seed_task_notice_outbox (tenant_id,task_id,task_version) VALUES (?,?,?) ON DUPLICATE KEY UPDATE task_version=task_version", tenant, taskId, version);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() {
-                try { transaction.executeWithoutResult(status -> sendPending(tenant, taskId, version)); }
-                catch (RuntimeException ex) { log.warn("Task notification failed for task {}", taskId, ex); }
+                attempt(tenant, taskId, version);
+            }
+        });
+    }
+    @Scheduled(fixedDelay = 30000, initialDelay = 30000)
+    public void retryPending() {
+        var due = jdbc.queryForList("SELECT tenant_id,task_id,task_version FROM seed_task_notice_outbox WHERE status='PENDING' AND next_attempt_at<=CURRENT_TIMESTAMP(3) ORDER BY next_attempt_at LIMIT 50");
+        for (var row : due) {
+            attempt(((Number) row.get("tenant_id")).longValue(), ((Number) row.get("task_id")).longValue(), ((Number) row.get("task_version")).intValue());
+        }
+    }
+    private void attempt(long tenant, long taskId, int version) {
+        TenantUtils.execute(tenant, () -> {
+            try {
+                transaction.executeWithoutResult(status -> sendPending(tenant, taskId, version));
+            } catch (RuntimeException ex) {
+                log.warn("Task notification failed for task {}", taskId, ex);
+                try {
+                    transaction.executeWithoutResult(status -> jdbc.update(
+                        "UPDATE seed_task_notice_outbox SET status=CASE WHEN attempts>=4 THEN 'FAILED' ELSE 'PENDING' END,next_attempt_at=TIMESTAMPADD(SECOND,30*(attempts+1),CURRENT_TIMESTAMP(3)),attempts=attempts+1 WHERE tenant_id=? AND task_id=? AND task_version=? AND status='PENDING'",
+                        tenant, taskId, version));
+                } catch (RuntimeException updateError) {
+                    log.warn("Could not record notification retry for task {}", taskId, updateError);
+                }
             }
         });
     }
     private void sendPending(long tenant, long taskId, int version) {
-        var rows = jdbc.queryForList("SELECT status FROM seed_task_notice_outbox WHERE tenant_id=? AND task_id=? AND task_version=? FOR UPDATE", tenant, taskId, version);
+        var rows = jdbc.queryForList("SELECT status FROM seed_task_notice_outbox WHERE tenant_id=? AND task_id=? AND task_version=? AND next_attempt_at<=CURRENT_TIMESTAMP(3) FOR UPDATE", tenant, taskId, version);
         if (rows.isEmpty() || !"PENDING".equals(rows.get(0).get("status"))) return;
-        deliver(tenant, taskId, version);
-        jdbc.update("UPDATE seed_task_notice_outbox SET status='SENT',sent_at=CURRENT_TIMESTAMP(3),attempts=attempts+1 WHERE tenant_id=? AND task_id=? AND task_version=?", tenant, taskId, version);
+        boolean delivered = deliver(tenant, taskId, version);
+        jdbc.update("UPDATE seed_task_notice_outbox SET status=?,sent_at=CASE WHEN ? THEN CURRENT_TIMESTAMP(3) ELSE NULL END,attempts=attempts+1 WHERE tenant_id=? AND task_id=? AND task_version=?", delivered ? "SENT" : "EXPIRED", delivered, tenant, taskId, version);
     }
-    private void deliver(long tenant, long taskId, int version) {
+    private boolean deliver(long tenant, long taskId, int version) {
         var task = jdbc.queryForMap("SELECT candidate_dept_id,candidate_role,action,status,assignee_id,version FROM seed_task WHERE tenant_id=? AND id=? FOR UPDATE", tenant, taskId);
-        if (((Number) task.get("version")).intValue() != version) return;
-        if (!(task.get("candidate_dept_id") instanceof Number dept)) return;
+        if (((Number) task.get("version")).intValue() != version) return false;
+        if (!(task.get("candidate_dept_id") instanceof Number dept)) return false;
         String state = (String) task.get("status");
-        if (!"OPEN".equals(state) && !"CLAIMED".equals(state)) return;
+        if (!"OPEN".equals(state) && !"CLAIMED".equals(state)) return false;
         String scope = "OPEN".equals(state) ? "available" : "mine";
         var templateIds = jdbc.queryForList("SELECT id FROM system_notify_template WHERE code=? AND status=0 AND deleted=0", Long.class, "seed_task_notice");
         if (templateIds.size() != 1) throw new IllegalStateException("Task notification template unavailable");
         var template = new NotifyTemplateDO().setId(templateIds.get(0)).setCode("seed_task_notice").setType(1).setNickname("业务待办");
         var recipients = jdbc.queryForList("SELECT id FROM system_users WHERE tenant_id=? AND dept_id=? AND status=0 AND deleted=0 AND (? IS NULL OR id=?)", Long.class,
             tenant, dept.longValue(), task.get("assignee_id"), task.get("assignee_id"));
+        boolean delivered = false;
         for (Long recipient : recipients) {
             if (!access.eligible(recipient, tenant, dept.longValue(), (String) task.get("candidate_role"), (String) task.get("action"))) continue;
             String key = taskId + ":" + task.get("version");
             Long existing = jdbc.queryForObject("SELECT COUNT(*) FROM system_notify_message WHERE user_id=? AND user_type=? AND template_code=? AND deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(template_params) THEN template_params ELSE NULL END,'$.eventKey'))=?", Long.class,
                 recipient, UserTypeEnum.ADMIN.getValue(), "seed_task_notice", key);
+            delivered = true;
             if (existing != null && existing > 0) continue;
             messages.createNotifyMessage(recipient, UserTypeEnum.ADMIN.getValue(), template,
                 "您有一项新的业务待办，请点击立即处理查看当前任务。",
                 Map.of("taskId", Long.toString(taskId), "scope", scope, "eventKey", key));
         }
+        return delivered;
     }
 }
