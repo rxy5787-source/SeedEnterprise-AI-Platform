@@ -216,20 +216,22 @@ def workflow(tokens, dept, code, stage):
 
 
 def check_assistant(tokens, code, ask_model):
+    from uuid import uuid4
+    attempt = uuid4().hex[:16]
     token = tokens["viewer"]
     url = "seed/assistant/sessions"
     session = api(token, url, {"text": f"【模拟验收临时草稿】{code}"},
-                  key=f"{code}-assistant-check")
+                  key=f"{code}-{attempt}-assistant-check")
     endpoint = f"{url}/{session['id']}"
     session_version = session["version"]
     try:
         api(token, endpoint)
         updated = api(token, endpoint, {"text": f"【模拟验收临时草稿】{code} 已编辑", "version": session_version},
-                      method="PUT", key=f"{code}-assistant-edit")
+                      method="PUT", key=f"{code}-{attempt}-assistant-edit")
         session_version = updated["version"]
         api(token, endpoint)
     finally:
-        api(token, f"{endpoint}?version={session_version}", method="DELETE", key=f"{code}-assistant-delete")
+        api(token, f"{endpoint}?version={session_version}", method="DELETE", key=f"{code}-{attempt}-assistant-delete")
     api(token, endpoint, expected=404)
     print("Assistant draft create/read/update/delete verified")
     if ask_model:
