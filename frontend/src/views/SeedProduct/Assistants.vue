@@ -38,7 +38,7 @@
             <el-table-column prop="resource" label="来源" min-width="100"/>
             <el-table-column prop="record" label="记录编号" min-width="130"/>
             <el-table-column prop="reason" label="待核对事项" min-width="220"/>
-            <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="analysisBusy" @click="runSpecialty('请核对'+row.resource+'记录 '+row.record+'：'+row.reason+'。仅依据实际授权记录回答。',{resource:row.resourceKey,id:row.id})">AI分析</el-button></template></el-table-column>
+            <el-table-column label="操作" width="200"><template #default="{row}"><el-button link type="primary" :disabled="analysisBusy" @click="runSpecialty('请核对'+row.resource+'记录 '+row.record+'：'+row.reason+'。仅依据实际授权记录回答。',{resource:row.resourceKey,id:row.id})">AI分析</el-button><el-button link type="primary" @click="inspectFinding(row)">处理指引</el-button></template></el-table-column>
           </el-table>
         </div>
         <template v-for="section in snapshots" :key="section.resource">
@@ -49,6 +49,26 @@
         </template>
         <p class="text-gray-500">来源：业务数据库授权查询接口。以上为结构化查询与计算，不是模型推断。</p>
       </SeedPanel>
+      <el-dialog v-model="handlingVisible" title="业务处理指引" width="min(720px,95%)">
+        <template v-if="handling">
+          <p>{{handling.resource}} · {{handling.record}}</p>
+          <el-alert :title="handling.reason" type="warning" :closable="false"/>
+          <p>请核对原始记录；已提交的业务记录不得绕过正式流程修改。</p>
+          <RouterLink v-if="handlingRoute" :to="handlingRoute">前往对应业务模块</RouterLink>
+          <h3>本人相关待办</h3>
+          <p v-if="!taskAccess">当前岗位没有业务待办入口。</p>
+          <template v-else>
+            <el-alert v-if="taskError" :title="taskError" type="warning" :closable="false"/>
+            <el-table v-loading="taskBusy" :data="relatedTasks" empty-text="本次查询未发现本人相关待办">
+              <el-table-column prop="id" label="任务编号" min-width="130"/>
+              <el-table-column label="任务操作"><template #default="{row}">{{ taskLabels[row.action] || row.action }}</template></el-table-column>
+              <el-table-column label="状态"><template #default="{row}">{{ row.status==='CLAIMED'?'已领取':row.status }}</template></el-table-column>
+            </el-table>
+            <p>仅匹配当前记录的本人任务，最多检查100条；未发现不代表没有其他人员或未领取任务。</p>
+            <RouterLink to="/seed/tasks">前往业务待办</RouterLink>
+          </template>
+        </template>
+      </el-dialog>
       <div ref="analysisAnchor" class="analysis-anchor"></div>
       <SeedPanel title="AI 专项分析与业务问答" description="独立于知识库，使用当前账号授权的业务记录；模型结论需人工核实">
         <el-form label-position="top" @submit.prevent="analyzeBusiness()">
@@ -105,7 +125,7 @@
 import SeedPage from './components/SeedPage.vue'
 import SeedPanel from './components/SeedPanel.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
-import { businessPage, type BusinessRow } from '@/api/seed/business'
+import { businessPage, taskPage, type SeedTask, type BusinessRow } from '@/api/seed/business'
 import { useUserStore } from '@/store/modules/user'
 import { getAccessToken, getTenantId } from '@/utils/auth'
 const assistants = [
@@ -114,7 +134,35 @@ const assistants = [
   { key: 'quality', icon: 'ep:circle-check', title: '质量分析助手', description: '查询检测、留样和质量记录', example: '青穗17种子批次的留样编号是什么？' },
   { key: 'operations', icon: 'ep:school', title: '经营分析助手', description: '查询产品资料、制度及培训信息', example: '资料中明确规定的操作流程是什么？' }
 ]
+import { seedAccess } from '@/router/seedAccess'
 const user=useUserStore()
+type Finding={key:string;resource:string;resourceKey:string;id:string;record:string;reason:string}
+const handlingVisible=ref(false),handling=ref<Finding>(),taskBusy=ref(false),taskError=ref('')
+const relatedTasks=ref<SeedTask[]>([])
+const taskAccess=computed(()=>seedAccess(user.getRoles).businessTasks)
+const taskLabels:Record<string,string>={'plan:review':'计划审批','harvest:complete':'收获登记','processing:complete':'加工登记','report:submit':'质检报告提交','report:review':'质检审核','receipt:confirm':'入库确认'}
+const destinations:Record<string,{path:string;access:'production'|'processing'|'quality'|'warehouse';type:string}>={plans:{path:'/seed/production',access:'production',type:'plan'},'production-batches':{path:'/seed/processing',access:'processing',type:'production_batch'},'processing-batches':{path:'/seed/processing',access:'processing',type:'processing_batch'},reports:{path:'/seed/quality',access:'quality',type:'report'},inventory:{path:'/seed/warehouse',access:'warehouse',type:'inventory'}}
+const handlingRoute=computed(()=>{const d=handling.value&&destinations[handling.value.resourceKey];return d&&seedAccess(user.getRoles)[d.access]?d.path:undefined})
+let taskGeneration=0
+async function inspectFinding(row:Finding){
+ const token=++taskGeneration
+ handling.value=row;handlingVisible.value=true;relatedTasks.value=[];taskError.value='';taskBusy.value=false
+ if(!taskAccess.value)return
+ taskBusy.value=true
+ try{
+  let before:string|undefined
+  const found:SeedTask[]=[]
+  for(let i=0;i<5;i++){
+   const page=await taskPage('mine',before)
+   if(token!==taskGeneration)return
+   found.push(...page.items.filter(t=>t.biz_type===destinations[row.resourceKey]?.type&&String(t.biz_id)===row.id&&t.status==='CLAIMED'))
+   if(!page.nextCursor)break
+   before=page.nextCursor
+  }
+  relatedTasks.value=found
+ }catch{if(token===taskGeneration)taskError.value='待办查询失败，请前往业务待办核实。'}
+ finally{if(token===taskGeneration)taskBusy.value=false}
+}
 const dataBusy=ref(false),dataError=ref('')
 type Section={resource:string;label:string;actions:string[];fields:{key:string;label:string}[]}
 const section=(resource:string,label:string,actions:string[],fields:Record<string,string>):Section=>({resource,label,actions,fields:Object.entries(fields).map(([key,label])=>({key,label}))})
@@ -146,7 +194,7 @@ function metrics(resource:string,rows:BusinessRow[]){
  return result
 }
 const findings=computed(()=>{
- const out:{key:string;resource:string;resourceKey:string;id:string;record:string;reason:string}[]=[]
+ const out:Finding[]=[]
  const quantity=(v:unknown)=> (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))&&Number(v)>=0
  for(const section of snapshots.value)for(const row of section.rows){
   const record=String(row.batch_no??row.plan_no??row.report_no??row.id)
