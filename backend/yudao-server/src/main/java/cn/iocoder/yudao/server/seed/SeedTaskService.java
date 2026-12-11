@@ -10,8 +10,9 @@ public class SeedTaskService {
     private final JdbcTemplate jdbc;
     private final SeedAccess access;
     private final SeedWorkflow workflow;
-    public SeedTaskService(JdbcTemplate jdbc,SeedAccess access,SeedWorkflow workflow) {
-        this.jdbc=jdbc;this.access=access;this.workflow=workflow;
+    private final SeedTaskNotice notices;
+    public SeedTaskService(JdbcTemplate jdbc,SeedAccess access,SeedWorkflow workflow,SeedTaskNotice notices) {
+        this.jdbc=jdbc;this.access=access;this.workflow=workflow;this.notices=notices;
     }
     @Transactional(rollbackFor=Exception.class)
     public void claim(long id,int version){
@@ -86,5 +87,6 @@ public class SeedTaskService {
         int changed=jdbc.update("UPDATE seed_task SET status=?,assignee_id=?,claimed_at=IF(? IS NULL,NULL,CURRENT_TIMESTAMP),updater=?,version=version+1 WHERE tenant_id=? AND id=? AND version=? AND status=?",next,target,target,Long.toString(actor.userId()),actor.tenantId(),id,version,old);
         if(changed!=1) throw new IllegalArgumentException("TASK_CONFLICT");
         workflow.history(permission,actor.deptId(),"task",id,permission,old,next,reason);
+        notices.afterCommit(actor.tenantId(),id);
     }
 }
