@@ -6,7 +6,7 @@
   <template v-if="task.action==='harvest:complete'">
    <el-form-item label="收获批次编号"><el-input v-model="batchNo" maxlength="64"/></el-form-item>
    <el-form-item label="收获数量（kg）"><el-input v-model="quantity"/></el-form-item>
-   <el-form-item label="收获日期"><el-date-picker v-model="harvestDate" value-format="YYYY-MM-DD"/></el-form-item>
+   <el-form-item label="收获日期"><el-date-picker v-model="harvestDate" :disabled-date="futureDate" value-format="YYYY-MM-DD"/></el-form-item>
    <el-card shadow="never" class="mb-4">
     <h3>AI批量生成田间记录</h3>
     <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" placeholder="描述实际农事活动及明确发生时间"/>
@@ -17,7 +17,7 @@
    </el-card>
    <div v-for="(f,i) in records" :key="i">
     <el-input v-model="f.recordType" placeholder="田间记录类型" maxlength="32"/>
-    <el-date-picker v-model="f.occurredAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss"/>
+    <el-date-picker v-model="f.occurredAt" type="datetime" :disabled-date="futureDate" value-format="YYYY-MM-DDTHH:mm:ss"/>
     <el-input v-model="f.description" type="textarea" placeholder="实际生产活动" maxlength="4000"/>
     <el-button link @click="records.splice(i,1)">移除</el-button>
    </div>
@@ -26,7 +26,7 @@
   <el-form-item v-if="task.action==='exception:handle'" label="处置方案"><el-input v-model="disposition" type="textarea"/></el-form-item>
   <el-form-item v-if="deptField" label="后续处理部门"><DepartmentSelect v-model="dept" :initiating-action="a" :target-action="routeTarget"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
-  <el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">提交处理结果</el-button>
+  <el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)||(!!deptField&&!dept)" @click="save">提交处理结果</el-button>
  </el-form>
 </template>
 <script setup lang="ts">
@@ -40,6 +40,8 @@ import type {SeedTask,BusinessRow} from '@/api/seed/business'
 const props=defineProps<{task:SeedTask;detail:BusinessRow;assistantDraft?:AssistantDraft}>()
 const emit=defineEmits<{(e:'completed'):void}>()
 const decision=ref(''),reason=ref(''),dept=ref(''),batchNo=ref(''),quantity=ref(''),harvestDate=ref(''),disposition=ref('')
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
+const futureDate=(d:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(d)>today()
 const blank=()=>({recordType:'',occurredAt:'',description:''})
 const records=ref([blank()]),saving=ref(false),error=ref('')
 const a=computed(()=>props.task.action)
@@ -87,7 +89,8 @@ function applyDraft(draft:AssistantDraft){
   assistantExecutionId.value=draft.draftExecutionId||''
   usage.capture(draft.executionId,baseline)
   aiApplied.value=true;aiConfirmed.value=false
-  aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...(draft.missing||[])].join('；')
+  const warnings=records.value.flatMap((r,i)=>[!r.description.trim()?'第'+(i+1)+'条缺少活动描述':'',!r.occurredAt?'第'+(i+1)+'条缺少时间':r.occurredAt.slice(0,10)>today()?'第'+(i+1)+'条为未来日期':''].filter(Boolean))
+  aiNotice.value=['已追加 '+rows.length+' 条，请核实实际活动及时间。',...warnings,...(draft.missing||[]),...(draft.issues||[])].join('；')
 }
 onMounted(()=>{if(a.value==='harvest:complete'&&props.task.status==='CLAIMED'&&props.assistantDraft)applyDraft(props.assistantDraft)})
 let previous='',key=''
@@ -104,7 +107,8 @@ async function save(){
  case 'exception:handle':if(!disposition.value.trim()){error.value='请填写处置方案';return}path='exceptions/'+t.biz_id+'/handle';data.disposition=disposition.value;break
  case 'exception:decide':path='exceptions/'+t.biz_id+'/decide';Object.assign(data,{decision:d,reason:reason.value,qualityDeptId:'0'});break
  case 'harvest:complete':
-  if(!batchNo.value.trim()||!/^\d{1,15}(\.\d{1,3})?$/.test(quantity.value)||Number(quantity.value)<=0||!harvestDate.value||!records.value.length||records.value.some(r=>!r.recordType.trim()||!r.occurredAt||r.occurredAt.slice(0,10)>harvestDate.value||!r.description.trim())){error.value='请填写有效收获信息及田间记录';return}
+  if(!batchNo.value.trim()||!/^\d{1,15}(\.\d{1,3})?$/.test(quantity.value)||Number(quantity.value)<=0||!harvestDate.value||harvestDate.value>today()||!records.value.length||records.value.some(r=>!r.recordType.trim()||!r.occurredAt||r.occurredAt.slice(0,10)>harvestDate.value||!r.description.trim())){error.value='请填写有效收获信息及田间记录';return}
+  const signatures=records.value.map(r=>JSON.stringify([r.recordType.trim(),r.occurredAt,r.description.trim()]));if(new Set(signatures).size!==signatures.length){error.value='存在完全重复的田间记录，请移除后再提交';return}
   path='plans/'+t.biz_id+'/harvest';Object.assign(data,{batchNo:batchNo.value,quantity:quantity.value,harvestDate:harvestDate.value,fieldRecords:records.value});if(assistantExecutionId.value){data.draftExecutionId=assistantExecutionId.value;data.draftRowMapping=tracked.map(t=>records.value.findIndex(row=>row===t.row))}break
  default:return
  }
