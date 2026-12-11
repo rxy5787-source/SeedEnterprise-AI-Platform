@@ -31,6 +31,22 @@ jobs:
           python-version: '3.11'
       - run: python -m compileall -q d0-rag scripts
       - run: python -m unittest discover -s d0-rag -p 'test_*.py' -v
+  launcher-safety:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Safe Git update tests
+        run: python scripts/test_update_hr_demo.py -v
+      - name: Read-only startup preflight tests
+        run: python scripts/test_hr_preflight.py -v
   migrations:
     runs-on: ubuntu-latest
     services:
