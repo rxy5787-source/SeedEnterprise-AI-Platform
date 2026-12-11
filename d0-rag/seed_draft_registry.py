@@ -37,6 +37,26 @@ SKILLS = {
 }
 QTY = re.compile(r"[0-9]{1,15}(?:\.[0-9]{1,3})?\Z")
 
+# Conservative activity aliases: warnings only, never merge distinct records.
+ACTIVITY_ALIASES = {
+    "harvest": ("收获", "收割", "采收"),
+    "sowing": ("播种", "下种"),
+    "fertilizing": ("施肥", "追肥"),
+    "weeding": ("除草", "拔草"),
+    "irrigation": ("灌溉", "浇水"),
+    "inspection": ("病虫害巡查", "病虫害检查", "病虫害调查"),
+}
+
+def activity_groups(value):
+    return {group for group, aliases in ACTIVITY_ALIASES.items()
+            if any(alias in value for alias in aliases)}
+
+def similar_activity(left, right):
+    a, b = left.get("recordType", ""), right.get("recordType", "")
+    if not a or not b:
+        return False
+    return a in b or b in a or bool(activity_groups(a) & activity_groups(b))
+
 def validate_draft(skill, fields):
     """Missing values stay missing; authoritative IDs never originate from model."""
     if skill not in SKILLS or not isinstance(fields, dict):
@@ -113,7 +133,7 @@ def validate_draft(skill, fields):
                     continue
                 seen.add(signature)
             for previous in clean_rows:
-                if clean_row.get('recordType') and previous.get('recordType') and (clean_row['recordType'] in previous['recordType'] or previous['recordType'] in clean_row['recordType']) and (not clean_row.get('occurredAt') or not previous.get('occurredAt') or clean_row['occurredAt'][:10] == previous['occurredAt'][:10]):
+                if similar_activity(clean_row, previous) and (not clean_row.get('occurredAt') or not previous.get('occurredAt') or clean_row['occurredAt'][:10] == previous['occurredAt'][:10]):
                     issues.append(f'第{i+1}条与前文活动类型相近且日期相同或缺失，请核实是否为同一活动')
                     break
                 if clean_row.get('occurredAt') and clean_row.get('occurredAt') == previous.get('occurredAt'):
