@@ -27,6 +27,7 @@
             <span class="ml-auto text-gray-500 text-sm">{{ formatDate(item.createTime) }}</span>
           </div>
           <p class="whitespace-pre-wrap break-words">{{ item.templateContent }}</p>
+          <el-button v-if="taskLink(item)" type="primary" @click="openNoticeTask(item)">立即处理</el-button>
           <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
         </div>
       </div>
@@ -130,6 +131,26 @@ async function loadTasks(append = false) {
     cursor.value = result.nextCursor
   } catch { if (version === taskGeneration) taskError.value = '待办查询失败，请刷新重试。' }
   finally { if (version === taskGeneration) taskLoading.value = false }
+}
+function taskLink(item: Notify.NotifyMessageVO): { taskId: string; scope: TaskScope } | undefined {
+  if (!canTasks.value || item.templateCode !== 'seed_task_notice') return
+  let params: unknown = item.templateParams
+  if (typeof params === 'string') {
+    try { params = JSON.parse(params) } catch { return }
+  }
+  if (!params || typeof params !== 'object') return
+  const data = params as Record<string, unknown>
+  if (typeof data.taskId !== 'string' || !/^[1-9]\d{0,18}$/.test(data.taskId)) return
+  if (data.scope !== 'mine' && data.scope !== 'available') return
+  return { taskId: data.taskId, scope: data.scope }
+}
+async function openNoticeTask(item: Notify.NotifyMessageVO) {
+  const query = taskLink(item)
+  if (!query || busy.value) return
+  const version = session
+  if (!item.readStatus) await markOne(item.id)
+  if (version !== session || !canTasks.value) return
+  void router.push({ path: '/seed/tasks', query })
 }
 function openTask(task: SeedTask) {
   if (!canTasks.value || !tasks.value.some(t => t.id === task.id)) return
