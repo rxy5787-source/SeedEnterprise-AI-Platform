@@ -1,5 +1,8 @@
 """Start local application services; never migrate or start external dependencies."""
 import os
+import argparse
+import json
+from urllib.request import urlopen
 import sys
 import socket
 import subprocess
@@ -19,12 +22,38 @@ def reachable(port):
         return False
 
 def main():
+    parser = argparse.ArgumentParser(description="种业平台统一启动入口")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="只检查环境，不启动应用")
+    mode.add_argument("--prepare-demo", action="store_true", help="交互准备本地演示部门、账号和数据，不启动应用")
+    args = parser.parse_args()
     env = dict(os.environ)
+    if args.prepare_demo:
+        if (env.get("SEED_MYSQL_HOST","127.0.0.1"),env.get("SEED_MYSQL_PORT","3306"),env.get("SEED_MYSQL_DATABASE","seed_d0")) != ("127.0.0.1","43306","seed_d0"):
+            raise SystemExit("演示初始化仅支持本地 seed_d0 / 43306；请显式设置 SEED_MYSQL_PORT")
+        if any(reachable(p) for p in (48180,48181,48182,45173)):
+            raise SystemExit("请先停止应用服务")
+        subprocess.run([sys.executable,str(ROOT/"scripts/migrate_seed_business.py"),"--require-current"],cwd=ROOT,env=env,check=True)
+        if input("确认已备份数据库、已初始化角色且无其他写入进程，输入 seed_d0 继续: ") != "seed_d0":
+            raise SystemExit("Cancelled")
+        for script in ("init_seed_demo_departments.py","init_seed_demo_staff.py","check_seed_demo_roles.py","init_seed_demo_data.py"):
+            flags = ["--tenant","1"] if script=="check_seed_demo_roles.py" else ["--apply","--backup-confirmed"]
+            subprocess.run([sys.executable,str(ROOT/"scripts"/script),*flags],cwd=ROOT,env=env,check=True)
+        print("演示准备命令已执行；仍需配置流转规则并验收。")
+        return
     if env.get("SEED_SERVER_PORT","48180") != "48180" or env.get("SEED_MYSQL_HOST","127.0.0.1") not in ("localhost","127.0.0.1"):
         raise SystemExit("This launcher requires the local fixed-port profile.")
-    for port in (int(env.get("SEED_MYSQL_PORT","3306")),int(env.get("SEED_REDIS_PORT","6379")),11434,48134):
+    for name,port in (("MySQL",int(env.get("SEED_MYSQL_PORT","3306"))),("Redis",int(env.get("SEED_REDIS_PORT","6379"))),("Ollama chat",11434),("Ollama embedding",48134)):
         if not reachable(port):
-            raise SystemExit(f"External dependency not listening on {port}")
+            raise SystemExit(f"{name} 未启动或端口不可访问: {port}")
+    for port,model in ((11434,"qwen3:1.7b"),(48134,"qwen3-embedding:0.6b")):
+        try:
+            with urlopen(f"http://127.0.0.1:{port}/api/tags",timeout=5) as response:
+                names = {m.get("name") for m in json.load(response).get("models",[])}
+        except (OSError,ValueError) as exc:
+            raise SystemExit(f"Ollama {port} API 检查失败: {exc}")
+        if model not in names:
+            raise SystemExit(f"Ollama {port} 缺少模型 {model}，请在对应实例下载")
     for port in (48180,48181,48182,45173):
         if reachable(port):
             raise SystemExit(f"Application port already occupied: {port}")
@@ -46,6 +75,9 @@ def main():
         raise SystemExit("Internal token must contain at least 32 characters")
     # Existing launcher changes master file storage by default. Do not do so here.
     env["SEED_LOCAL_STORAGE"]="0"
+    if args.check:
+        print("环境预检通过；未启动应用，未验证业务功能。")
+        return
     RUNTIME.mkdir(exist_ok=True)
     services=[
         ("backend",[sys.executable,str(ROOT/"scripts/start_backend.py")],ROOT,48180),
