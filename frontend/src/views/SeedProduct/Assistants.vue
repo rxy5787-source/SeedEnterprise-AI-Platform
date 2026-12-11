@@ -59,9 +59,19 @@
         <div v-if="analysisBusy" role="status"><el-skeleton :rows="3" animated/><p>正在读取授权记录并调用本地模型，请等待分析完成。</p></div>
         <el-alert v-if="analysisError" :title="analysisError" type="error" :closable="false" class="mt-3"/>
         <template v-if="analysisResult">
-          <p class="text-gray-500">{{ analysisResult.model ? '本地模型：' + analysisResult.model : '未调用模型' }}；每类资源最多20条，不代表全量统计。</p>
+          <p class="text-gray-500">{{ analysisResult.model ? '本地模型：' + analysisResult.model : '未调用模型' }}；仅依据授权记录，不代表全量统计。</p>
           <el-alert v-if="analysisResult.unavailable.length" title="部分业务资源未能读取（权限或服务限制），结论可能不完整。" type="warning" :closable="false"/>
           <div class="answer">{{ analysisResult.answer }}</div>
+          <template v-if="analysisResult.trace?.relations.length">
+            <h3>上下游业务关联</h3>
+            <el-alert v-if="analysisResult.trace.limited" title="部分关联因查询或模型预算限制未展示。" type="warning" :closable="false"/>
+            <el-table :data="analysisResult.trace.relations">
+              <el-table-column label="上游记录" min-width="140"><template #default="{row}">{{ traceNodeLabel(row.from) }}</template></el-table-column>
+              <el-table-column label="业务关系" min-width="90"><template #default="{row}">{{ relationLabels[row.relation] || row.relation }}</template></el-table-column>
+              <el-table-column label="下游记录" min-width="140"><template #default="{row}">{{ traceNodeLabel(row.to) }}</template></el-table-column>
+            </el-table>
+            <p class="text-gray-500">仅显示授权关联；未展示不代表不存在。</p>
+          </template>
           <h3>业务记录依据（{{ analysisResult.sources.length }}）</h3>
           <details v-for="source in analysisResult.sources" :key="source.reference">
             <summary>[{{ source.reference }}] {{ resourceLabels[source.resource] || source.resource }}</summary>
@@ -194,11 +204,20 @@ async function runSpecialty(prompt:string,target?:AnalysisTarget){
 }
 const analysisBusy = ref(false)
 const analysisError = ref('')
-type BusinessAnalysis = {answer:string;model:string|null;unavailable:string[];sources:{reference:number;resource:string;record:Record<string,string>}[]}
+type Evidence = {reference:number;resource:string;record:Record<string,string>}
+type BusinessAnalysis = {answer:string;model:string|null;unavailable:string[];sources:Evidence[];trace?:{nodes:Evidence[];relations:{from:number;to:number;relation:string}[];limited:boolean}|null}
 const analysisResult = ref<BusinessAnalysis>()
 const businessExamples:Record<string,string> = {research:'当前生产计划涉及哪些品种和基地？',production:'当前生产和加工记录中有哪些需要关注的问题？',quality:'当前质量报告有哪些判定结果？',operations:'当前库存和加工记录中有哪些异常值得核对？'}
 const resourceLabels:Record<string,string> = Object.fromEntries(Object.values(sections).flat().map(s=>[s.resource,s.label]))
-function fieldLabel(resource:string,key:string){return Object.values(sections).flat().find(s=>s.resource===resource)?.fields.find(f=>f.key===key)?.label || key}
+Object.assign(resourceLabels,{exceptions:'质量异常',releases:'质量放行',receipts:'入库记录'})
+const relationLabels:Record<string,string>={harvest:'收获',processing:'加工',inspection:'质检',exception:'异常',release:'放行',receipt:'入库',stock:'库存'}
+function traceNodeLabel(refNo:number){
+ const node=analysisResult.value?.trace?.nodes.find(n=>n.reference===refNo)
+ if(!node)return '['+refNo+']'
+ const r=node.record
+ return '['+refNo+'] '+(resourceLabels[node.resource]||node.resource)+' '+(r.plan_no||r.report_no||r.receipt_no||r.batch_no||r.processing_batch_no||'')
+}
+function fieldLabel(resource:string,key:string){return Object.values(sections).flat().find(s=>s.resource===resource)?.fields.find(f=>f.key===key)?.label || ({reason:'异常原因',disposition:'处理方式',released_qty:'放行数量',receipt_no:'入库单号',qty:'数量',status:'状态',unit:'单位',batch_no:'批次编号',warehouse_name:'仓库名称'} as Record<string,string>)[key] || key}
 async function analyzeBusiness(target?:AnalysisTarget){
  if(analysisBusy.value||!businessQuestion.value)return
  analysisBusy.value=true;analysisError.value='';analysisResult.value=undefined
