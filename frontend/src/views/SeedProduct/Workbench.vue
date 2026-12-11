@@ -3,12 +3,12 @@
     <SeedPanel title="今日工作" description="根据当前岗位查看可办理的业务">
       <p>当前岗位：{{ roleNames }}</p>
       <template v-if="canTasks">
-        <el-alert v-if="taskError" :title="taskError" type="error" :closable="false" />
         <el-button :loading="loading" @click="refreshTasks">刷新待办</el-button>
         <div v-loading="loading" class="workspace mt-3">
           <el-card v-for="group in taskGroups" :key="group.scope" shadow="never">
             <h2>{{ group.title }}</h2>
-            <p v-if="!group.rows.length">{{ loading ? '正在读取' : taskError ? '暂无法确认任务' : '本页暂无任务' }}</p>
+            <p v-if="group.error" role="alert">{{ group.error }}</p>
+            <p v-else-if="!group.rows.length">{{ loading ? '正在读取' : '本页暂无任务' }}</p>
             <div v-for="task in group.rows.slice(0,5)" :key="task.id" class="task-row">
               <span>{{ actionNames[task.action] || task.action }} · {{ task.business_no || ('关联记录 ' + task.biz_id) }}</span>
               <RouterLink :to="{path:'/seed/tasks',query:{taskId:task.id,scope:group.scope}}">{{ group.scope==='available'?'查看并领取':'继续办理' }} →</RouterLink>
@@ -74,12 +74,12 @@ const names: Record<string,string> = {seed_rd_operator:'研发人员',seed_produ
 const roleNames = computed(() => (user.getRoles || []).map(role => names[role]).filter(Boolean).join('、') || '企业用户')
 const actionNames: Record<string,string> = {'plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记','report:submit':'质量检验','report:review':'质量审核','exception:handle':'异常处置','exception:decide':'处置决策','receipt:confirm':'仓储入库'}
 const mine = ref<SeedTask[]>([]), available = ref<SeedTask[]>([])
-const loading = ref(false), taskError = ref('')
-const taskGroups = computed(() => [{scope:'mine',title:'我的待办',rows:mine.value},{scope:'available',title:'可领取任务',rows:available.value}])
+const loading = ref(false), mineError = ref(''), availableError = ref('')
+const taskGroups = computed(() => [{scope:'mine',title:'我的待办',rows:mine.value,error:mineError.value},{scope:'available',title:'可领取任务',rows:available.value,error:availableError.value}])
 let generation = 0
 async function refreshTasks(){
   const token = ++generation
-  mine.value=[];available.value=[];taskError.value='';loading.value=false
+  mine.value=[];available.value=[];mineError.value='';availableError.value='';loading.value=false
   if(!canTasks.value)return
   loading.value=true
   try {
@@ -87,8 +87,9 @@ async function refreshTasks(){
     if(token!==generation)return
     if(results[0].status==='fulfilled')mine.value=results[0].value.items
     if(results[1].status==='fulfilled')available.value=results[1].value.items
-    if(results.some(result=>result.status==='rejected'))taskError.value='部分待办读取失败，请刷新重试。'
-  } catch { if(token===generation)taskError.value='待办读取失败，请刷新重试。' }
+    if(results[0].status==='rejected')mineError.value='我的待办读取失败，请刷新重试。'
+    if(results[1].status==='rejected')availableError.value='可领取任务读取失败，请刷新重试。'
+  } catch { if(token===generation){mineError.value='我的待办读取失败，请刷新重试。';availableError.value='可领取任务读取失败，请刷新重试。'} }
   finally { if(token===generation)loading.value=false }
 }
 onMounted(refreshTasks)
