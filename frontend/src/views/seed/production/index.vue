@@ -10,7 +10,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="rows" row-key="id">
       <el-table-column prop="id" label="编号" width="110" />
-      <el-table-column v-for="c in columns[resource]" :key="c.key" :prop="c.key" :label="c.label" min-width="120" />
+      <el-table-column v-for="c in columns[resource]" :key="c.key" :prop="c.key" :label="c.label" min-width="120"><template #default="{row}">{{ displayValue(c.key,row[c.key]) }}</template></el-table-column>
       <el-table-column label="操作" min-width="160">
         <template #default="{row}">
           <el-button v-if="resource==='varieties' && row.status==='DRAFT' && can('seed_rd_operator','variety:activate')" link type="primary" @click="activate(row)">启用</el-button>
@@ -67,7 +67,8 @@ defineOptions({name:'SeedProductionManagement'})
 type Resource = 'varieties'|'sites'|'plans'
 type Field = {key:string;label:string;date?:boolean;max?:number}
 const allTabs: {key:Resource;label:string}[] = [{key:'varieties',label:'品种档案'},{key:'sites',label:'生产基地'},{key:'plans',label:'生产计划'}]
-const tabs=computed(()=>allTabs.filter(t=>t.key!=='varieties'||user.getRoles.some(r=>['seed_rd_operator','seed_production_operator','seed_demo_viewer'].includes(r))))
+const canReadMaster=(kind:string)=>can('seed_demo_viewer','demo:read')||can('seed_production_operator','plan:write')||(kind==='varieties'?can('seed_rd_operator','variety:write'):can('seed_production_reviewer','site:write'))
+const tabs=computed(()=>allTabs.filter(t=>t.key==='plans'||canReadMaster(t.key)))
 const canCreate=computed(()=>resource.value==='varieties'?can('seed_rd_operator','variety:write'):resource.value==='sites'?can('seed_production_reviewer','site:write'):can('seed_production_operator','plan:write'))
 const fields: Record<Resource,Field[]> = {
  varieties:[{key:'code',label:'品种编码',max:64},{key:'name',label:'品种名称'},{key:'crop',label:'作物',max:64}],
@@ -124,6 +125,9 @@ function applyDraft(draft:AssistantDraft){
   const labels:Record<string,string>={planNo:'计划编号',quantity:'计划产量',startDate:'开始日期',endDate:'结束日期',varietyName:'品种',siteName:'基地'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
 }
+const dateText=(v:unknown)=>{if(v==null)return '';const s=String(v);if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);const d=new Date(Number(v));return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(d):s}
+const statusLabels:Record<string,string>={DRAFT:'草稿',ACTIVE:'已启用',PENDING_REVIEW:'待审批',APPROVED:'已审批',RETURNED:'已退回',COMPLETED:'已完成'}
+function displayValue(k:string,v:unknown){return k==='status'?statusLabels[String(v)]||String(v):k.endsWith('_date')?dateText(v):v}
 const key=()=>crypto.randomUUID()
 const masterPage=(r:'varieties'|'sites',before?:string)=>request.get<BusinessRow[]>({url:'/seed/'+r+'/page',params:{before,limit:20}})
 async function load(append=false){
@@ -148,7 +152,7 @@ async function open(row?:BusinessRow){
    const [v,s]=await Promise.all([request.get<BusinessRow[]>({url:'/seed/varieties/page',params:{limit:100}}),request.get<BusinessRow[]>({url:'/seed/sites/page',params:{limit:100}})])
    varieties.value=v.filter(x=>x.status==='ACTIVE');sites.value=s.filter(x=>x.status==='ACTIVE')
   }catch{ElMessage.error('无法读取品种或基地');return}
-  if(row)form.value={planNo:String(row.plan_no),varietyId:String(row.variety_id),siteId:String(row.site_id),quantity:String(row.planned_qty),startDate:String(row.start_date),endDate:String(row.end_date)}
+  if(row)form.value={planNo:String(row.plan_no),varietyId:String(row.variety_id),siteId:String(row.site_id),quantity:String(row.planned_qty),startDate:dateText(row.start_date),endDate:dateText(row.end_date)}
  }
  openedAt=performance.now();usedAI=false;pendingPayload='';pendingKey='';visible.value=true
 }
