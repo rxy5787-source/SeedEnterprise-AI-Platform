@@ -4,14 +4,14 @@
   <h2>仓储与库存管理</h2>
   <el-tabs v-model="tab" @tab-change="reload"><el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label"/></el-tabs>
   <el-button @click="reload">刷新</el-button>
-  <el-button v-if="tab==='warehouses'" type="primary" @click="openWarehouse">新增仓库</el-button>
+  <el-button v-if="tab==='warehouses'&&can('seed_warehouse_manager','warehouse:write')" type="primary" @click="openWarehouse">新增仓库</el-button>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <p v-if="tab==='stock-transactions'">流水为只读历史记录，变化后余额不代表当前库存；当前数量请查看库存批次。</p>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
    <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]]??row[relatedIds[c[0]]])}}</template></el-table-column>
    <el-table-column v-if="tab==='releases'" label="操作" width="120"><template #default="{row}">
-    <el-button v-if="['ACTIVE','PARTIAL'].includes(row.status)" link type="primary" @click="openReceipt(row)">入库登记</el-button>
+    <el-button v-if="['ACTIVE','PARTIAL'].includes(row.status)&&can('seed_warehouse_operator','receipt:confirm')" link type="primary" @click="openReceipt(row)">入库登记</el-button>
    </template></el-table-column>
   </el-table>
   <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
@@ -44,6 +44,9 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import {useUserStore} from '@/store/modules/user'
+const user=useUserStore()
+const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
 import {displayBusinessValue} from '../businessDisplay'
 import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import {useRoute} from 'vue-router'
@@ -122,8 +125,9 @@ async function load(append=false){
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
 function reset(){openedAt=performance.now();usedAI=false;resetAI();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
-function openWarehouse(){if(saving.value)return;opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
+function openWarehouse(){if(!can('seed_warehouse_manager','warehouse:write'))return;if(saving.value)return;opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
 async function openReceipt(row:BusinessRow){
+ if(!can('seed_warehouse_operator','receipt:confirm'))return
  if(saving.value)return
  const token=++opening
  try{
@@ -140,6 +144,7 @@ async function openReceipt(row:BusinessRow){
 }
 function grams(s:string):bigint|null{if(!/^\d{1,15}(\.\d{1,3})?$/.test(s))return null;const [a,b='']=s.split('.');return BigInt(a)*BigInt(1000)+BigInt(b.padEnd(3,'0'))}
 async function save(){
+ if(mode.value==='warehouse'?!can('seed_warehouse_manager','warehouse:write'):!can('seed_warehouse_operator','receipt:confirm'))return
  if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value))return
  formError.value=''
  let path='warehouses',data:Record<string,unknown>={...warehouse.value}
