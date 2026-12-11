@@ -22,8 +22,8 @@
    <el-table :data="taskResults" v-loading="busy" empty-text="本次未读取到待办记录">
     <el-table-column prop="id" label="任务编号"/>
     <el-table-column prop="biz_id" label="关联业务编号"/>
-    <el-table-column prop="biz_type" label="业务类型"/>
-    <el-table-column prop="action" label="办理动作"/>
+    <el-table-column label="业务类型"><template #default="{row}">{{taskTypeLabels[row.biz_type]||row.biz_type}}</template></el-table-column>
+    <el-table-column label="下一步操作"><template #default="{row}">{{taskActionLabels[row.action]||row.action}}</template></el-table-column>
     <el-table-column label="状态"><template #default="{row}">{{row.status==='CLAIMED'?'已领取':row.status==='OPEN'?'待领取':row.status}}</template></el-table-column>
    </el-table>
    <p v-if="taskResultsMore">还有更多记录，请前往业务待办分页查看。</p>
@@ -445,6 +445,8 @@ function retry(){if(retryAction)void run(retryAction,retryPhase)}
 watch(question,()=>{if(!busy.value){taskResultsVisible.value=false;taskResults.value=[];clearDraftVersions();clearRouteFeedback();clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
 function clearDraft(){draft.value=undefined;supplement.value=''}
 function reset(){taskResultsVisible.value=false;taskResults.value=[];clearDraftVersions();clearRouteFeedback();session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
+const taskTypeLabels:Record<string,string>={plan:'生产计划',production_batch:'生产批次',processing_batch:'加工批次',report:'检测报告',exception:'质量异常',release:'放行记录'}
+const taskActionLabels:Record<string,string>={'plan:review':'审批生产计划','harvest:complete':'登记收获','processing:complete':'登记加工','report:submit':'提交质量检验','report:review':'审核检测报告','exception:handle':'处置质量异常','exception:decide':'确认处置决策','receipt:confirm':'确认仓储入库'}
 const taskResultsVisible=ref(false),taskResults=ref<SeedTask[]>([]),taskQueryError=ref(''),taskResultsMore=ref(false)
 function isTaskQuery(text:string){return /查询|查看|列出|整理|有哪些/.test(text)&&/待办|待处理|任务状态|任务/.test(text)&&!/生成.*草稿|办理.*草稿/.test(text)}
 async function queryTasks(token:number){
@@ -458,8 +460,12 @@ async function queryTasks(token:number){
   taskResultsMore.value ||= !!result.value.nextCursor
   for(const row of result.value.items)if(row.status==='OPEN'||row.status==='CLAIMED')rows.set(row.id,row)
  }
- taskResults.value=[...rows.values()]
- notice.value='已查询授权待办。当前展示全部业务类型的首批记录，尚未按自然语言筛选。'
+ const groups:Record<string,string[]>={production:['plan:review','harvest:complete'],processing:['processing:complete'],quality:['report:submit','report:review','exception:handle','exception:decide'],warehouse:['receipt:confirm']}
+ const query=question.value
+ const selectedGroups=[...(/生产|收获/.test(query)?['production']:[]),...(/加工/.test(query)?['processing']:[]),...(/质量|质检|检测/.test(query)?['quality']:[]),...(/仓储|入库|库存/.test(query)?['warehouse']:[])]
+ const actions=new Set(selectedGroups.flatMap(k=>groups[k]))
+ taskResults.value=[...rows.values()].filter(row=>!actions.size||actions.has(row.action))
+ notice.value=taskQueryError.value?'任务查询存在失败，请核对下方提示。':selectedGroups.length?'已按业务关键词筛选首批授权待办，未覆盖后续分页。':'已查询各业务类型的首批授权待办。'
 }
 function clarificationNotice(p:Plan){
  const text=question.value
