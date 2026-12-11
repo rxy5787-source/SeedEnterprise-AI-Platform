@@ -15,8 +15,8 @@
    </template></el-table-column>
   </el-table>
   <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
-  <el-dialog v-model="visible" :title="mode==='warehouse'?'新增仓库':'入库登记'" width="min(600px,95%)" :close-on-click-modal="false">
-   <el-form label-position="top" @submit.prevent>
+  <el-dialog v-model="visible" :title="mode==='warehouse'?'新增仓库':'入库登记'" width="min(600px,95%)" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
+   <el-form label-position="top" :disabled="saving" @submit.prevent>
     <template v-if="mode==='warehouse'">
      <el-form-item label="仓库编码" required><el-input v-model="warehouse.code" maxlength="64"/></el-form-item>
      <el-form-item label="仓库名称" required><el-input v-model="warehouse.name" maxlength="128"/></el-form-item>
@@ -39,7 +39,7 @@
     </template>
    </el-form>
    <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
-   <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认保存</el-button></template>
+   <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认保存</el-button></template>
   </el-dialog>
  </ContentWrap>
 </template>
@@ -84,7 +84,7 @@ watch(()=>receipt.value.taskId,id=>{if(assistantTaskId.value&&id!==assistantTask
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
 function resetAI(){assistantExecutionId.value='';assistantTaskId.value='';usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generateReceipt(){
- if(aiLoading.value||!source.value||!receipt.value.taskId||mode.value!=='receipt')return
+ if(saving.value||aiLoading.value||!source.value||!receipt.value.taskId||mode.value!=='receipt')return
  const token=++aiToken,initial=JSON.stringify(receipt.value)
  aiLoading.value=true;aiNotice.value=''
  try{
@@ -105,7 +105,7 @@ function applyDraft(draft:AssistantDraft){
    if(matches.length===1){receipt.value.warehouseId=String(matches[0].id);applied.warehouseId=receipt.value.warehouseId}
    else{receipt.value.warehouseId='';notes.push('仓库未唯一匹配，请手动选择')}
   }else notes.push('请核实目标仓库')
-  const q=grams(receipt.value.qty),remaining=grams(String(source.value.remaining_qty))
+  const q=grams(receipt.value.qty),remaining=grams(String(source.value?.remaining_qty))
   if(q===null||remaining===null||q<=BigInt(0)||q>remaining)notes.push('入库数量无效或超过剩余可入库量')
   if(Object.keys(applied).length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';assistantTaskId.value=receipt.value.taskId;}
   aiApplied.value=true;aiConfirmed.value=false
@@ -120,8 +120,9 @@ async function load(append=false){
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
 function reset(){openedAt=performance.now();usedAI=false;resetAI();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
-function openWarehouse(){opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
+function openWarehouse(){if(saving.value)return;opening++;mode.value='warehouse';warehouse.value={code:'',name:'',address:''};reset()}
 async function openReceipt(row:BusinessRow){
+ if(saving.value)return
  const token=++opening
  try{
   const d=await businessDetail('releases',String(row.id))
@@ -144,8 +145,8 @@ async function save(){
   if(Object.values(warehouse.value).some(v=>!v.trim())){formError.value='请填写完整仓库信息';return}
  }else{
   const f=receipt.value,t=tasks.value.find(x=>x.id===f.taskId),q=grams(f.qty),remaining=grams(String(source.value?.remaining_qty))
-  if(!source.value||!t||!f.warehouseId||!f.receiptNo.trim()||q===null||remaining===null||q<=BigInt(0)||q>remaining){formError.value='请检查任务、仓库、单号及剩余可入库数量';return}
-  path='releases/'+source.value.id+'/receipts';data={...f,expectedVersion:source.value.version,taskVersion:t.version,...(assistantExecutionId.value&&assistantTaskId.value===f.taskId?{draftExecutionId:assistantExecutionId.value}:{})}
+  if(!source.value||source.value.version===undefined||!t||t.status!=='CLAIMED'||!warehouses.value.some(w=>String(w.id)===f.warehouseId)||!f.receiptNo.trim()||f.receiptNo.trim().length>64||q===null||remaining===null||q<=BigInt(0)||q>remaining){formError.value='请检查任务、仓库、单号及剩余可入库数量';return}
+  path='releases/'+source.value.id+'/receipts';data={...f,receiptNo:f.receiptNo.trim(),expectedVersion:source.value.version,taskVersion:t.version,...(assistantExecutionId.value&&assistantTaskId.value===f.taskId?{draftExecutionId:assistantExecutionId.value}:{})}
  }
  const payload=JSON.stringify([path,data]);if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
