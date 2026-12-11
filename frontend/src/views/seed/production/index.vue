@@ -5,7 +5,7 @@
     <el-tabs v-model="resource" @tab-change="reload">
       <el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label" />
     </el-tabs>
-    <el-button type="primary" @click="open()">新增</el-button>
+    <el-button v-if="canCreate" type="primary" @click="open()">新增</el-button>
     <el-button @click="reload">刷新</el-button>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="rows" row-key="id">
@@ -13,10 +13,10 @@
       <el-table-column v-for="c in columns[resource]" :key="c.key" :prop="c.key" :label="c.label" min-width="120" />
       <el-table-column label="操作" min-width="160">
         <template #default="{row}">
-          <el-button v-if="resource==='varieties' && row.status==='DRAFT'" link type="primary" @click="activate(row)">启用</el-button>
+          <el-button v-if="resource==='varieties' && row.status==='DRAFT' && can('seed_rd_operator','variety:activate')" link type="primary" @click="activate(row)">启用</el-button>
           <template v-if="resource==='plans' && ['DRAFT','RETURNED'].includes(row.status)">
-            <el-button link type="primary" @click="open(row)">编辑</el-button>
-            <el-button link type="primary" @click="submit(row)">提交审批</el-button>
+            <el-button v-if="canCreate" link type="primary" @click="open(row)">编辑</el-button>
+            <el-button v-if="can('seed_production_operator','plan:submit')" link type="primary" @click="submit(row)">提交审批</el-button>
           </template>
         </template>
       </el-table-column>
@@ -52,7 +52,13 @@
 import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
 import StatisticsPanel from '../StatisticsPanel.vue'
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { takeDraft, type AssistantDraft } from '../assistantHandoff'
+import { useUserStore } from '@/store/modules/user'
+const route=useRoute()
+const user=useUserStore()
+const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/config/axios'
 import { businessPage, businessWrite } from '@/api/seed/business'
@@ -60,7 +66,9 @@ import type { BusinessRow } from '@/api/seed/business'
 defineOptions({name:'SeedProductionManagement'})
 type Resource = 'varieties'|'sites'|'plans'
 type Field = {key:string;label:string;date?:boolean;max?:number}
-const tabs: {key:Resource;label:string}[] = [{key:'varieties',label:'品种档案'},{key:'sites',label:'生产基地'},{key:'plans',label:'生产计划'}]
+const allTabs: {key:Resource;label:string}[] = [{key:'varieties',label:'品种档案'},{key:'sites',label:'生产基地'},{key:'plans',label:'生产计划'}]
+const tabs=computed(()=>allTabs.filter(t=>t.key!=='varieties'||user.getRoles.some(r=>['seed_rd_operator','seed_production_operator','seed_demo_viewer'].includes(r))))
+const canCreate=computed(()=>resource.value==='varieties'?can('seed_rd_operator','variety:write'):resource.value==='sites'?can('seed_production_reviewer','site:write'):can('seed_production_operator','plan:write'))
 const fields: Record<Resource,Field[]> = {
  varieties:[{key:'code',label:'品种编码',max:64},{key:'name',label:'品种名称'},{key:'crop',label:'作物',max:64}],
  sites:[{key:'code',label:'基地编码',max:64},{key:'name',label:'基地名称'},{key:'address',label:'地址',max:255}],
@@ -131,6 +139,7 @@ async function load(append=false){
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
 async function open(row?:BusinessRow){
+ if(!canCreate.value)return
  resetAI()
  editing.value=row||null
  form.value=Object.fromEntries(fields[resource.value].map(f=>[f.key,'']))
