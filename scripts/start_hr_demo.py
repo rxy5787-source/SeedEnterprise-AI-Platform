@@ -260,4 +260,17 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (subprocess.CalledProcessError, OSError, RuntimeError) as exc:
+        # Preserve the original traceback; avoid printing environment variables or credentials.
+        print("\n启动失败。请保留上方首个错误及下方异常信息。", file=sys.stderr, flush=True)
+        if isinstance(exc, subprocess.CalledProcessError):
+            print(f"子进程退出码：{exc.returncode}。请检查上方构建或服务输出。", file=sys.stderr)
+        elif isinstance(exc, OSError):
+            print("请检查工具路径、文件权限和磁盘空间。", file=sys.stderr)
+        else:
+            print("请检查服务就绪状态、登录权限及本地模型配置。", file=sys.stderr)
+        print(f"应用日志目录：{RUNTIME}（若应用已启动，查看 launcher-*.log）。", file=sys.stderr)
+        print("不要删除数据库或强制覆盖本地代码；修复原因后重新启动。", file=sys.stderr, flush=True)
+        raise
