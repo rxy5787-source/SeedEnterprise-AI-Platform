@@ -6,6 +6,11 @@
   <div class="work-flow"><span>01 描述需求</span><span>02 确认业务与任务</span><span>03 生成并核对草稿</span></div>
   <section class="work-input">
   <h3>今天需要办理什么业务？</h3>
+  <p>选择常用场景，或直接输入自己的工作需求。示例仅填入文本，不会自动办理业务。</p>
+  <div class="work-examples">
+   <el-button v-for="example in workExamples" :key="example.label" :disabled="busy" @click="fillExample(example.text)">{{example.label}}</el-button>
+  </div>
+  <p class="work-hint">业务查询读取授权记录；业务办理需要对应岗位权限；制度规范问题可使用企业知识检索。</p>
   <el-input v-model="question" type="textarea" :rows="4" maxlength="8000" :disabled="busy" placeholder="例如：登记加工记录，投入500公斤，产出480公斤"/>
   <div>
    <label>导入业务资料（单文件，最大8MB） <input type="file" accept=".xlsx,.docx,.pdf,.png,.jpg,.jpeg,.txt,.csv,.tsv" :disabled="busy" @change="importDocument"/></label>
@@ -242,6 +247,23 @@ type Draft=AssistantDraft & {draftExecutionId?:string;clarification?:{questions:
 const router=useRouter()
 const labels:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质量检测',receipt:'仓储入库',knowledge:'企业知识问答'}
 const question=ref(''),supplement=ref(''),skill=ref(''),notice=ref(''),error=ref(''),busy=ref(false),showStats=ref(false)
+const workExamples=[
+ {label:'我的待办',text:'查询我的待处理业务任务'},
+ {label:'生产任务',text:'查询待处理的生产任务'},
+ {label:'加工任务',text:'查询待处理的加工任务'},
+ {label:'质量任务',text:'查询待处理的质量任务'},
+ {label:'仓储任务',text:'查询待处理的仓储任务'},
+ {label:'加工登记草稿',text:'请帮我生成加工登记草稿，我将补充实际投入、产出、损耗和批次信息。'},
+ {label:'检测报告草稿',text:'请帮我生成检测报告录入草稿，我将补充真实样品编号和实测指标。'},
+ {label:'企业质量规范',text:'企业质量管理制度有哪些要求？'}
+]
+function fillExample(text:string){
+ if(busy.value)return
+ question.value=text
+ documentName.value=''
+ notice.value='已填入示例，请补充实际业务信息后点击识别工作需求。'
+ error.value=''
+}
 const options=ref<string[]>([]),plan=ref<Plan>(),candidates=ref<Candidate[]>([]),selected=ref<Candidate>(),draft=ref<Draft>()
 const draftVersions=ref<{version:number;fields:Record<string,unknown>}[]>([])
 const showDraftVersions=ref(false),compareVersion=ref<number>()
@@ -542,4 +564,7 @@ onBeforeUnmount(()=>{pendingDetailEpoch++;snapshotEpoch++;snapshotDetail.value=u
 .work-tools summary { cursor:pointer; font-weight:600; }
 .work-tool-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
 .work-tool-buttons :deep(.el-button) { margin-left:0; }
+.work-examples { display:flex; flex-wrap:wrap; gap:8px; }
+.work-examples :deep(.el-button) { margin-left:0; }
+.work-hint { color:var(--el-text-color-secondary); font-size:13px; }
 </style>
