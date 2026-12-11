@@ -1,100 +1,105 @@
-# 种业企业AI知识与业务赋能平台
+# 种业企业 AI 知识与业务赋能平台
 
-面向种业研发、质量和经营团队的本地知识管理与问答工作台。员工查看和询问本人可访问的知识库，知识管理员上传和索引资料，技术管理员使用芋道系统管理。部门负责人和 AI 产品经理可查看对应的规划入口。
+面向种业企业的本地化 AI 应用原型，将知识资产管理、跨部门业务协同与 AI 辅助填报结合，探索从知识检索到业务执行、反馈和评估的闭环。
 
-## 唯一推荐入口（main）
+**当前版本：B10 集成验收阶段。默认分支 `main` 是唯一推荐运行入口。** 本项目使用合成业务数据，真实企业流程尚未核实，不是已验收的生产系统。
 
-本仓库默认分支 main 为最新集成开发版本。请从仓库首页克隆，不需要切换历史开发分支。完成环境准备及数据库迁移后，统一执行 `python scripts/start_seed_platform.py`，访问 http://127.0.0.1:45173/index。该地址仅在运行项目的电脑上可用。当前版本仍处于 B10 验收阶段，最新修改尚未完成完整构建及端到端测试。
+## 产品功能
 
-## 功能和进度（历史 D0 基线）
-
-| 模块 | 当前状态 |
+| 模块 | 当前源码覆盖 |
 | --- | --- |
-| 企业工作台 | 已实现产品入口与导航 |
-| 知识资产中心 | 已实现知识库创建、UTF-8 TXT/Markdown 上传和索引 |
-| AI智能问答 | 已实现本地 Qwen 问答、拒答和片段级原文引用 |
-| 业务智能助手 | 待建设 |
-| AI能力中心 | 待建设 |
-| 效果评估中心 | 待建设 |
-| 系统管理 | 复用芋道登录、用户、部门、角色、菜单和审计日志 |
+| 企业工作台 | 角色导航、任务领取、办理、调度 |
+| 知识资产与智能问答 | 文档上传、索引、本地 RAG、原文引用、无依据拒答 |
+| 生产管理 | 品种、基地、生产计划、独立审批、收获及田间记录 |
+| 加工管理 | 加工批次、来源关联、数量守恒 |
+| 质量管理 | 标准版本、检测报告、审核、异常处置及复检 |
+| 仓储与追溯 | 分次入库、库存余额、流水及批次追溯 |
+| 业务智能助手 | 自然语言及文档辅助生成可编辑草稿、任务导航 |
+| AI 能力与效果评估 | 技能注册、执行记录、草稿快照、人工反馈及业务结果关联；当前统计范围有限 |
+| 系统管理 | 复用芋道用户、部门、角色、租户及权限 |
 
-本次提交保存当前 D0 可运行基线。知识库仍按租户和所有者隔离，部门共享、原生 AI 联调和 D1 界面重构留待后续。详见 [GOAL.md](GOAL.md)、[PROGRESS.md](PROGRESS.md)、[产品信息架构](产品信息架构.md)、[功能取舍清单](功能取舍清单.md)和 [D0 验收记录](D0验收.md)。
+以上为源码覆盖范围，不代表全部功能已经通过运行验收。
 
-## 架构
+## 核心业务与 AI 设计
 
-- `frontend/` 为 Vue 3、Element Plus 和 Vite，开发代理转发本地 RAG 请求。
-- `backend/` 为芋道 JDK 17 Spring Boot 单体。D0 运行系统管理与基础设施，使用 MySQL 和 Redis。
-- `d0-rag/` 为标准库 Python 服务，使用芋道令牌验证用户和租户，以 SQLite 保存独立知识库和索引。Ollama 运行 Qwen 聊天模型和向量模型。
-- `database/` 含脱敏 MySQL 种子和 SQLite 结构。后端的基础结构、Quartz 建表脚本和上游迁移位于 `backend/sql/`。非 MySQL 方言以结构参考为主，D0 启动仅验证 MySQL。
-- `fixtures/` 为明确标注的合成测试文本及上传失败样本。
+生产计划 → 独立审核 → 收获登记 → 加工 → 质检 → 质量审核 → 入库 → 批次追溯。
 
-## B9 统一启动（开发初版，未验收）
+AI 辅助覆盖生产计划、田间记录、加工、质检和入库五类草稿。通过技能注册、有限路由、结构化字段校验、授权业务引用、人工确认及反馈记录，将 AI 输出接入既有业务接口。AI 不直接审批、放行或写入正式业务数据；模型生成内容需要人工核实。部门流转须有授权规则和具备对应权限的员工。
 
-先完成下方基础环境准备、后端打包、前端依赖安装及 Ollama 模型下载。
-业务数据库按 [迁移说明](docs/business/B9-database-migration.md) 单独处理。
-如需本地文件存储，明确确认后执行 `python scripts/start_backend.py --configure-storage-only`；统一启动不会修改存储配置。
+## 技术架构
 
-从仓库根目录执行：
+- 前端：Vue 3 / Element Plus / Vite。
+- 后端：JDK 17 / Spring Boot / 芋道框架 / MySQL / Redis。
+- AI 服务：Python / SQLite / Ollama / Qwen，本地聊天及向量模型。
+- 业务可靠性设计：租户及部门隔离、角色权限、状态机、幂等、版本控制、事务与审计。
+- 不依赖付费模型 API；不分发真实业务数据、账号密码或模型权重。
+
+## 本地运行（首次部署）
+
+从仓库根目录执行。已有环境无需重新初始化数据库。
+
+环境要求：JDK 17、Maven、Python 3.10+、MySQL 8、Redis、Ollama、Node.js 22.22.1–22.x 或 24.11+、pnpm 10.28.0。
+
+1. 克隆并构建：
 
 ```sh
+git clone https://github.com/rxy5787-source/SeedEnterprise-AI-Platform.git
+cd SeedEnterprise-AI-Platform
+mvn -f backend/pom.xml -pl yudao-server -am -Dmaven.test.skip=true package
+cd frontend
+corepack pnpm install --frozen-lockfile
+cd ..
+```
+
+2. 启动 MySQL 和 Redis，创建空库 seed_d0，配置本地环境变量 SEED_MYSQL_HOST、SEED_MYSQL_PORT、SEED_MYSQL_USER、SEED_MYSQL_PASSWORD、SEED_MYSQL_DATABASE，必要时设置 SEED_MYSQL_BIN、SEED_REDIS_PORT、SEED_REDIS_DATABASE、SEED_REDIS_PASSWORD。普通启动默认 MySQL 3306、Redis 6379；演示初始化工具限定 MySQL 127.0.0.1:43306、seed_d0、租户 1，须显式设置端口。
+
+```sh
+python scripts/bootstrap_db.py
+python scripts/migrate_seed_business.py
+python scripts/migrate_seed_business.py --apply
+```
+
+仅空库执行 bootstrap；迁移前备份并停止应用。角色初始化需按 [迁移说明](docs/business/B9-database-migration.md) 审核执行 [角色 SQL](database/business/manual/seed_role_init.sql)，不可直接覆盖已有角色。
+
+3. 启动两个 Ollama 实例，分别准备模型。PowerShell 示例：
+
+```powershell
+# 默认 Ollama 实例已启动
+ollama pull qwen3:1.7b
+# 独立向量服务终端
+$env:OLLAMA_HOST='127.0.0.1:48134'
+$env:OLLAMA_MODELS=Join-Path (Get-Location) 'runtime/embedding-models'
+$env:OLLAMA_NO_CLOUD='1'
+ollama serve
+# 另一个终端
+$env:OLLAMA_HOST='127.0.0.1:48134'
+ollama pull qwen3-embedding:0.6b
+```
+
+4. 可选：在角色、总部部门及迁移准备完成后，停止应用、备份数据库并执行演示准备。该命令交互创建缺失部门和员工、检查角色及准备合成数据；已有账号异常需人工修复。
+
+```sh
+python scripts/start_seed_platform.py --prepare-demo
+```
+
+5. 统一检查和启动：
+
+```sh
+python scripts/start_seed_platform.py --check
 python scripts/start_seed_platform.py
 ```
 
-MySQL、Redis、两个 Ollama 实例须事先启动。应用端口固定为 48180、48181、48182、45173。
-内部通信令牌由启动器生成或读取 SEED_AI_INTERNAL_TOKEN，不写入仓库。
-各服务输出位于 runtime/launcher-*.log；Ctrl+C 关闭本次启动的应用进程。
-端口监听不等于功能可用，B10 仍需验证登录、数据库迁移、模型、业务流程及 Windows 进程清理。
-启动器不会自动迁移数据库、安装依赖或下载模型。
+打开 [企业工作台](http://127.0.0.1:45173/index)。地址仅在运行项目的电脑上可用。使用初始化时设置的管理员密码和实际租户名称登录；由授权调度员配置部门流转规则。日志位于 runtime/launcher-*.log，Ctrl+C 停止本次启动的应用。启动器不自动安装依赖、下载模型或迁移数据库。需要本地文件存储时，审核后执行 `python scripts/start_backend.py --configure-storage-only`。
 
-以下为原 D0 基础环境准备说明，模块状态表仅反映历史基线，不代表 B9 最新功能。
+## 验收与限制
 
-## 本地启动
+- 历史 D0 本地知识库上传、索引、引用问答及部分权限测试有实际记录。
+- 历史 B10 隔离 CI 已记录 V001–V023 完整迁移、重复执行及 checksum 拒绝通过；不代表最新 main 已通过。
+- 人工浏览器测试已到生产计划审批和收获任务办理；收获提交及后续全链路仍待验收。
+- 最新 main 的完整构建、角色初始化、Windows 启动、真实模型及多账号端到端回归尚未确认。
+- 演示数据及质检阈值均为合成样本，不作为实际种业质量标准。
 
-需要 JDK 17、Maven、Python 3.10+、MySQL 8、Redis、Ollama，以及 Node.js 22.22.1 至 22.x 或 24.11+。前端使用项目锁定的 pnpm 10.28.0。以下命令从仓库根目录开始，每个长期运行进程用单独终端启动。
-
-1. 打包后端。
-
-   ```sh
-   mvn -f backend/pom.xml -pl yudao-server -am -Dmaven.test.skip=true package
-   ```
-
-2. 启动本机 MySQL 和 Redis，在 MySQL 创建一个空库 `seed_d0`，为本地账号授权该库。按需在本地提供 `SEED_MYSQL_HOST`、`SEED_MYSQL_PORT`、`SEED_MYSQL_USER`、`SEED_MYSQL_PASSWORD`、`SEED_MYSQL_DATABASE`、`SEED_MYSQL_BIN` 和 `SEED_REDIS_PORT`、`SEED_REDIS_DATABASE`、`SEED_REDIS_PASSWORD`。默认连接 MySQL `127.0.0.1:3306` 与 Redis `127.0.0.1:6379`。初始化脚本拒绝覆盖非空数据库，并交互读取本地管理员密码。
-
-   ```sh
-   python scripts/bootstrap_db.py
-   python scripts/start_backend.py
-   ```
-
-3. 在本机 Ollama 的默认端口 11434 准备 `qwen3:1.7b`。另起一个 Ollama 实例，把 `OLLAMA_HOST` 设为 `127.0.0.1:48134`，在该实例准备 `qwen3-embedding:0.6b`。建议为实例设置本地专用 `OLLAMA_MODELS` 目录并开启 `OLLAMA_NO_CLOUD=1`。示例 PowerShell 命令：
-
-   ```powershell
-   # 默认 Ollama 已运行时执行
-   ollama pull qwen3:1.7b
-   # 向量终端
-   $env:OLLAMA_HOST='127.0.0.1:48134'
-   $env:OLLAMA_MODELS=Join-Path (Get-Location) 'runtime/embedding-models'
-   $env:OLLAMA_NO_CLOUD='1'
-   ollama serve
-   # 另一终端指向向量实例后执行下载
-   $env:OLLAMA_HOST='127.0.0.1:48134'
-   ollama pull qwen3-embedding:0.6b
-   ```
-
-4. 启动 RAG 和前端。
-
-   ```sh
-   python d0-rag/server.py
-   ```
-
-   ```sh
-   cd frontend
-   corepack pnpm install --frozen-lockfile
-   corepack pnpm exec vite --mode env.local --host 127.0.0.1 --port 45173 --strictPort
-   ```
-
-5. 打开 [企业工作台](http://127.0.0.1:45173/index)，租户填写 `芋道源码`，用户名为 `admin`，密码使用初始化时设置的本地值。进入知识资产中心，上传 `fixtures/seed-lot-d0.txt`，再询问“青穗 17 种子批次的留样编号是什么？”。预期得到 `QS-D0-417` 和原文引用。
-
-本地基线使用回环地址及开发配置。发布和部署前单独设置环境凭据。项目不分发运行数据库、日志、管理员密码、模型权重或受限 AI 初始化 SQL。
+详见 [项目目标](GOAL.md)、[开发与验证记录](PROGRESS.md)、[B10 验收清单](docs/business/B10-acceptance.md)。
 
 ## 来源与许可
 
@@ -104,6 +109,3 @@ MySQL、Redis、两个 Ollama 实例须事先启动。应用端口固定为 4818
 - [芋道前端 LICENSE](frontend/LICENSE)，上游 `yudaocode/yudao-ui-admin-vue3` 的 `master`，提交 `09932226b1a2350dabbbad4b2e9ea52855a1d86d`。
 
 依赖和第三方组件维持各自许可证。原生 AI 模块源码用于评估，受限初始化附件未纳入仓库。
-
-### B9 启动配置补充
-统一启动器直接调用已安装的 Vite JS 入口，要求符合 package.json 的 Node 版本。启动前只读检查 V001–V023 迁移台账；不自动迁移。V023 部门流转规则须由授权调度员配置。服务地址为固定本地端口，尚未验证 Windows 运行及模型可用性。
