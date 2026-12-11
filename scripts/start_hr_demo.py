@@ -1,4 +1,5 @@
 """Start a loopback-only, independently bootstrapped HR demonstration."""
+import argparse
 import hashlib
 import json
 import os
@@ -146,6 +147,9 @@ def prepare_staff():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--extend', action='store_true', help='Back up and add missing isolated demo scenarios')
+    args = parser.parse_args()
     configure_environment()
     if any(reachable(port) for port in (48180, 48181, 48182, 45173)):
         raise SystemExit("Stop the already running application before launching the isolated HR demo.")
@@ -158,8 +162,11 @@ def main():
     print(f"[2/4] 检查独立演示数据库 {SCHEMA}。", flush=True)
     preparing = prepare_database()
     backup = RUNTIME / f"{SCHEMA}-before-fixtures.sql"
-    if preparing:
-        prepare_staff()
+    if args.extend and not preparing:
+        backup = RUNTIME / f"{SCHEMA}-before-extension-{time.time_ns()}.sql"
+    if preparing or args.extend:
+        if preparing:
+            prepare_staff()
         dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
         if not dump:
             raise SystemExit("mysqldump is required for the first HR demo startup.")
@@ -174,7 +181,7 @@ def main():
             temporary_backup.replace(backup)
     print("[3/4] 检查运行环境并启动应用。", flush=True)
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
-    if not preparing:
+    if not preparing and not args.extend:
         print("[4/4] 演示数据已初始化，保留现有数据并启动服务。", flush=True)
         command(*cmd)
         return
@@ -213,7 +220,7 @@ def main():
             time.sleep(2)
         print("[4/4] 初始化模拟业务数据与共享知识库，请勿关闭窗口。", flush=True)
         os.environ["SEED_HR_DEMO_PASSWORD"] = DEMO_PASSWORD
-        command(sys.executable, "-B", "scripts/seed_hr_demo.py", "--backup", str(backup))
+        command(sys.executable, "-B", "scripts/seed_hr_demo.py", "--backup", str(backup), * (["--extend"] if args.extend and not preparing else []))
         sql("UPDATE seed_hr_demo_install SET phase='ready' WHERE id=1 AND phase='preparing';")
         print("HR demo ready: http://127.0.0.1:45173/business-assistants", flush=True)
         if process.wait():
