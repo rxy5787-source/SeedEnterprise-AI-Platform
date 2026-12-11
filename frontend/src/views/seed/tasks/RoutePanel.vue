@@ -1,6 +1,12 @@
 <template>
  <div>
  <el-button :loading="busy" @click="load">查询部门规则</el-button>
+ <el-button :disabled="busy" @click="preview">预览缺失规则初始化</el-button>
+ <el-dialog v-model="previewVisible" title="当前部门规则初始化" append-to-body>
+ <p>仅补充当前部门缺失且目标唯一的规则，已有规则（包括停用规则）保持不变。</p>
+ <el-table :data="suggestions"><el-table-column label="流转环节"><template #default="{row}">{{actionLabels[row.source]||row.source}} → {{actionLabels[row.target]||row.target}}</template></el-table-column><el-table-column prop="departmentName" label="建议目标部门"/><el-table-column label="状态"><template #default="{row}">{{suggestionLabels[row.status]||row.status}}</template></el-table-column></el-table>
+ <template #footer><el-button :disabled="busy" @click="previewVisible=false">取消</el-button><el-button type="primary" :loading="busy" :disabled="!suggestions.some(s=>s.status==='READY')" @click="initialize">确认补充缺失规则</el-button></template>
+ </el-dialog>
  <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
  <el-alert title="请提前配置完整业务链路。目标部门必须有具备下一操作权限的启用员工；配置仅影响后续任务，不会自动迁移已有任务。" type="info" :closable="false"/>
  <el-form label-position="top">
@@ -45,6 +51,23 @@ async function load(){
  try{const [r,d]=await Promise.all([request.get<Rule[]>({url:'/seed/department-routes'}),request.get<{id:string;name:string}[]>({url:'/seed/department-routes/departments'})]);rows.value=r;departments.value=d}
  catch{rows.value=[];departments.value=[];error.value='无法读取配置，请确认调度权限及V023迁移。'}
  finally{busy.value=false}
+}
+type Suggestion={source:string;target:string;departmentId:string|null;departmentName:string|null;status:string}
+const suggestions=ref<Suggestion[]>([]),previewVisible=ref(false)
+const suggestionLabels:Record<string,string>={READY:'可补充',EXISTING:'已有配置，保留',NO_CANDIDATE:'缺少合格人员',AMBIGUOUS:'多个候选部门，需手动选择'}
+async function preview(){
+ if(busy.value)return
+ busy.value=true
+ try{suggestions.value=await request.get<Suggestion[]>({url:'/seed/department-routes/suggestions'});previewVisible.value=true}
+ catch{ElMessage.error('初始化预览失败')}
+ finally{busy.value=false}
+}
+async function initialize(){
+ if(busy.value)return
+ busy.value=true
+ try{const data=suggestions.value.filter(s=>s.status==='READY').map(s=>({initiatingAction:s.source,targetAction:s.target,targetDeptId:s.departmentId,enabled:true}));const count=await request.post<number>({url:'/seed/department-routes/initialize',data});ElMessage.success('已补充 '+count+' 条规则');previewVisible.value=false}
+ catch{ElMessage.error('初始化失败，请重新预览')}
+ finally{busy.value=false;await load()}
 }
 onMounted(load)
 async function save(s:string,t:string,d:string,enabled:boolean){
