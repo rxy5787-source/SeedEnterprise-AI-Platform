@@ -49,6 +49,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import {displayBusinessValue} from '../businessDisplay'
 import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
 import StatisticsPanel from '../StatisticsPanel.vue'
@@ -126,8 +127,7 @@ function applyDraft(draft:AssistantDraft){
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
 }
 const dateText=(v:unknown)=>{if(v==null)return '';const s=String(v);if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);const d=new Date(Number(v));return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(d):s}
-const statusLabels:Record<string,string>={DRAFT:'草稿',ACTIVE:'已启用',PENDING_REVIEW:'待审批',APPROVED:'已审批',RETURNED:'已退回',COMPLETED:'已完成'}
-function displayValue(k:string,v:unknown){return k==='status'?statusLabels[String(v)]||String(v):k.endsWith('_date')?dateText(v):v}
+function displayValue(k:string,v:unknown){return k==='status'?displayBusinessValue(k,v):k.endsWith('_date')?dateText(v):v}
 const key=()=>crypto.randomUUID()
 const masterPage=(r:'varieties'|'sites',before?:string)=>request.get<BusinessRow[]>({url:'/seed/'+r+'/page',params:{before,limit:20}})
 async function load(append=false){
