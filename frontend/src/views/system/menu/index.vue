@@ -143,24 +143,40 @@ defineOptions({ name: 'SystemMenu' })
 // 虚拟列表表格（Column<T> 的 T 为单元格数据 cellData 的类型，各列取自 MenuVO 不同字段）
 const router = useRouter()
 const activeTab = ref('features')
-const descriptions = ['企业业务概览与功能导航', '管理资料与知识沉淀', '基于知识库的检索问答', '辅助研发、质检及经营业务', '查看模型与AI服务能力', '分析AI使用与反馈情况']
+const descriptions: Record<string, string> = {
+  '/index':'企业业务概览与功能导航', '/seed/assistant':'识别需求与生成业务草稿',
+  '/seed/tasks':'领取与处理业务任务', '/seed/production':'品种、基地与生产计划',
+  '/seed/processing':'原料及加工批次登记', '/seed/quality':'检验标准与质量管理',
+  '/seed/warehouse':'仓库、入库与库存', '/seed/trace':'批次链路追溯',
+  '/d0-rag':'管理资料与知识沉淀', '/ai-qa':'基于知识库的检索问答',
+  '/business-assistants':'辅助研发、质检及经营业务', '/ai-capabilities':'查看模型与AI服务能力',
+  '/effect-evaluation':'分析AI使用与反馈情况'
+}
 const matrixRoles = [
   { code: seedRoles.employee, label: '普通员工' },
   { code: seedRoles.knowledge, label: '知识管理员' },
   { code: seedRoles.lead, label: '部门负责人' },
   { code: seedRoles.product, label: 'AI产品经理' },
   { code: seedRoles.technical, label: '技术管理员' },
-  { code: 'super_admin', label: '超级管理员' }
+  { code: 'super_admin', label: '超级管理员' },
+  { code: 'seed_rd_operator', label: '研发人员' },
+  { code: 'seed_production_operator', label: '生产人员' },
+  { code: 'seed_production_reviewer', label: '生产审核员' },
+  { code: 'seed_processing_operator', label: '加工人员' },
+  { code: 'seed_quality_operator', label: '质检人员' },
+  { code: 'seed_quality_reviewer', label: '质量审核员' },
+  { code: 'seed_warehouse_operator', label: '仓储人员' },
+  { code: 'seed_warehouse_manager', label: '仓库管理员' },
+  { code: 'seed_business_dispatcher', label: '业务调度员' }
 ]
 const matrixRows = [...seedNavigation.map(entry => ({ title: entry.title, path: entry.path })), { title: '菜单管理', path: '/system/menu' }].map(entry => ({
   title: entry.title,
   allowed: Object.fromEntries(matrixRoles.map(role => [role.code, seedRouteAllowed(entry.path, [role.code])]))
 }))
-const productEntries = seedNavigation.map((entry, index) => ({
-  title: entry.title, path: entry.path, icon: entry.icon, description: descriptions[index],
-  scope: !('access' in entry) ? '已登录用户' : entry.access === 'capabilities'
-    ? '超级管理员、技术管理员、AI产品经理'
-    : '超级管理员、技术管理员、AI产品经理、部门负责人'
+const productEntries = seedNavigation.map(entry => ({
+  title: entry.title, path: entry.path, icon: entry.icon, description: descriptions[entry.path],
+  scope: !('access' in entry) ? '已登录用户' :
+    matrixRoles.filter(role => seedRouteAllowed(entry.path, [role.code])).map(role => role.label).join('、') || '无匹配角色'
 }))
 const columns: Column<MenuVO[keyof MenuVO]>[] = [
   {
