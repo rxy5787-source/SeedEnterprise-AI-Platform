@@ -28,6 +28,38 @@ public class SeedDepartmentRouteController {
  }
  public SeedDepartmentRouteController(JdbcTemplate jdbc,SeedAccess access){this.jdbc=jdbc;this.access=access;}
  public record Rule(String initiatingAction,String targetAction,long targetDeptId,boolean enabled){}
+ public record Suggestion(String source,String target,String departmentId,String departmentName,String status){}
+ private List<Suggestion> suggestions(SeedAccess.Actor a){
+  var depts=jdbc.queryForList("SELECT CAST(id AS CHAR) id,name FROM system_dept WHERE tenant_id=? AND deleted=0 AND status=0 ORDER BY id",a.tenantId());
+  List<Suggestion> result=new ArrayList<>();
+  for(var edge:new TreeMap<>(EDGES).entrySet()){
+   String s=edge.getKey();
+   if(!eligible(a.tenantId(),a.deptId(),s) && !"plan:submit".equals(s))continue;
+   if("plan:submit".equals(s)&&!jdbc.queryForList("SELECT id FROM system_users WHERE tenant_id=? AND dept_id=? AND status=0 AND deleted=0",Long.class,a.tenantId(),a.deptId()).stream().anyMatch(id->access.eligible(id,a.tenantId(),a.deptId(),"seed_production_operator",s)))continue;
+   for(String t:new TreeSet<>(edge.getValue())){
+    if(jdbc.queryForObject("SELECT COUNT(*) FROM seed_department_route WHERE tenant_id=? AND source_dept_id=? AND initiating_action=? AND target_action=?",Integer.class,a.tenantId(),a.deptId(),s,t)>0){result.add(new Suggestion(s,t,null,null,"EXISTING"));continue;}
+    var candidates=depts.stream().filter(d->eligible(a.tenantId(),Long.parseLong(d.get("id").toString()),t)).toList();
+    if(candidates.size()!=1){result.add(new Suggestion(s,t,null,null,candidates.isEmpty()?"NO_CANDIDATE":"AMBIGUOUS"));continue;}
+    var d=candidates.get(0);result.add(new Suggestion(s,t,d.get("id").toString(),d.get("name").toString(),"READY"));
+   }
+  }
+  return result;
+ }
+ @GetMapping("/suggestions")
+ public CommonResult<List<Suggestion>> preview(){return CommonResult.success(suggestions(access.require("task:assign")));}
+ @PostMapping("/initialize")
+ @org.springframework.transaction.annotation.Transactional(rollbackFor=Exception.class)
+ public CommonResult<Integer> initialize(@RequestBody List<Rule> approved){
+  var a=access.require("task:assign");
+  if(approved==null||approved.size()>10)throw new IllegalArgumentException("INVALID_INPUT");
+  var ready=suggestions(a);
+  int count=0;
+  for(var rule:approved){
+   if(rule==null||!rule.enabled()||ready.stream().noneMatch(s->"READY".equals(s.status())&&s.source().equals(rule.initiatingAction())&&s.target().equals(rule.targetAction())&&s.departmentId().equals(Long.toString(rule.targetDeptId()))))continue;
+   count+=jdbc.update("INSERT INTO seed_department_route(tenant_id,source_dept_id,initiating_action,target_action,target_dept_id,enabled) SELECT ?,?,?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM seed_department_route WHERE tenant_id=? AND source_dept_id=? AND initiating_action=? AND target_action=?) ON DUPLICATE KEY UPDATE enabled=enabled",a.tenantId(),a.deptId(),rule.initiatingAction(),rule.targetAction(),rule.targetDeptId(),a.tenantId(),a.deptId(),rule.initiatingAction(),rule.targetAction());
+  }
+  return CommonResult.success(count);
+ }
  @GetMapping
  public CommonResult<List<Map<String,Object>>> list(){
   var a=access.require("task:assign");
