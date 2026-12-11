@@ -27,7 +27,7 @@
             <span class="ml-auto text-gray-500 text-sm">{{ formatDate(item.createTime) }}</span>
           </div>
           <p class="whitespace-pre-wrap break-words">{{ item.templateContent }}</p>
-          <el-button v-if="taskLink(item)" :disabled="busy" type="primary" @click="openNoticeTask(item)">立即处理</el-button>
+          <el-button v-if="taskLink(item)" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
           <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
         </div>
       </div>
@@ -75,6 +75,7 @@ const tab = ref('messages')
 const filter = ref('all')
 const pageNo = ref(1), pageSize = ref(10), total = ref(0), unreadCount = ref(0)
 const list = ref<Notify.NotifyMessageVO[]>([])
+const activeLinks = ref<Record<number, TaskScope>>({})
 const loading = ref(false), busy = ref(false), error = ref('')
 const scope = ref<TaskScope>('available')
 const tasks = ref<SeedTask[]>([]), cursor = ref<string | null>(null)
@@ -92,12 +93,24 @@ function formatDate(value: unknown) {
 }
 async function loadMessages() {
   const version = ++generation
-  loading.value = true; error.value = ''
+  loading.value = true; error.value = ''; activeLinks.value = {}
   try {
     const result = await Notify.getMyNotifyMessagePage({ pageNo: pageNo.value, pageSize: pageSize.value,
       ...(filter.value === 'all' ? {} : { readStatus: filter.value === 'read' }) })
     if (version !== generation) return
     list.value = result.list; total.value = result.total
+    if (canTasks.value && list.value.some(item => taskLink(item))) {
+      try {
+        const pages = await Promise.all([taskPage('mine'), taskPage('available')])
+        if (version !== generation) return
+        for (const item of list.value) {
+          const link = taskLink(item)
+          if (!link) continue
+          if (pages[0].items.some(t => t.id === link.taskId)) activeLinks.value[item.id] = 'mine'
+          else if (pages[1].items.some(t => t.id === link.taskId)) activeLinks.value[item.id] = 'available'
+        }
+      } catch { /* Unknown state: never advertise a verified actionable task. */ }
+    }
     const count = await Notify.getUnreadNotifyMessageCount()
     if (version === generation) unreadCount.value = Number(count) || 0
   } catch { if (version === generation) error.value = '消息查询失败，请刷新重试。' }
@@ -148,9 +161,10 @@ async function openNoticeTask(item: Notify.NotifyMessageVO) {
   const query = taskLink(item)
   if (!query || busy.value) return
   const version = session
+  const currentScope = activeLinks.value[item.id] || query.scope
   if (!item.readStatus) await markOne(item.id)
   if (version !== session || !canTasks.value) return
-  void router.push({ path: '/seed/tasks', query })
+  void router.push({ path: '/seed/tasks', query: { ...query, scope: currentScope } })
 }
 function openTask(task: SeedTask) {
   if (!canTasks.value || !tasks.value.some(t => t.id === task.id)) return
@@ -159,7 +173,7 @@ function openTask(task: SeedTask) {
 watch(tab, value => { if (value === 'tasks') void loadTasks(); else reload() })
 watch(() => [user.user.id, canTasks.value], () => {
   ++session; ++generation; ++taskGeneration
-  list.value = []; tasks.value = []; unreadCount.value = 0; total.value = 0; cursor.value = null
+  activeLinks.value = {}; list.value = []; tasks.value = []; unreadCount.value = 0; total.value = 0; cursor.value = null
   busy.value = false; loading.value = false; taskLoading.value = false; tab.value = 'messages'
   if (user.user.id) reload()
 })
