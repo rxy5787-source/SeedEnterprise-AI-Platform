@@ -30,6 +30,7 @@
           <el-button v-if="taskLink(item) && activeLinks[item.id] !== 'done' && activeLinks[item.id] !== 'unavailable'" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
           <el-tag v-if="activeLinks[item.id] === 'done'" type="success">已完成</el-tag>
           <el-tag v-if="activeLinks[item.id] === 'unavailable'" type="info">当前不可办理</el-tag>
+          <el-button v-if="inventoryLink(item)" :disabled="busy" type="primary" @click="openInventory(item)">查看库存批次</el-button>
           <el-button v-if="approvalException(item)" :disabled="busy" type="primary" @click="openException(item)">查看质量异常</el-button>
           <el-button v-if="approvalReport(item)" :disabled="busy" type="primary" @click="openReport(item)">查看质量报告</el-button>
           <el-button v-if="approvalPlan(item)" :disabled="busy" type="primary" @click="openApproval(item)">查看生产计划</el-button>
@@ -149,6 +150,20 @@ async function loadTasks(append = false) {
     cursor.value = result.nextCursor
   } catch { if (version === taskGeneration) taskError.value = '待办查询失败，请刷新重试。' }
   finally { if (version === taskGeneration) taskLoading.value = false }
+}
+function inventoryLink(item: Notify.NotifyMessageVO): string | undefined {
+  if (item.templateCode !== 'seed_inventory_alert' || !seedProductEnabled || !seedRouteAllowed('/seed/warehouse', user.getRoles) || !user.getPermissions.has('seed:inventory:read')) return
+  let params: unknown = item.templateParams
+  if (typeof params === 'string') { try { params = JSON.parse(params) } catch { return } }
+  if (!params || typeof params !== 'object') return
+  const id = (params as Record<string, unknown>).lotId
+  return typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id) ? id : undefined
+}
+async function openInventory(item: Notify.NotifyMessageVO) {
+  const lotId = inventoryLink(item), version = session
+  if (!lotId || busy.value) return
+  if (!item.readStatus) await markOne(item.id)
+  if (version === session && inventoryLink(item) === lotId) void router.push({ path: '/seed/warehouse', query: { lotId } })
 }
 function approvalException(item: Notify.NotifyMessageVO): string | undefined {
   if (item.templateCode !== 'seed_approval_notice' || !seedProductEnabled || !seedRouteAllowed('/seed/quality', user.getRoles)) return

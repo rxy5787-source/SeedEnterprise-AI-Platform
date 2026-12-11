@@ -53,6 +53,16 @@
    <el-alert v-if="alertError" :title="alertError" type="warning" :closable="false"/>
    <template #footer><el-button :disabled="alertSaving" @click="alertVisible=false">取消</el-button><el-button type="primary" :loading="alertSaving" :disabled="alertLoading||!alertLoaded" @click="saveAlertRule">保存规则</el-button></template>
   </el-dialog>
+  <el-dialog v-model="lotVisible" title="库存批次详情" width="min(600px,95%)">
+   <el-alert v-if="lotError" :title="lotError" type="warning" :closable="false"/>
+   <div v-loading="lotLoading">
+    <el-descriptions v-if="lotDetail" :column="1" border>
+     <el-descriptions-item label="库存批次ID">{{lotDetail.id}}</el-descriptions-item>
+     <el-descriptions-item v-for="c in columns.inventory" :key="c[0]" :label="c[1]">{{displayBusinessValue(c[0],lotDetail[c[0]]??lotDetail[relatedIds[c[0]]])}}</el-descriptions-item>
+    </el-descriptions>
+    <p>这里显示当前库存，历史预警不代表异常仍然存在。</p>
+   </div>
+  </el-dialog>
  </ContentWrap>
 </template>
 <script setup lang="ts">
@@ -213,6 +223,20 @@ async function save(){
  finally{saving.value=false}
 }
 const route=useRoute()
-onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(typeof id!=='string'||typeof task!=='string'||!/^\d+$/.test(id)||!/^\d+$/.test(task))return;const draft=route.query.assistant==='1'?takeDraft('receipt',id,task):undefined;await openReceipt({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){receipt.value.taskId=task;await import('vue').then(v=>v.nextTick());if(draft)applyDraft(draft)}else {visible.value=false;ElMessage.warning('指定任务不可用，请核对待办状态')}})
-onBeforeUnmount(()=>{generation++;opening++;aiToken++;alertGeneration++})
+const lotVisible=ref(false),lotLoading=ref(false),lotError=ref(''),lotDetail=ref<BusinessRow|null>(null)
+let lotGeneration=0
+async function locateLot(){
+ const token=++lotGeneration,id=route.query.lotId
+ lotDetail.value=null;lotError.value='';lotLoading.value=false;lotVisible.value=false
+ if(typeof id!=='string'||! /^[1-9]\d{0,18}$/.test(id)||!user.getPermissions.has('seed:inventory:read'))return
+ tab.value='inventory';reload();lotVisible.value=true;lotLoading.value=true
+ try{const data=await businessDetail('inventory',id);if(token===lotGeneration)lotDetail.value=data}
+ catch{if(token===lotGeneration)lotError.value='库存记录不可用，请核对当前权限或记录状态。'}
+ finally{if(token===lotGeneration)lotLoading.value=false}
+}
+watch(()=>route.query.lotId,()=>void locateLot())
+watch(lotVisible,v=>{if(!v){lotGeneration++;lotLoading.value=false;lotDetail.value=null}})
+
+onMounted(async()=>{if(route.query.lotId){await locateLot();return}reload();const id=route.query.bizId,task=route.query.taskId;if(typeof id!=='string'||typeof task!=='string'||!/^\d+$/.test(id)||!/^\d+$/.test(task))return;const draft=route.query.assistant==='1'?takeDraft('receipt',id,task):undefined;await openReceipt({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){receipt.value.taskId=task;await import('vue').then(v=>v.nextTick());if(draft)applyDraft(draft)}else {visible.value=false;ElMessage.warning('指定任务不可用，请核对待办状态')}})
+onBeforeUnmount(()=>{generation++;opening++;aiToken++;alertGeneration++;lotGeneration++})
 </script>
