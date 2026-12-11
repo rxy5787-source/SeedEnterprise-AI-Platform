@@ -124,6 +124,23 @@ def prepare_artifacts():
         print("前端依赖锁文件未变化，跳过依赖安装。", flush=True)
 
 
+def backup_database(backup, reason):
+    """Publish a complete dump before changing the isolated demo schema."""
+    dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
+    if not dump:
+        raise SystemExit(f"mysqldump is required before {reason}.")
+    RUNTIME.mkdir(exist_ok=True)
+    temporary = backup.with_suffix(".sql.tmp")
+    subprocess.run([dump, "--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-P", "43306",
+                    "-u", os.getenv("SEED_MYSQL_USER", "root"), "--single-transaction", "--no-tablespaces",
+                    "--set-gtid-purged=OFF", f"--result-file={temporary}", SCHEMA],
+                   env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
+    if not temporary.is_file() or not temporary.stat().st_size:
+        raise SystemExit(f"Database backup is empty; stopped before {reason}.")
+    temporary.replace(backup)
+    print(f"数据库备份：{backup}", flush=True)
+
+
 def upgrade_existing_database():
     """Back up only a verified isolated demo schema before pending migrations."""
     if sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
@@ -136,20 +153,7 @@ def upgrade_existing_database():
     if not any(" PENDING " in line for line in plan.splitlines()):
         command(*cmd, "--require-current")
         return
-    dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
-    if not dump:
-        raise SystemExit("mysqldump is required before upgrading the demo database.")
-    RUNTIME.mkdir(exist_ok=True)
-    backup = RUNTIME / f"{SCHEMA}-before-migration-{time.time_ns()}.sql"
-    temporary = backup.with_suffix(".sql.tmp")
-    subprocess.run([dump, "--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-P", "43306",
-                    "-u", os.getenv("SEED_MYSQL_USER", "root"), "--single-transaction", "--no-tablespaces",
-                    "--set-gtid-purged=OFF", f"--result-file={temporary}", SCHEMA],
-                   env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
-    if not temporary.is_file() or not temporary.stat().st_size:
-        raise SystemExit("Database backup is empty; migration stopped.")
-    temporary.replace(backup)
-    print(f"数据库升级前备份：{backup}", flush=True)
+    backup_database(RUNTIME / f"{SCHEMA}-before-migration-{time.time_ns()}.sql", "upgrading the demo database")
     command(*cmd, "--apply", text_input=(SCHEMA + "\n").encode())
     command(*cmd, "--require-current")
 
@@ -212,14 +216,44 @@ def configure_registration():
         return
     if sql("SELECT DATABASE(),@@port") != ["seed_hr_demo\t43306"]:
         raise SystemExit("Unexpected database; registration configuration stopped.")
-    # Registration is enabled only in the verified, isolated HR database.
-    if SCHEMA == "seed_hr_demo":
-        rows = sql("SELECT COUNT(*) FROM infra_config WHERE config_key='system.user.register-enabled' AND deleted=0")
-        if rows != ["1"]:
-            raise SystemExit("Expected exactly one registration configuration; no registration setting changed.")
-        sql("UPDATE infra_config SET value='true' WHERE config_key='system.user.register-enabled' AND deleted=0 AND value<>'true'")
-        if sql("SELECT value FROM infra_config WHERE config_key='system.user.register-enabled' AND deleted=0") != ["true"]:
-            raise SystemExit("HR registration configuration verification failed.")
+    predicate = "config_key='system.user.register-enabled' AND deleted=b'0'"
+    # Include the id so an empty value is distinguishable from an absent row.
+    read = f"SELECT id,value FROM infra_config WHERE {predicate} ORDER BY id"
+    rows = sql(read)
+    if len(rows) > 1:
+        raise SystemExit(f"Found {len(rows)} active registration configurations; no rows changed.")
+    if rows:
+        value = rows[0].partition("\t")[2]
+        if value not in ("true", "false"):
+            raise SystemExit("Invalid registration configuration; no rows changed.")
+        print(f"保留现有普通用户注册设置：{value}", flush=True)
+        return
+    backup_database(RUNTIME / f"{SCHEMA}-before-registration-{time.time_ns()}.sql", "adding the registration default")
+    sql(f"""
+SET @registration_lock=GET_LOCK('seed-hr-demo:registration-config',5);
+INSERT INTO infra_config(category,type,name,config_key,value,visible,remark,creator)
+SELECT 'system',1,'普通用户自主注册','system.user.register-enabled','true',b'0',
+       'Local HR demo ordinary account registration','seed-hr-demo'
+WHERE DATABASE()='seed_hr_demo' AND @registration_lock=1
+  AND NOT EXISTS (SELECT 1 FROM infra_config WHERE {predicate});
+DO RELEASE_LOCK('seed-hr-demo:registration-config');
+""")
+    result = sql(read)
+    if len(result) != 1 or result[0].partition("\t")[2] not in ("true", "false"):
+        raise SystemExit("HR registration configuration verification failed.")
+    print("普通用户注册开关已就绪。", flush=True)
+
+
+def configure_demo_storage():
+    path = str((RUNTIME / "uploads").resolve()).encode().hex().upper()
+    domain = "http://127.0.0.1:48180".encode().hex().upper()
+    rows = sql("SELECT storage,name,IF(JSON_VALID(config),HEX(JSON_UNQUOTE(JSON_EXTRACT(config,'$.basePath'))),''),"
+               "IF(JSON_VALID(config),HEX(JSON_UNQUOTE(JSON_EXTRACT(config,'$.domain'))),'') "
+               "FROM infra_file_config WHERE deleted=b'0' AND master=b'1'")
+    if rows == [f"10\tSeed demo local storage\t{path}\t{domain}"]:
+        return
+    backup_database(RUNTIME / f"{SCHEMA}-before-storage-{time.time_ns()}.sql", "configuring local demo storage")
+    command(sys.executable, "-B", "scripts/start_backend.py", "--configure-storage-only")
 
 
 def main():
@@ -240,25 +274,15 @@ def main():
     if args.extend and not preparing:
         backup = RUNTIME / f"{SCHEMA}-before-extension-{time.time_ns()}.sql"
     if preparing or args.extend:
+        if not backup.is_file() or not backup.stat().st_size:
+            backup_database(backup, "preparing HR demo fixtures")
         if preparing:
             prepare_staff()
-        dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
-        if not dump:
-            raise SystemExit("mysqldump is required for the first HR demo startup.")
-        if not backup.is_file() or not backup.stat().st_size:
-            temporary_backup = backup.with_suffix(".sql.tmp")
-            subprocess.run([dump, "--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-P", "43306",
-                            "-u", os.getenv("SEED_MYSQL_USER", "root"), "--single-transaction", "--no-tablespaces",
-                            "--set-gtid-purged=OFF", f"--result-file={temporary_backup}", SCHEMA],
-                           env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
-            if not temporary_backup.is_file() or not temporary_backup.stat().st_size:
-                raise SystemExit("HR demo backup is empty; fixture initialization stopped.")
-            temporary_backup.replace(backup)
     # Configure storage only for a verified isolated HR schema, never the development database.
     if sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
         raise SystemExit("Unexpected database; storage configuration stopped.")
     configure_registration()
-    command(sys.executable, "-B", "scripts/start_backend.py", "--configure-storage-only")
+    configure_demo_storage()
     print("[3/4] 检查运行环境并启动应用。", flush=True)
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
     if not preparing and not args.extend:

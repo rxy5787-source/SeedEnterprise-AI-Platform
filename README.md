@@ -129,6 +129,8 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 
 演示环境独立使用 Redis DB 11 和 `runtime/hr-demo-rag.sqlite`。已有开发实例占用应用端口时，先停止旧应用。演示账号不得用于对外服务。用例、岗位操作和验收范围见 [HR 体验指南](docs/business/HR-demo.md)。
 
+旧版 `seed_hr_demo` 即使已通过 V001–V029，也可能缺少 `system.user.register-enabled`。启动器会先生成 `runtime/seed_hr_demo-before-registration-*.sql`，再补全本机演示库的普通注册默认值。已有启停配置保留，重复或无效配置会停止启动并提示检查。普通注册账号无业务或管理角色。
+
 ## 验收与限制
 
 - 历史 D0 本地知识库上传、索引、引用问答及部分权限测试有实际记录。
@@ -137,6 +139,6 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 - 最新 main 的完整构建、角色初始化、Windows 启动、真实模型及多账号端到端回归尚未确认。
 - 演示数据及质检阈值均为合成样本，不作为实际种业质量标准。
 
-消息中心多账号实操、通知投递与跳转、库存异常周期去重及本机更新启动仍待验收，见 [消息中心验收清单](docs/business/message-center-acceptance.md)。
+本机已验证一次生产计划审批通知投递、头像未读徽标及标记已读。其余消息场景见 [消息中心验收清单](docs/business/message-center-acceptance.md)。
 
 详见 [项目目标](GOAL.md)、[开发与验证记录](PROGRESS.md)、[B10 验收清单](docs/business/B10-acceptance.md)。

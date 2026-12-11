@@ -191,3 +191,10 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - CI 实际查询：c31388a schema run 48833252878 成功；Java run 48833252734 rules 成功、backend 仍运行；integration run 48833252758 frontend（依赖、build:local、ts:check）、migrations、python 全部成功。c21faed schema run 48834297107 成功；integration run 48834297124 migrations/python 成功、frontend 运行中；Java run 48834297106 rules 成功、backend 运行中。以上仅对应各自提交，不代表最新 main 或 Windows 通过。Maven package 跳过 Maven 测试。
 - 人工证据：用户曾确认生产待办跳转正常、无加工权限时拒绝生成加工草稿；头像曾保存失败，修复未复验。
 - 未验收：最新完整构建、Windows 更新/启动/失败恢复、头像、所有岗位完整业务闭环、AI 草稿确认及撤销、24项AI评测、并发和权限负例。无商业收益实测。停止扩大功能，待构建结果后修复实际失败，统一拉取后由用户完成浏览器验收。
+
+## HR 注册配置兼容与本机恢复（2026-12-12）
+
+- 本地与 GitHub `main` 在修复前均为 `1c9e867a`。本机 `seed_hr_demo` 的 V001–V029 均为 `APPLIED`，`infra_config` 中注册键的有效和软删除行均为 0。先完整备份，再补 1 条有效注册开关。启动复用原 Java JAR 与前端依赖。
+- 注册兼容覆盖缺失、已有启用或关闭、重复、无效值、备份失败和非目标库。更新器 7 项、HR 启动器 22 项、业务问答 13 项测试通过。
+- 本机批准注册的普通测试账号可重新登录，角色为空，对系统用户及种业计划接口均返回 403。演示账号正常登录，七个模块的入口和授权查询通过。两套 Ollama 模型可访问，Python 知识库接口可用。
+- 使用新的演示生产计划触发真实审批通知。审核员未读数从 0 到 1；普通账号仍为 0。浏览器可通过头像打开消息中心，单条标记已读后页面和头像同时归零。库存告警周期、任务竞争、审批结果通知等仍待专项复验。

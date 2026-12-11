@@ -37,10 +37,10 @@ class PreflightTests(unittest.TestCase):
         self.ports = patch.object(hr, "reachable", side_effect=lambda p: p in (43306,46379,11434,48134)).start()
 
     def test_registration_isolated(self):
-        with patch.object(hr, "sql", side_effect=[["seed_hr_demo\t43306"], ["1"], [], ["true"]]) as sql:
+        with patch.object(hr, "sql", side_effect=[["seed_hr_demo\t43306"], ["1\ttrue"]]) as sql:
             hr.configure_registration()
-            self.assertEqual(sql.call_count, 4)
-            self.assertIn("UPDATE infra_config", sql.call_args_list[2].args[0])
+            self.assertEqual(sql.call_count, 2)
+            self.assertIn("deleted=b'0'", sql.call_args_list[1].args[0])
 
     def test_registration_wrong_database(self):
         with patch.object(hr, "sql", return_value=["seed_d0\t43306"]) as sql:
