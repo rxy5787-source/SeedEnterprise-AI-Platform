@@ -35,7 +35,7 @@ import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
 import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
 import type {SeedTask,BusinessRow} from '@/api/seed/business'
 const props=defineProps<{task:SeedTask;detail:BusinessRow;assistantDraft?:AssistantDraft}>()
-const emit=defineEmits<{(e:'completed'):void}>()
+const emit=defineEmits<{(e:'completed',result:{nextAction:string;departmentId:string}):void}>()
 const standards=ref<BusinessRow[]>([]),standardId=ref(''),reportNo=ref(''),sampleNo=ref(''),testedAt=ref(''),department=ref('')
 const metrics=ref<{id:string;code:string;name:string;unit:string;range:string;required:boolean;value:string}[]>([])
 const loading=ref(false),saving=ref(false),error=ref('')
@@ -111,7 +111,7 @@ async function save(){
  const data={...(assistantExecutionId.value?{draftExecutionId:assistantExecutionId.value}:{}),expectedVersion:props.detail.version,taskId:props.task.id,taskVersion:props.task.version,standardId:standardId.value,reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,reviewerDeptId:department.value,items:metrics.value.filter(m=>m.value.trim()).map(m=>({standardItemId:m.id,value:m.value.trim(),unit:m.unit}))}
  const payload=JSON.stringify(data);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
  saving.value=true
- try{const final=finalFields();const recordId=await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);await recordTiming(recordId);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
+ try{const final=finalFields();const recordId=await businessWrite('processing-batches/'+props.task.biz_id+'/reports',data,key);await recordTiming(recordId);try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed',{nextAction:'report:review',departmentId:data.reviewerDeptId})}catch{error.value='提交失败，请检查标准适用性、检测数据及任务版本。'}finally{saving.value=false}
 }
 onMounted(load)
 onBeforeUnmount(()=>{generation++;aiToken++})
