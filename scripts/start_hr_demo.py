@@ -39,14 +39,29 @@ def configure_environment():
 
 
 def prepare_artifacts():
-    # A runnable JAR from another checkout must not silently serve outdated behavior.
-    seed_source = ROOT / "backend/yudao-server/src/main/java/cn/iocoder/yudao/server/seed/SeedAccess.java"
-    headers_source = ROOT / ("backend/yudao-framework/yudao-spring-boot-starter-web/src/main/java/"
-                             "cn/iocoder/yudao/framework/web/core/handler/GlobalExceptionHandler.java")
+    # Fingerprint actual backend inputs, including local edits, rather than the entire commit.
     stamp = RUNTIME / "hr-demo-build.sha"
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    expected = sha + ":" + hashlib.sha256(seed_source.read_bytes() + headers_source.read_bytes()).hexdigest()
-    # Reuse an existing build for the same revision after confirming it contains the HR route fix.
+    digest = hashlib.sha256()
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "backend"], cwd=ROOT)
+    for name in sorted(tracked.split(b"\0")):
+        if not name:
+            continue
+        relative = os.fsdecode(name)
+        source = ROOT / relative
+        digest.update(name + b"\0")
+        if source.is_file():
+            digest.update(hashlib.sha256(source.read_bytes()).digest())
+        else:
+            digest.update(b"missing")
+    # Include new, non-ignored backend files as well.
+    untracked = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z", "--", "backend"], cwd=ROOT)
+    for name in sorted(untracked.split(b"\0")):
+        if name:
+            source = ROOT / os.fsdecode(name)
+            if source.is_file():
+                digest.update(name + b"\0" + hashlib.sha256(source.read_bytes()).digest())
+    expected = "backend-v2:" + digest.hexdigest()
+    # Reuse a build only when its inputs match and the HR route fix is present.
     valid = False
     if JAR.is_file():
         try:
