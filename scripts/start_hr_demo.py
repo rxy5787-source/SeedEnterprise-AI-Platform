@@ -39,6 +39,13 @@ def configure_environment():
         os.environ["PATH"] = str(Path(os.environ["SEED_NODE_BIN"]).parent) + os.pathsep + os.environ["PATH"]
 
 
+def configure_console():
+    # Redirected Windows output may use cp1252 rather than a Unicode console.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def check_environment():
     """Read-only preflight; report all missing basic tools and ports together."""
     problems = []
@@ -260,6 +267,7 @@ def main():
 
 
 if __name__ == "__main__":
+    configure_console()
     try:
         main()
     except (subprocess.CalledProcessError, OSError, RuntimeError) as exc:
