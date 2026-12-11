@@ -64,7 +64,28 @@ export const usePermissionStore = defineStore('permission', {
       ])
       // 渲染菜单的所有路由
       const routes = seedProductEnabled ? remainingRouter.filter((route) => seedRouteAllowed(route.path, roles)) : remainingRouter
-      const routers = cloneDeep(routes).concat(routerMap)
+      // Group only the visible business routes for menu rendering; registered routes stay unchanged.
+      const menuRoutes = cloneDeep(routes)
+      if (seedProductEnabled) {
+        const business = menuRoutes.filter((route) => route.path.startsWith('/seed/'))
+        if (business.length) {
+          const first = menuRoutes.findIndex((route) => route.path.startsWith('/seed/'))
+          const children = business.flatMap((route) =>
+            (route.children || []).map((child) => ({ ...child, path: route.path }))
+          )
+          const group: AppRouteRecordRaw = {
+            path: '/seed',
+            name: 'SeedBusinessMenu',
+            meta: { title: '业务模块', icon: 'ep:briefcase', alwaysShow: true },
+            children
+          }
+          menuRoutes.splice(first, 0, group)
+          for (let i = menuRoutes.length - 1; i >= 0; i--) {
+            if (menuRoutes[i].path.startsWith('/seed/')) menuRoutes.splice(i, 1)
+          }
+        }
+      }
+      const routers = menuRoutes.concat(routerMap)
       // 全部生成成功后再一起写入
       this.addRouters = addRouters
       this.routers = routers
