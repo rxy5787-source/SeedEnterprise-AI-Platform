@@ -53,7 +53,6 @@ def validate_draft(skill, fields):
             if not isinstance(v, str) or len(v) > 64:
                 raise ValueError("INVALID_FIELD")
             if k == "testedAt":
-                from datetime import datetime
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", v):
                     continue
                 try:
