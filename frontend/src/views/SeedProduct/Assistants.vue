@@ -127,7 +127,7 @@ import SeedPanel from './components/SeedPanel.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { businessPage, taskPage, type SeedTask, type BusinessRow } from '@/api/seed/business'
 import { useUserStore } from '@/store/modules/user'
-import request from '@/config/axios'
+import businessRequest from '@/config/axios'
 import { getAccessToken, getTenantId } from '@/utils/auth'
 const assistants = [
   { key: 'research', icon: 'ep:reading', title: '研发分析助手', description: '查询品种、批次和研发记录', example: '某品种的研发记录中有哪些明确事实？' },
@@ -239,7 +239,7 @@ async function loadData(){
  try{
  const allowed=(sections[active.value]||[]).filter(s=>user.getPermissions.has('seed:demo:read')||s.actions.some(a=>user.getPermissions.has('seed:'+a)))
  if(!allowed.length){dataError.value='当前账号没有此场景的业务查询权限。';return}
- for(const s of allowed){try{if(['varieties','sites'].includes(s.resource)){const rows=await request.get<BusinessRow[]>({url:'/seed/'+s.resource+'/page',params:{limit:20}});snapshots.value.push({...s,rows,more:rows.length===20})}else{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
+ for(const s of allowed){try{if(['varieties','sites'].includes(s.resource)){const rows=await businessRequest.get<BusinessRow[]>({url:'/seed/'+s.resource+'/page',params:{limit:20}});snapshots.value.push({...s,rows,more:rows.length===20})}else{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
  }finally{dataBusy.value=false}
 }
 const analysisAnchor=ref<HTMLElement>()
