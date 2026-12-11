@@ -12,7 +12,8 @@
     <el-row class="mx-[-10px]">
       <el-col :span="24" class="px-10px">
         <el-form-item>
-          <LoginFormTitle class="w-full" />
+          <div v-if="seedMode" class="seed-login-heading"><span>企业账号 · ACCOUNT ACCESS</span><h2>欢迎登录</h2><p>使用企业授权账号进入业务工作台</p></div>
+          <LoginFormTitle v-else class="w-full" />
         </el-form-item>
       </el-col>
       <el-col :span="24" class="px-10px">
@@ -27,15 +28,15 @@
         </el-form-item>
       </el-col>
       <el-col v-if="hrDemo" :span="24" class="px-10px">
-        <el-form-item label="演示岗位快捷选择（仅本地演示）">
-          <el-select class="w-full" :disabled="loginLoading" placeholder="选择岗位，自动填写账号" @change="selectDemoAccount">
+        <el-form-item class="demo-picker" label="本地演示 · 选择体验岗位">
+          <el-select :model-value="selectedDemoAccount" class="w-full" :disabled="loginLoading" placeholder="选择岗位，自动填写账号" @change="selectDemoAccount">
             <el-option v-for="item in demoAccounts" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <p class="text-12px text-gray-500">选择岗位后，请输入演示密码并登录。</p>
+          <p class="text-12px text-gray-500">仅用于本地演示，切换账号后请重新输入演示密码。</p>
         </el-form-item>
       </el-col>
       <el-col :span="24" class="px-10px">
-        <el-form-item prop="username">
+        <el-form-item prop="username" :label="seedMode ? '用户账号' : undefined">
           <el-input
             v-model="loginData.loginForm.username"
             :placeholder="t('login.usernamePlaceholder')"
@@ -45,7 +46,7 @@
         </el-form-item>
       </el-col>
       <el-col :span="24" class="px-10px">
-        <el-form-item prop="password">
+        <el-form-item prop="password" :label="seedMode ? '登录密码' : undefined">
           <el-input
             v-model="loginData.loginForm.password"
             :placeholder="t('login.passwordPlaceholder')"
@@ -57,7 +58,7 @@
           />
         </el-form-item>
       </el-col>
-      <el-col :span="24" class="px-10px mt-[-20px] mb-[-20px]">
+      <el-col :span="24" class="px-10px">
         <el-form-item>
           <el-row justify="space-between" style="width: 100%">
             <el-col :span="6">
@@ -79,7 +80,7 @@
       </el-col>
       <el-col :span="24" class="px-10px">
         <el-form-item>
-          <el-button :loading="loginLoading" class="w-full" type="primary" @click="getCode()">
+          <el-button :loading="loginLoading" class="w-full seed-submit" type="primary" @click="getCode()">
             {{ t('login.login') }}
           </el-button>
         </el-form-item>
@@ -186,11 +187,17 @@ const loginData = reactive({
 
 function selectDemoAccount(value: string) {
   if (!hrDemo || loginLoading.value || !demoAccounts.some(item => item.value === value)) return
+  if (loginData.loginForm.username === value) return
   loginData.loginForm.username = value
   loginData.loginForm.password = ''
   loginData.loginForm.tenantName = '种业企业'
   loginData.loginForm.rememberMe = false
 }
+
+const selectedDemoAccount = computed(() =>
+  demoAccounts.some(item => item.value === loginData.loginForm.username)
+    ? loginData.loginForm.username : ''
+)
 
 const socialList = [
   { icon: 'ant-design:wechat-filled', type: 30 },
@@ -366,6 +373,14 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+.seed-login-heading { width: 100%; }
+.seed-login-heading span { font-size: 11px; letter-spacing: .1em; color: var(--login-muted); }
+.seed-login-heading h2 { margin: 8px 0; font-size: 30px; line-height: 1.3; font-weight: 700; }
+.seed-login-heading p { margin: 0; color: var(--login-muted); font-size: 14px; }
+.demo-picker { padding: 12px; border: 1px dashed var(--login-line); border-radius: 10px; }
+.demo-picker p { margin: 6px 0 0; line-height: 1.5; }
+.seed-submit { --el-button-bg-color: #216044; --el-button-hover-bg-color: #2c7453; --el-button-active-bg-color: #184b35; }
+
 :deep(.anticon) {
   &:hover {
     color: var(--el-color-primary) !important;
