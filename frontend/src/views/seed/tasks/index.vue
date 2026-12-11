@@ -21,7 +21,7 @@
       <el-table-column label="操作" width="160">
         <template #default="{ row }">
           <el-button v-if="scope === 'available'" link type="primary" :disabled="busy !== ''" @click="claim(row)">领取</el-button>
-          <el-button v-else link type="primary" @click="inspect(row)">查看业务</el-button>
+          <el-button link type="primary" @click="inspect(row)">查看业务</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -34,13 +34,14 @@
           {{ formatValue(String(key),value) }}
         </el-descriptions-item>
       </el-descriptions>
+      <el-button v-if="activeTask && activeTask.status==='OPEN' && !detailLoading && !detailError" type="primary" :disabled="busy!==''" @click="claim(activeTask)">领取并办理</el-button>
       <InspectionForm v-if="activeTask && activeTask.action==='report:submit' && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
       <TaskAction v-if="activeTask && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
     </el-drawer>
   </ContentWrap>
 </template>
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 const user=useUserStore()
 const canDispatch=computed(()=>user.getRoles.includes('seed_business_dispatcher')&&user.getPermissions.has('seed:task:assign'))
@@ -90,7 +91,19 @@ function reload() { rows.value = []; cursor.value = null; void load() }
 async function claim(row: SeedTask) {
   if (busy.value) return
   busy.value = row.id
-  try { await claimTask(row); ElMessage.success('任务已领取'); scope.value = 'mine'; reload() }
+  try {
+    await claimTask(row)
+    ElMessage.success('任务已领取')
+    drawer.value=false;scope.value='mine';rows.value=[];cursor.value=null
+    await load()
+    let claimed=rows.value.find(t=>t.id===row.id&&t.status==='CLAIMED')
+    for(let i=0;!claimed&&cursor.value&&!error.value&&i<49;i++){
+      await load(true)
+      claimed=rows.value.find(t=>t.id===row.id&&t.status==='CLAIMED')
+    }
+    if(claimed)await inspect(claimed)
+    else ElMessage.warning('已领取，请在我的待办中打开任务。')
+  }
   catch { ElMessage.error('领取失败，请刷新任务状态'); reload() }
   finally { busy.value = '' }
 }
@@ -108,15 +121,22 @@ async function inspect(row: SeedTask, incoming?:AssistantDraft) {
   finally { if (token === detailGeneration) detailLoading.value = false }
 }
 const route=useRoute()
-onMounted(async()=>{
+let navigation=0
+async function locate(){
+ const token=++navigation
+ drawer.value=false;detailGeneration++
+ scope.value=route.query.scope==='available'?'available':'mine'
+ rows.value=[];cursor.value=null
  await load()
+ if(token!==navigation)return
  const id=route.query.taskId
  if(typeof id!=='string'||!/^\d+$/.test(id))return
- let row=rows.value.find(t=>t.id===id&&t.status==='CLAIMED')
+ let row=rows.value.find(t=>t.id===id&&t.status===(scope.value==='available'?'OPEN':'CLAIMED'))
  for(let i=0;!row&&cursor.value&&i<49;i++){
   await load(true)
+  if(token!==navigation)return
   if(error.value)break
-  row=rows.value.find(t=>t.id===id&&t.status==='CLAIMED')
+  row=rows.value.find(t=>t.id===id&&t.status===(scope.value==='available'?'OPEN':'CLAIMED'))
  }
  if(row){
   const skill=row.action==='harvest:complete'?'field_records':row.action==='report:submit'?'inspection':''
@@ -124,6 +144,8 @@ onMounted(async()=>{
   await inspect(row,incoming)
  }
  else ElMessage.warning('未找到可办理的指定任务，请刷新或手动选择。')
-})
-onBeforeUnmount(() => { generation++; detailGeneration++ })
+}
+onMounted(locate)
+watch(()=>[route.query.taskId,route.query.scope,route.query.assistant,route.query.bizId],()=>{if(route.path==='/seed/tasks')void locate()})
+onBeforeUnmount(() => { navigation++; generation++; detailGeneration++ })
 </script>
