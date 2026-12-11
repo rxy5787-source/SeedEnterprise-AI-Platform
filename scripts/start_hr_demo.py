@@ -211,6 +211,14 @@ def main():
     # Configure storage only for a verified isolated HR schema, never the development database.
     if sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
         raise SystemExit("Unexpected database; storage configuration stopped.")
+    # Registration is enabled only in the verified, isolated HR database.
+    if SCHEMA == "seed_hr_demo":
+        rows = sql("SELECT COUNT(*) FROM infra_config WHERE config_key='system.user.register-enabled' AND deleted=0")
+        if rows != ["1"]:
+            raise SystemExit("Expected exactly one registration configuration; no registration setting changed.")
+        sql("UPDATE infra_config SET value='true' WHERE config_key='system.user.register-enabled' AND deleted=0 AND value<>'true'")
+        if sql("SELECT value FROM infra_config WHERE config_key='system.user.register-enabled' AND deleted=0") != ["true"]:
+            raise SystemExit("HR registration configuration verification failed.")
     command(sys.executable, "-B", "scripts/start_backend.py", "--configure-storage-only")
     print("[3/4] 检查运行环境并启动应用。", flush=True)
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
