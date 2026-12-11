@@ -58,4 +58,6 @@ class MigrationSafety(unittest.TestCase):
         self.assertEqual(hr.command.call_count,1)
         self.assertEqual(len(list(self.root.glob('*.sql'))),1)
 
-if __name__=='__main__':unittest.main()
+if __name__=='__main__':
+    hr.configure_console()
+    unittest.main()

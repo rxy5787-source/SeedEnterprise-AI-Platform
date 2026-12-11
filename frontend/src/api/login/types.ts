@@ -31,6 +31,7 @@ export type UserVO = {
 }
 
 export type RegisterVO = {
+  nickname: string
   tenantName: string
   username: string
   password: string
