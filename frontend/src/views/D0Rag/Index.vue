@@ -95,7 +95,7 @@
       </label>
 
       <p v-if="!busy && libraries.length === 0 && !error">{{ canManage ? '暂无知识库，请先创建。' : '当前账号暂无可用知识库。' }}</p>
-      <div v-if="selected !== undefined">
+      <div v-if="selected !== undefined || askOnly">
         <p v-if="!askOnly" class="muted">{{ currentLibrary?.category || '未分类' }} · {{ currentLibrary?.description || '暂无说明' }} · {{ scopeNames[currentLibrary?.scope || 'PRIVATE'] }}</p>
         <form v-if="!askOnly && canManage" @submit.prevent="upload">
           <label>上传 UTF-8 TXT 或 Markdown（最多 64 KiB）
@@ -118,7 +118,7 @@
         <RouterLink v-if="seedProductEnabled && !askOnly" :to="{ path: '/ai-qa', query: { library: selected } }">前往 AI智能问答</RouterLink>
         <div v-else-if="askOnly" class="chat-layout">
           <aside class="chat-history">
-            <el-button type="primary" :disabled="busy" @click="newSession">＋ 新建会话</el-button>
+            <el-button type="primary" :disabled="busy || selected === undefined" @click="newSession">＋ 新建会话</el-button>
             <h3>历史会话</h3>
             <el-input v-model="sessionKeyword" clearable placeholder="搜索当前知识库会话" aria-label="搜索会话" />
             <p v-if="!sessions.length" class="muted">暂无历史会话</p>
@@ -128,7 +128,7 @@
           <main class="chat-main">
             <header class="chat-heading"><div><strong>{{ sessions.find(s => s.id === activeSession)?.title || '新会话' }}</strong><p class="muted">{{ currentLibrary?.name }} · 知识库问答</p></div><el-tag effect="plain" type="info">原文溯源</el-tag></header>
             <div class="chat-scroll" ref="chatScroll">
-            <div v-if="!turns.length && !pendingQuestion" class="chat-welcome"><h2>有什么业务问题需要查询？</h2><p class="muted">基于当前知识库回答，并提供原文依据。每次提问独立检索，请写明对象。</p><div class="suggestions"><el-button v-for="prompt in prompts" :key="prompt" :disabled="busy" @click="question = prompt">{{ prompt }}</el-button></div></div>
+            <div v-if="!turns.length && !pendingQuestion" class="chat-welcome"><h2>有什么业务问题需要查询？</h2><el-alert v-if="selected === undefined" title="请先选择已授权的知识库。没有可用知识库时，可前往知识资产中心查看共享资料或联系管理员授权。" type="info" :closable="false" /><p class="muted">基于当前知识库回答，并提供原文依据。每次提问独立检索，请写明对象。</p><div class="suggestions"><el-button v-for="prompt in prompts" :key="prompt" :disabled="busy" @click="question = prompt">{{ prompt }}</el-button></div></div>
             <article v-for="turn in turns" :key="turn.id" class="chat-turn">
               <div class="chat-user"><p class="chat-question">{{ turn.question }}</p></div>
               <div class="answer-label"><Icon icon="ep:chat-dot-round" /> AI 助手</div>
@@ -149,7 +149,7 @@
               <label class="question">问题
                 <el-input v-model.trim="question" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" maxlength="500" show-word-limit :disabled="busy" placeholder="输入业务问题，写明品种、批次或资料名称" />
               </label>
-              <el-button native-type="submit" type="primary" :loading="!!pendingQuestion" :disabled="busy || !question"><Icon icon="ep:promotion" />发送</el-button>
+              <el-button native-type="submit" type="primary" :loading="!!pendingQuestion" :disabled="busy || !question || selected === undefined"><Icon icon="ep:promotion" />发送</el-button>
             </form>
           </main>
         </div>
