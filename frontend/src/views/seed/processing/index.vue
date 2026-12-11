@@ -169,7 +169,7 @@ async function save(){
  const payload=JSON.stringify(data)
  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{const batchId=await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing',data:{processingBatchId:batchId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
+ try{const batchId=await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing',data:{processingBatchId:batchId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}try{await usage.report('CONFIRMED',f)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
  catch{formError.value='登记失败，请检查权限、数据或任务版本；相同内容重试将沿用请求编号。'}
  finally{saving.value=false}
 }
