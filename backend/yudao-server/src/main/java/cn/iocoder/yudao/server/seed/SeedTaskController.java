@@ -13,6 +13,10 @@ public class SeedTaskController {
     public CommonResult<SeedTaskService.TaskPage> page(@RequestParam(defaultValue="mine") String scope,@RequestParam(defaultValue="9223372036854775807") long before,@RequestParam(defaultValue="20") int limit){
         return CommonResult.success(SeedErrors.invoke(()->service.page(scope,before,limit)));
     }
+    @GetMapping("/{id}/notice-state")
+    public CommonResult<java.util.Map<String,String>> noticeState(@PathVariable("id") long id){
+        return CommonResult.success(SeedErrors.invoke(()->service.noticeState(id)));
+    }
     @GetMapping("/dispatch/page")
     public CommonResult<SeedTaskService.TaskPage> dispatchPage(@RequestParam(defaultValue="9223372036854775807") long before,@RequestParam(defaultValue="20") int limit){
         return CommonResult.success(SeedErrors.invoke(()->service.dispatchPage(before,limit)));

@@ -20,6 +20,20 @@ public class SeedTaskService {
         workflow.claim(id,version);
     }
     public record TaskPage(List<Map<String,Object>> items, String nextCursor) {}
+    public Map<String,String> noticeState(long id) {
+        var actor=access.current();
+        if(id<=0) throw new IllegalArgumentException("INVALID_INPUT");
+        var rows=jdbc.queryForList("SELECT candidate_role,action,status,assignee_id FROM seed_task WHERE tenant_id=? AND candidate_dept_id=? AND id=?",actor.tenantId(),actor.deptId(),id);
+        if(rows.isEmpty()) return Map.of("state","unavailable");
+        var row=rows.get(0);
+        if(!actor.roles().contains(row.get("candidate_role")) || !access.allows(actor,(String)row.get("action"))) return Map.of("state","unavailable");
+        boolean own=row.get("assignee_id") instanceof Number n && n.longValue()==actor.userId();
+        String state=(String)row.get("status");
+        if("OPEN".equals(state)&&row.get("assignee_id")==null) return Map.of("state","available");
+        if("CLAIMED".equals(state)&&own) return Map.of("state","mine");
+        if("DONE".equals(state)&&own) return Map.of("state","done");
+        return Map.of("state","unavailable");
+    }
     public TaskPage page(String scope,long before,int limit) {
         var actor=access.current();
         if(limit<1||limit>100||before<=0) throw new IllegalArgumentException("INVALID_INPUT");

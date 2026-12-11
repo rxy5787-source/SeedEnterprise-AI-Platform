@@ -27,7 +27,9 @@
             <span class="ml-auto text-gray-500 text-sm">{{ formatDate(item.createTime) }}</span>
           </div>
           <p class="whitespace-pre-wrap break-words">{{ item.templateContent }}</p>
-          <el-button v-if="taskLink(item)" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
+          <el-button v-if="taskLink(item) && activeLinks[item.id] !== 'done' && activeLinks[item.id] !== 'unavailable'" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
+          <el-tag v-if="activeLinks[item.id] === 'done'" type="success">已完成</el-tag>
+          <el-tag v-if="activeLinks[item.id] === 'unavailable'" type="info">当前不可办理</el-tag>
           <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
         </div>
       </div>
@@ -65,7 +67,7 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/modules/user'
 import { seedProductEnabled, seedRouteAllowed } from '@/router/seedProduct'
 import * as Notify from '@/api/system/notify/message'
-import { taskPage, type SeedTask, type TaskScope } from '@/api/seed/business'
+import { taskNoticeState, taskPage, type SeedTask, type TaskScope } from '@/api/seed/business'
 
 defineOptions({ name: 'SystemMyNotify' })
 const user = useUserStore()
@@ -75,7 +77,7 @@ const tab = ref('messages')
 const filter = ref('all')
 const pageNo = ref(1), pageSize = ref(10), total = ref(0), unreadCount = ref(0)
 const list = ref<Notify.NotifyMessageVO[]>([])
-const activeLinks = ref<Record<number, TaskScope>>({})
+const activeLinks = ref<Record<number, TaskScope | 'unavailable'>>({})
 const loading = ref(false), busy = ref(false), error = ref('')
 const scope = ref<TaskScope>('available')
 const tasks = ref<SeedTask[]>([]), cursor = ref<string | null>(null)
@@ -101,14 +103,14 @@ async function loadMessages() {
     list.value = result.list; total.value = result.total
     if (canTasks.value && list.value.some(item => taskLink(item))) {
       try {
-        const pages = await Promise.all([taskPage('mine'), taskPage('available')])
-        if (version !== generation) return
-        for (const item of list.value) {
+        const results = await Promise.all(list.value.map(async item => {
           const link = taskLink(item)
-          if (!link) continue
-          if (pages[0].items.some(t => t.id === link.taskId)) activeLinks.value[item.id] = 'mine'
-          else if (pages[1].items.some(t => t.id === link.taskId)) activeLinks.value[item.id] = 'available'
-        }
+          if (!link) return undefined
+          try { return { id: item.id, state: (await taskNoticeState(link.taskId)).state } }
+          catch { return undefined }
+        }))
+        if (version !== generation) return
+        for (const result of results) if (result) activeLinks.value[result.id] = result.state
       } catch { /* Unknown state: never advertise a verified actionable task. */ }
     }
     const count = await Notify.getUnreadNotifyMessageCount()
@@ -161,7 +163,14 @@ async function openNoticeTask(item: Notify.NotifyMessageVO) {
   const query = taskLink(item)
   if (!query || busy.value) return
   const version = session
-  const currentScope = activeLinks.value[item.id] || query.scope
+  let currentScope: TaskScope
+  try {
+    const state = (await taskNoticeState(query.taskId)).state
+    if (version !== session) return
+    activeLinks.value[item.id] = state
+    if (state !== 'mine' && state !== 'available') return
+    currentScope = state
+  } catch { if (version === session) error.value = '任务状态查询失败，请重试。'; return }
   if (!item.readStatus) await markOne(item.id)
   if (version !== session || !canTasks.value) return
   void router.push({ path: '/seed/tasks', query: { ...query, scope: currentScope } })

@@ -21,3 +21,5 @@ export const businessDetail = (resource: string, id: string) =>
   request.get<BusinessRow>({ url: '/seed/' + resource + '/' + id })
 export const businessWrite = (path: string, data: unknown, key: string, method: 'post' | 'put' = 'post') =>
   request[method]<string>({ url: '/seed/' + path, data, headers: { 'Idempotency-Key': key } })
+
+export const taskNoticeState = (id: string) => request.get<{ state: 'mine' | 'available' | 'done' | 'unavailable' }>({ url: '/seed/tasks/' + id + '/notice-state' })
