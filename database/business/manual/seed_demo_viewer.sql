@@ -2,7 +2,7 @@
 -- Set @seed_tenant_id and @seed_demo_user_id in this connection before execution.
 -- Never run on production. No password or account is created by this script.
 START TRANSACTION;
-SET @demo_ok = DATABASE()='seed_b0_dev' AND EXISTS (
+SET @demo_ok = DATABASE() IN ('seed_b0_dev','seed_hr_demo') AND EXISTS (
  SELECT 1 FROM system_users WHERE id=@seed_demo_user_id AND tenant_id=@seed_tenant_id
  AND username='b0demo' AND dept_id IS NOT NULL AND deleted=0 AND status=0
 ) AND NOT EXISTS (

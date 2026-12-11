@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.server.seed;
 
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
@@ -54,7 +55,9 @@ public class SeedAccess {
                 && permissions.hasAnyPermissions(actor.userId(), "seed:" + action);
     }
     public boolean eligible(long userId,long tenantId,long deptId,String role,String action) {
-        var user=users.getUser(userId);
+        // An approved route may target another department. Only this internal candidate lookup
+        // bypasses the caller's department filter; tenant, target department, role and action are checked below.
+        var user=DataPermissionUtils.executeIgnore(() -> users.getUser(userId));
         return user!=null && Objects.equals(user.getTenantId(),tenantId)
             && Objects.equals(user.getDeptId(),deptId) && Objects.equals(user.getStatus(),0)
             && ACTIONS.getOrDefault(role,Set.of()).contains(action)

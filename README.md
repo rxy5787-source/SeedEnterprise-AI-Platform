@@ -95,6 +95,25 @@ python scripts/start_seed_platform.py
 
 先备份本地修改及数据库，停止应用；确认工作区干净后执行 `git switch main` 和 `git pull --ff-only origin main`。重新构建后端并按锁文件更新前端依赖。先运行 `python scripts/start_seed_platform.py --check`，再启动应用。已有业务数据不要重新 bootstrap；如迁移检查不通过，先审阅迁移计划，不自动执行写入。
 
+## HR 本地演示
+
+Windows 上启动本机 MySQL（43306）、Redis（46379）和两个 Ollama 实例（11434、48134）后，双击 `start-hr-demo.bat`。首次运行使用仓库内初始化脚本创建独立的 `seed_hr_demo`，生成模拟业务和共享知识库，并自动启动 Vue、Java 和 Python。需要 JDK 17、Maven、Python 3、Node.js、Corepack 和 MySQL 客户端工具。模型和工具准备见上文。MySQL 的本地凭据通过 `SEED_MYSQL_USER`、`SEED_MYSQL_PASSWORD` 提供。
+
+打开 [业务智能助手](http://127.0.0.1:45173/business-assistants) 或 [登录页](http://127.0.0.1:45173/login)。租户填 **种业企业**，下列仅供隔离本机使用的演示账号统一密码为 **`SeedDemo!2026`**。
+
+| 演示账号 | 岗位与体验入口 |
+|---|---|
+| `b0demo` | HR 只读浏览，查看生产、加工、库存和授权范围内的追溯 |
+| `b0qard` | 研发育种，维护模拟品种及查看关联生产计划 |
+| `b0qaprod` / `b0qaprodrev` | 生产与生产审核，分别创建、提交计划和独立审批 |
+| `b0qaprocess` | 加工，登记投入、产出、损耗和包装 |
+| `b0qaquality` / `b0qaqualityrev` | 质检与质量复核，分别操作检验、异常处置和独立放行或复检 |
+| `b0qawh` / `b0qawhmgr` | 入库与仓储管理，查看放行、入库单和库存 |
+| `b0qadispatch` | 业务调度，查看和分配本部门待办 |
+| `hrknowledge` | 知识管理员，查看共享模拟作业资料及索引 |
+
+演示环境独立使用 Redis DB 11 和 `runtime/hr-demo-rag.sqlite`。已有开发实例占用应用端口时，先停止旧应用。演示账号不得用于对外服务。用例、岗位操作和验收范围见 [HR 体验指南](docs/business/HR-demo.md)。
+
 ## 验收与限制
 
 - 历史 D0 本地知识库上传、索引、引用问答及部分权限测试有实际记录。

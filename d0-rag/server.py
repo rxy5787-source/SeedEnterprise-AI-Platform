@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 import sqlite3
 import time
@@ -19,7 +20,9 @@ ASSISTANTS = {
     "quality": ("质量资料助手", "查询检测、留样及质量记录，不替代质量审批"),
     "operations": ("经营培训助手", "查询制度、产品资料及培训信息，不编造经营数据")
 }
-DATABASE = Path(__file__).resolve().parents[1] / "runtime" / "d0-rag.sqlite"
+DATABASE = Path(__file__).resolve().parents[1] / "runtime" / (
+    "hr-demo-rag.sqlite" if os.getenv("SEED_MYSQL_DATABASE") == "seed_hr_demo" else "d0-rag.sqlite"
+)
 AUTH = "http://127.0.0.1:48180/admin-api/system/auth/get-permission-info"
 CHAT = "qwen3:1.7b"
 EMBED = "qwen3-embedding:0.6b"

@@ -1,0 +1,170 @@
+"""Start a loopback-only, independently bootstrapped HR demonstration."""
+import hashlib
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from zipfile import ZipFile
+
+from bootstrap_db import password_hash
+from seed_hr_demo import ROLES, SCHEMA, sql
+from start_seed_platform import ROOT, reachable
+
+
+DEMO_PASSWORD = "SeedDemo!2026"
+RUNTIME = ROOT / "runtime"
+JAR = ROOT / "backend/yudao-server/target/yudao-server.jar"
+LOCK = ROOT / "frontend/pnpm-lock.yaml"
+INSTALLED_LOCK = ROOT / "frontend/node_modules/.pnpm/lock.yaml"
+
+
+def command(*args, cwd=ROOT, text_input=None):
+    if os.name == "nt" and str(args[0]).lower().endswith(".cmd"):
+        args = ("cmd.exe", "/d", "/c", *args)
+    subprocess.run(args, cwd=cwd, input=text_input, check=True)
+
+
+def configure_environment():
+    os.environ.update(SEED_MYSQL_HOST="127.0.0.1", SEED_MYSQL_PORT="43306",
+                      SEED_MYSQL_DATABASE=SCHEMA, SEED_REDIS_PORT="46379",
+                      SEED_SERVER_PORT="48180", SEED_REDIS_DATABASE="11", SEED_LOCAL_STORAGE="0")
+    if os.getenv("SEED_NODE_BIN"):
+        os.environ["PATH"] = str(Path(os.environ["SEED_NODE_BIN"]).parent) + os.pathsep + os.environ["PATH"]
+
+
+def prepare_artifacts():
+    # A runnable JAR from another checkout must not silently serve outdated behavior.
+    seed_source = ROOT / "backend/yudao-server/src/main/java/cn/iocoder/yudao/server/seed/SeedAccess.java"
+    headers_source = ROOT / ("backend/yudao-framework/yudao-spring-boot-starter-web/src/main/java/"
+                             "cn/iocoder/yudao/framework/web/core/handler/GlobalExceptionHandler.java")
+    stamp = RUNTIME / "hr-demo-build.sha"
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    expected = sha + ":" + hashlib.sha256(seed_source.read_bytes() + headers_source.read_bytes()).hexdigest()
+    # Reuse an existing build for the same revision after confirming it contains the HR route fix.
+    valid = False
+    if JAR.is_file():
+        with ZipFile(JAR) as build:
+            valid = b"DataPermissionUtils" in build.read("BOOT-INF/classes/cn/iocoder/yudao/server/seed/SeedAccess.class")
+    if not valid or not stamp.is_file() or stamp.read_text(encoding="ascii") != expected:
+        maven = os.getenv("SEED_MAVEN_BIN") or shutil.which("mvn.cmd") or shutil.which("mvn")
+        if not maven:
+            raise SystemExit("Maven is required for the first HR demo build; set SEED_MAVEN_BIN.")
+        flags = []
+        if os.getenv("SEED_MAVEN_REPO"):
+            flags.append("-Dmaven.repo.local=" + os.environ["SEED_MAVEN_REPO"])
+        if os.getenv("SEED_MAVEN_OFFLINE") == "1":
+            flags.append("-o")
+        command(maven, "-B", "-ntp", *flags, "-f", "backend/pom.xml",
+                "-pl", "yudao-server", "-am", "-Dmaven.test.skip=true", "package")
+        stamp.write_text(expected, encoding="ascii")
+    if not INSTALLED_LOCK.is_file() or INSTALLED_LOCK.read_bytes() != LOCK.read_bytes():
+        corepack = shutil.which("corepack.cmd") or shutil.which("corepack")
+        if not corepack:
+            raise SystemExit("Corepack is required for the first HR demo frontend install.")
+        command(corepack, "pnpm", "install", "--frozen-lockfile", cwd=ROOT / "frontend")
+
+
+def prepare_database():
+    # The admin connection never selects a development or production schema.
+    mysql = [os.getenv("SEED_MYSQL_BIN", "mysql"), "--no-defaults", "--protocol=TCP",
+             "-h", "127.0.0.1", "-P", "43306", "-u", os.getenv("SEED_MYSQL_USER", "root")]
+    subprocess.run(mysql, input=f"CREATE DATABASE IF NOT EXISTS {SCHEMA} CHARACTER SET utf8mb4;".encode(),
+                   env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
+    count = sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")
+    if count == ["0"]:
+        os.environ["SEED_ADMIN_PASSWORD"] = secrets.token_urlsafe(12)
+        command(sys.executable, "-B", "scripts/bootstrap_db.py")
+        os.environ.pop("SEED_ADMIN_PASSWORD")
+        command(sys.executable, "-B", "scripts/migrate_seed_business.py", "--apply",
+                text_input=(SCHEMA + "\n").encode())
+        sql("CREATE TABLE seed_hr_demo_install (id INT PRIMARY KEY, phase VARCHAR(12) NOT NULL);"
+            "INSERT INTO seed_hr_demo_install VALUES (1,'preparing');")
+    elif sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() "
+             "AND table_name='seed_hr_demo_install'") != ["1"]:
+        raise SystemExit("Existing HR schema has no ownership marker. It was left intact.")
+    command(sys.executable, "-B", "scripts/migrate_seed_business.py", "--require-current")
+    phase = sql("SELECT phase FROM seed_hr_demo_install WHERE id=1")
+    if phase not in (["preparing"], ["ready"]):
+        raise SystemExit("Unexpected HR schema marker; no fixture changes made.")
+    return phase == ["preparing"]
+
+
+def prepare_staff():
+    code = (ROOT / "database/business/manual/seed_role_init.sql").read_text(encoding="utf-8-sig")
+    sql("SET @seed_tenant_id=1;\n" + code)
+    staff = dict(ROLES, knowledge=("hrknowledge", "seed_knowledge_admin"))
+    hashed = password_hash(DEMO_PASSWORD)
+    sql("INSERT INTO system_dept(name,parent_id,sort,status,tenant_id,creator) "
+        "SELECT '模拟质量检测部',103,10,0,1,'seed-hr-demo' WHERE NOT EXISTS "
+        "(SELECT 1 FROM system_dept WHERE tenant_id=1 AND name='模拟质量检测部');")
+    qa = int(sql("SELECT id FROM system_dept WHERE tenant_id=1 AND name='模拟质量检测部' AND creator='seed-hr-demo'")[0])
+    for alias, (name, code) in staff.items():
+        dept = qa if alias in ("qa", "tester") else 103
+        sql(f"INSERT INTO system_users(username,password,nickname,dept_id,status,tenant_id,creator) "
+            f"SELECT '{name}','{hashed}','{name}',{dept},0,1,'seed-hr-demo' WHERE NOT EXISTS "
+            f"(SELECT 1 FROM system_users WHERE tenant_id=1 AND username='{name}');")
+        if alias == "viewer":
+            viewer = sql("SELECT id FROM system_users WHERE tenant_id=1 AND username='b0demo' AND creator='seed-hr-demo'")[0]
+            sql(f"SET @seed_tenant_id=1,@seed_demo_user_id={int(viewer)};\n" +
+                (ROOT / "database/business/manual/seed_demo_viewer.sql").read_text(encoding="utf-8-sig"))
+            continue
+        sql(f"INSERT INTO system_user_role(user_id,role_id,tenant_id,creator) "
+            f"SELECT u.id,r.id,1,'seed-hr-demo' FROM system_users u JOIN system_role r "
+            f"ON r.tenant_id=u.tenant_id AND r.code='{code}' AND r.deleted=0 AND r.status=0 "
+            f"WHERE u.tenant_id=1 AND u.username='{name}' AND u.creator='seed-hr-demo' AND u.dept_id={dept} "
+            "AND NOT EXISTS (SELECT 1 FROM system_user_role x WHERE x.tenant_id=1 AND x.user_id=u.id "
+            "AND x.role_id=r.id AND x.deleted=0);")
+
+
+def main():
+    configure_environment()
+    if any(reachable(port) for port in (48180, 48181, 48182, 45173)):
+        raise SystemExit("Stop the already running application before launching the isolated HR demo.")
+    for port in (43306, 46379, 11434, 48134):
+        if not reachable(port):
+            raise SystemExit(f"Required local service is unavailable on port {port}.")
+    RUNTIME.mkdir(exist_ok=True)
+    prepare_artifacts()
+    preparing = prepare_database()
+    backup = RUNTIME / "hr-demo-before-fixtures.sql"
+    if preparing:
+        prepare_staff()
+        dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
+        if not dump:
+            raise SystemExit("mysqldump is required for the first HR demo startup.")
+        if not backup.is_file() or not backup.stat().st_size:
+            subprocess.run([dump, "--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-P", "43306",
+                            "-u", os.getenv("SEED_MYSQL_USER", "root"), "--single-transaction", "--no-tablespaces",
+                            "--set-gtid-purged=OFF", f"--result-file={backup}", SCHEMA],
+                           env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
+    command(sys.executable, "-B", "scripts/start_seed_platform.py", "--check")
+    cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
+    if not preparing:
+        command(*cmd)
+        return
+    process = subprocess.Popen(cmd, cwd=ROOT)
+    try:
+        deadline = time.monotonic() + 180
+        while not all(reachable(port) for port in (48180, 48181, 48182, 45173)):
+            if process.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("Demo application failed to start")
+            time.sleep(2)
+        os.environ["SEED_HR_DEMO_PASSWORD"] = DEMO_PASSWORD
+        command(sys.executable, "-B", "scripts/seed_hr_demo.py", "--backup", str(backup))
+        sql("UPDATE seed_hr_demo_install SET phase='ready' WHERE id=1 AND phase='preparing';")
+        print("HR demo ready: http://127.0.0.1:45173/business-assistants", flush=True)
+        if process.wait():
+            raise RuntimeError("Demo application stopped unexpectedly")
+    finally:
+        if process.poll() is None:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=False)
+            else:
+                process.terminate()
+
+
+if __name__ == "__main__":
+    main()
