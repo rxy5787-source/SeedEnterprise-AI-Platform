@@ -21,11 +21,21 @@
    <el-alert v-if="taskQueryError" :title="taskQueryError" type="warning" :closable="false"/>
    <el-table :data="taskResults" v-loading="busy" empty-text="本次未读取到待办记录">
     <el-table-column prop="id" label="任务编号"/>
-    <el-table-column prop="biz_id" label="关联业务编号"/>
+    <el-table-column prop="biz_id" label="关联业务ID"/>
+    <el-table-column label="计划 / 批次详情"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="inspectPendingTask(row)">查看详情</el-button></template></el-table-column>
     <el-table-column label="业务类型"><template #default="{row}">{{taskTypeLabels[row.biz_type]||row.biz_type}}</template></el-table-column>
     <el-table-column label="下一步操作"><template #default="{row}">{{taskActionLabels[row.action]||row.action}}</template></el-table-column>
     <el-table-column label="状态"><template #default="{row}">{{row.status==='CLAIMED'?'已领取':row.status==='OPEN'?'待领取':row.status}}</template></el-table-column>
    </el-table>
+   <el-dialog v-model="pendingDetailVisible" title="授权业务详情" width="min(680px, 95vw)">
+    <el-alert v-if="pendingDetailError" :title="pendingDetailError" type="warning" :closable="false"/>
+    <el-descriptions v-loading="pendingDetailBusy" :column="1" border>
+     <el-descriptions-item v-for="(value,key) in pendingDetail" :key="key" :label="pendingFieldLabels[String(key)]||String(key)">{{value}}</el-descriptions-item>
+    </el-descriptions>
+    <p v-if="!pendingDetailBusy&&!pendingDetailError&&!Object.keys(pendingDetail).length">未返回可展示的业务字段。</p>
+    <el-button v-if="pendingTask?.status==='CLAIMED'" :disabled="pendingDetailBusy" @click="router.push({path:'/seed/tasks',query:{taskId:pendingTask?.id}})">前往办理该任务</el-button>
+    <el-button v-else :disabled="pendingDetailBusy" @click="router.push('/seed/tasks')">前往待办领取</el-button>
+   </el-dialog>
    <p v-if="taskResultsMore">还有更多记录，请前往业务待办分页查看。</p>
    <el-button :disabled="busy" @click="router.push('/seed/tasks')">前往业务待办办理</el-button>
   </section>
@@ -225,7 +235,7 @@ import {useRouter} from 'vue-router'
 import request from '@/config/axios'
 import {stageDraft,type AssistantDraft} from './assistantHandoff'
 import StatisticsPanel from './StatisticsPanel.vue'
-import {taskPage,type SeedTask} from '@/api/seed/business'
+import {taskPage,businessDetail,type SeedTask,type BusinessRow} from '@/api/seed/business'
 type Candidate={taskId:string;businessId:string;businessType:string;taskVersion:number}
 type Plan={routeExecutionId?:string;status:string;skill?:string;options:string[];requiresTask?:boolean;candidates?:Candidate[];nextCursor?:string|null}
 type Draft=AssistantDraft & {draftExecutionId?:string;clarification?:{questions:{field:string;question:string}[]}}
@@ -447,6 +457,23 @@ function clearDraft(){draft.value=undefined;supplement.value=''}
 function reset(){taskResultsVisible.value=false;taskResults.value=[];clearDraftVersions();clearRouteFeedback();session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
 const taskTypeLabels:Record<string,string>={plan:'生产计划',production_batch:'生产批次',processing_batch:'加工批次',report:'检测报告',exception:'质量异常',release:'放行记录'}
 const taskActionLabels:Record<string,string>={'plan:review':'审批生产计划','harvest:complete':'登记收获','processing:complete':'登记加工','report:submit':'提交质量检验','report:review':'审核检测报告','exception:handle':'处置质量异常','exception:decide':'确认处置决策','receipt:confirm':'确认仓储入库'}
+const pendingFieldLabels:Record<string,string>={plan_no:'生产计划编号',batch_no:'批次编号',variety_name:'种子品种',site_name:'生产基地',planned_qty:'计划产量',harvest_qty:'收获数量',unit:'单位',report_no:'检测报告编号',sample_no:'样品编号',status:'业务状态'}
+const pendingResources:Record<string,string>={plan:'plans',production_batch:'production-batches',processing_batch:'processing-batches',report:'reports',exception:'exceptions',release:'releases'}
+const pendingDetailVisible=ref(false),pendingDetailBusy=ref(false),pendingDetailError=ref(''),pendingDetail=ref<BusinessRow>({}),pendingTask=ref<SeedTask>()
+let pendingDetailEpoch=0
+async function inspectPendingTask(row:SeedTask){
+ if(busy.value||pendingDetailBusy.value)return
+ const token=++pendingDetailEpoch
+ pendingTask.value=row;pendingDetail.value={};pendingDetailError.value='';pendingDetailVisible.value=true;pendingDetailBusy.value=true
+ try{
+  const resource=pendingResources[row.biz_type]
+  if(!resource)throw Error('unsupported')
+  const result=await businessDetail(resource,row.biz_id)
+  if(token!==pendingDetailEpoch||!pendingDetailVisible.value)return
+  pendingDetail.value=Object.fromEntries(Object.entries(result).filter(([key,value])=>Object.prototype.hasOwnProperty.call(pendingFieldLabels,key)&&value!=null&&['string','number','boolean'].includes(typeof value)))
+ }catch{if(token===pendingDetailEpoch)pendingDetailError.value='无法读取该业务详情，可能尚未领取任务或当前账号无详情权限。'}
+ finally{if(token===pendingDetailEpoch)pendingDetailBusy.value=false}
+}
 const taskResultsVisible=ref(false),taskResults=ref<SeedTask[]>([]),taskQueryError=ref(''),taskResultsMore=ref(false)
 function isTaskQuery(text:string){return /查询|查看|列出|整理|有哪些/.test(text)&&/待办|待处理|任务状态|任务/.test(text)&&!/生成.*草稿|办理.*草稿/.test(text)}
 async function queryTasks(token:number){
@@ -483,7 +510,7 @@ function selectTask(row:Candidate|null){if(busy.value)return;selected.value=row|
 function generate(){return run(async token=>{draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId,sessionId:session.value?.id}});if(token===epoch)recordDraft(result)})}
 function refine(){const combined=question.value+'\n补充或更正：'+supplement.value;if(combined.length>8000){error.value='累计内容超过8000字，请精简原始描述';return}return run(async token=>{question.value=combined;supplement.value='';draft.value=undefined;budget('draft');const result=await request.post<Draft>({url:'/seed/assistant/draft',data:{skill:skill.value,text:question.value,businessId:selected.value?.businessId,taskId:selected.value?.taskId,sessionId:session.value?.id}});if(token===epoch)recordDraft(result)},'draft')}
 function openBusiness(){if(draft.value&&['production','processing','receipt','field_records','inspection'].includes(skill.value))stageDraft(skill.value,draft.value,selected.value?.businessId,selected.value?.taskId);const path=skill.value==='production'?'/seed/production':skill.value==='processing'?'/seed/processing':skill.value==='receipt'?'/seed/warehouse':'/seed/tasks';void router.push({path,query:{taskId:selected.value?.taskId,bizId:selected.value?.businessId,assistant:'1'}})}
-onBeforeUnmount(()=>{snapshotEpoch++;snapshotDetail.value=undefined;snapshotRows.value=[];epoch++;historyEpoch++;history.value=[]})
+onBeforeUnmount(()=>{pendingDetailEpoch++;snapshotEpoch++;snapshotDetail.value=undefined;snapshotRows.value=[];epoch++;historyEpoch++;history.value=[]})
 </script>
 
 <style scoped>
