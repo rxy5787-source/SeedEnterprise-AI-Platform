@@ -26,7 +26,7 @@
    <el-alert v-if="taskQueryError" :title="taskQueryError" type="warning" :closable="false"/>
    <el-table :data="taskResults" v-loading="busy" empty-text="本次未读取到待办记录">
     <el-table-column prop="id" label="任务编号"/>
-    <el-table-column prop="biz_id" label="关联业务ID"/>
+    <el-table-column label="业务编号 / 关联记录"><template #default="{row}">{{ row.business_no || ('关联记录 ' + row.biz_id) }}</template></el-table-column>
     <el-table-column label="计划 / 批次详情"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="inspectPendingTask(row)">查看详情</el-button></template></el-table-column>
     <el-table-column label="业务类型"><template #default="{row}">{{taskTypeLabels[row.biz_type]||row.biz_type}}</template></el-table-column>
     <el-table-column label="下一步操作"><template #default="{row}">{{taskActionLabels[row.action]||row.action}}</template></el-table-column>
@@ -179,7 +179,7 @@
   <p v-if="feedbackError">{{feedbackError}}</p>
   <template v-if="plan?.requiresTask">
    <el-table :data="candidates" highlight-current-row @current-change="selectTask" empty-text="暂无匹配的已领取任务">
-    <el-table-column prop="businessId" label="业务编号"/>
+    <el-table-column prop="businessId" label="关联记录编号"/>
     <el-table-column prop="taskId" label="任务编号"/>
    </el-table>
    <el-button v-if="plan.nextCursor" :disabled="busy" @click="loadTasks(true)">加载更多</el-button>
