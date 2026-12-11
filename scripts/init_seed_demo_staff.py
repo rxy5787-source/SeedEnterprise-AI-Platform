@@ -43,7 +43,17 @@ def main():
     pending = []
     for user,nick,dept,role in STAFF:
         if query(f"SELECT COUNT(*) FROM system_users WHERE tenant_id=1 AND username={lit(user)};") != "0":
-            print(user,"EXISTING: preserved; audit separately")
+            rows = query(f"SELECT u.id,u.status,u.deleted,COALESCE(d.name,'MISSING'),COALESCE(d.status,-1),COALESCE(d.deleted,1) FROM system_users u LEFT JOIN system_dept d ON d.id=u.dept_id AND d.tenant_id=u.tenant_id WHERE u.tenant_id=1 AND u.username={lit(user)};").splitlines()
+            if len(rows) != 1:
+                print(user,"BLOCKED: ambiguous existing account")
+                continue
+            uid,status,deleted,actual,ds,dd = rows[0].split("\t")
+            roles = query(f"SELECT r.code FROM system_user_role ur JOIN system_role r ON r.id=ur.role_id AND r.tenant_id=ur.tenant_id WHERE ur.tenant_id=1 AND ur.user_id={int(uid)} AND ur.deleted=0 AND r.deleted=0 AND r.status=0;").splitlines()
+            problems = []
+            if status != "0" or deleted != "0": problems.append("account disabled/deleted")
+            if actual != dept or ds != "0" or dd != "0": problems.append("department: "+actual+"; expected "+dept)
+            if role not in roles: problems.append("missing role: "+role)
+            print(user, "NEEDS REVIEW" if problems else "READY", problems, "active roles:", roles)
             continue
         d = query(f"SELECT id FROM system_dept WHERE tenant_id=1 AND deleted=0 AND status=0 AND name={lit(dept)};").splitlines()
         r = query(f"SELECT id FROM system_role WHERE tenant_id=1 AND deleted=0 AND status=0 AND code={lit(role)};").splitlines()
