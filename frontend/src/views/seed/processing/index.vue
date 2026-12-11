@@ -34,12 +34,12 @@
       <p>原料批次：{{ source?.batch_no }}；可用原料：{{ source?.remaining_qty }} kg</p>
       <el-card shadow="never" class="mb-4">
         <h3>AI智能填表</h3>
-        <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" show-word-limit placeholder="描述实际加工情况，包括批次编号、投入、产出、损耗及原因"/>
+        <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" show-word-limit placeholder="当前原料批次已关联。请描述加工批次编号、实际投入、产出、损耗原因及包装规格"/>
         <el-button type="primary" :loading="aiLoading" :disabled="!aiText.trim()||!taskId||saving" @click="generate">生成表单草稿</el-button>
         <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
         <p>AI生成内容仅供参考，请逐项核实后提交。</p>
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
-        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
+        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">放弃本次AI草稿（清空加工字段）</el-button>
       </el-card>
       <el-form label-position="top" :disabled="saving" @submit.prevent>
         <el-form-item label="加工任务" required>
@@ -86,7 +86,7 @@ const form=ref(blank())
 const usage=useDraftUsage()
 const usageId=usage.executionId
 const assistantExecutionId=ref('')
-async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiApplied.value=false;aiConfirmed.value=false;aiNotice.value='已放弃草稿，请重新填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiGeneration=0
 let openedAt=0,usedAI=false
