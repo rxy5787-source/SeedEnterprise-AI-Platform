@@ -10,7 +10,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-loading="loading" :data="rows" row-key="id">
       <el-table-column prop="id" label="编号" width="110" />
-      <el-table-column v-for="c in columns[resource]" :key="c.key" :prop="c.key" :label="c.label" min-width="120"><template #default="{row}">{{ displayValue(c.key,row[c.key]) }}</template></el-table-column>
+      <el-table-column v-for="c in columns[resource]" :key="c.key" :prop="c.key" :label="c.label" min-width="120"><template #default="{row}">{{ displayValue(c.key,row[c.key] ?? (c.key==='variety_name'?'未获取名称（ID '+row.variety_id+'）':c.key==='site_name'?'未获取名称（ID '+row.site_id+'）':'—')) }}</template></el-table-column>
       <el-table-column label="操作" min-width="160">
         <template #default="{row}">
           <el-button v-if="resource==='varieties' && row.status==='DRAFT' && can('seed_rd_operator','variety:activate')" link type="primary" @click="activate(row)">启用</el-button>
@@ -78,7 +78,7 @@ const fields: Record<Resource,Field[]> = {
 const columns: Record<Resource,Field[]> = {
  varieties:[...fields.varieties,{key:'status',label:'状态'}],
  sites:[...fields.sites,{key:'status',label:'状态'}],
- plans:[{key:'plan_no',label:'计划编号'},{key:'variety_id',label:'品种ID'},{key:'site_id',label:'基地ID'},{key:'planned_qty',label:'计划产量（kg）'},{key:'start_date',label:'开始日期'},{key:'end_date',label:'结束日期'},{key:'status',label:'状态'}]
+ plans:[{key:'plan_no',label:'计划编号'},{key:'variety_name',label:'品种名称'},{key:'site_name',label:'基地名称'},{key:'planned_qty',label:'计划产量（kg）'},{key:'start_date',label:'开始日期'},{key:'end_date',label:'结束日期'},{key:'status',label:'状态'}]
 }
 const resource=ref<Resource>('plans'), rows=ref<BusinessRow[]>([]), cursor=ref<string|null>(null)
 const loading=ref(false), saving=ref(false), visible=ref(false), error=ref('')
@@ -191,6 +191,6 @@ async function confirmSubmit(){
  catch{ElMessage.error('提交失败，请检查部门规则及计划状态')}
  finally{submitting.value=false}
 }
-onMounted(async()=>{reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft&&resource.value==='plans'){await open();if(visible.value)applyDraft(draft)}}})
+onMounted(async()=>{if(!tabs.value.some(t=>t.key===resource.value))resource.value=tabs.value[0]?.key||'plans';reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft&&resource.value==='plans'){await open();if(visible.value)applyDraft(draft)}}})
 onBeforeUnmount(()=>{generation++;aiToken++})
 </script>
