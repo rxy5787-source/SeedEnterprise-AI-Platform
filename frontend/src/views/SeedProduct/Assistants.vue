@@ -38,7 +38,7 @@
             <el-table-column prop="resource" label="来源" min-width="100"/>
             <el-table-column prop="record" label="记录编号" min-width="130"/>
             <el-table-column prop="reason" label="待核对事项" min-width="220"/>
-            <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="analysisBusy" @click="runSpecialty('请核对'+row.resource+'记录 '+row.record+'：'+row.reason+'。仅依据实际授权记录回答。')">AI分析</el-button></template></el-table-column>
+            <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="analysisBusy" @click="runSpecialty('请核对'+row.resource+'记录 '+row.record+'：'+row.reason+'。仅依据实际授权记录回答。',{resource:row.resourceKey,id:row.id})">AI分析</el-button></template></el-table-column>
           </el-table>
         </div>
         <template v-for="section in snapshots" :key="section.resource">
@@ -51,7 +51,7 @@
       </SeedPanel>
       <div ref="analysisAnchor" class="analysis-anchor"></div>
       <SeedPanel title="AI 专项分析与业务问答" description="独立于知识库，使用当前账号授权的业务记录；模型结论需人工核实">
-        <el-form label-position="top" @submit.prevent="analyzeBusiness">
+        <el-form label-position="top" @submit.prevent="analyzeBusiness()">
           <el-form-item label="业务问题"><el-input v-model.trim="businessQuestion" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="analysisBusy" placeholder="例如：当前记录中有哪些需要关注的问题？" /></el-form-item>
           <el-button :disabled="analysisBusy" @click="businessQuestion = businessExamples[active] || ''">填入业务示例</el-button>
           <el-button type="primary" native-type="submit" :loading="analysisBusy" :disabled="analysisBusy || !businessQuestion">分析业务数据</el-button>
@@ -136,11 +136,11 @@ function metrics(resource:string,rows:BusinessRow[]){
  return result
 }
 const findings=computed(()=>{
- const out:{key:string;resource:string;record:string;reason:string}[]=[]
+ const out:{key:string;resource:string;resourceKey:string;id:string;record:string;reason:string}[]=[]
  const quantity=(v:unknown)=> (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))&&Number(v)>=0
  for(const section of snapshots.value)for(const row of section.rows){
   const record=String(row.batch_no??row.plan_no??row.report_no??row.id)
-  const add=(reason:string)=>out.push({key:section.resource+':'+String(row.id)+':'+reason,resource:section.label,record,reason})
+  const add=(reason:string)=>out.push({key:section.resource+':'+String(row.id)+':'+reason,resource:section.label,resourceKey:section.resource,id:String(row.id),record,reason})
   if(section.resource==='plans'){
    if(active.value==='production'&&row.status==='PENDING_REVIEW')add('计划待审批，请核对审批进度')
    if(!String(row.variety_name??'').trim()||!String(row.site_name??'').trim())add('品种或基地名称缺失')
@@ -183,10 +183,11 @@ async function loadData(){
 }
 const analysisAnchor=ref<HTMLElement>()
 const businessQuestion = ref('')
-async function runSpecialty(prompt:string){
+type AnalysisTarget={resource:string;id:string}
+async function runSpecialty(prompt:string,target?:AnalysisTarget){
  if(analysisBusy.value)return
  businessQuestion.value=prompt
- const pending=analyzeBusiness()
+ const pending=analyzeBusiness(target)
  await nextTick()
  analysisAnchor.value?.scrollIntoView({behavior:'smooth',block:'start'})
  await pending
@@ -198,13 +199,13 @@ const analysisResult = ref<BusinessAnalysis>()
 const businessExamples:Record<string,string> = {research:'当前生产计划涉及哪些品种和基地？',production:'当前生产和加工记录中有哪些需要关注的问题？',quality:'当前质量报告有哪些判定结果？',operations:'当前库存和加工记录中有哪些异常值得核对？'}
 const resourceLabels:Record<string,string> = Object.fromEntries(Object.values(sections).flat().map(s=>[s.resource,s.label]))
 function fieldLabel(resource:string,key:string){return Object.values(sections).flat().find(s=>s.resource===resource)?.fields.find(f=>f.key===key)?.label || key}
-async function analyzeBusiness(){
+async function analyzeBusiness(target?:AnalysisTarget){
  if(analysisBusy.value||!businessQuestion.value)return
  analysisBusy.value=true;analysisError.value='';analysisResult.value=undefined
  try{
   const token=getAccessToken(),tenant=getTenantId()
   if(!token||!tenant)throw new Error('请重新登录')
-  const response=await fetch('/d0-rag-api/business-analysis',{method:'POST',headers:{Authorization:'Bearer '+token,'tenant-id':String(tenant),'Content-Type':'application/json'},body:JSON.stringify({scenario:active.value,question:businessQuestion.value})})
+  const response=await fetch('/d0-rag-api/business-analysis',{method:'POST',headers:{Authorization:'Bearer '+token,'tenant-id':String(tenant),'Content-Type':'application/json'},body:JSON.stringify({scenario:active.value,question:businessQuestion.value,target})})
   const data=await response.json()
   if(!response.ok)throw new Error(data.error||'业务分析请求失败')
   if(typeof data.answer!=='string'||!Array.isArray(data.sources)||!Array.isArray(data.unavailable))throw new Error('业务分析返回格式异常')
