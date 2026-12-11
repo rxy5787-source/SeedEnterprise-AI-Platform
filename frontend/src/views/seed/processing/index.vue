@@ -1,0 +1,163 @@
+<template>
+  <ContentWrap>
+    <StatisticsPanel :allowed-kinds="['processing']" class="mb-4"/>
+    <h2>加工管理</h2>
+    <el-tabs v-model="tab" @tab-change="reload">
+      <el-tab-pane label="原料批次" name="production-batches"/>
+      <el-tab-pane label="加工批次" name="processing-batches"/>
+    </el-tabs>
+    <el-button @click="reload">刷新</el-button>
+    <el-alert v-if="error" :title="error" type="error" :closable="false"/>
+    <el-table v-loading="loading" :data="rows" row-key="id">
+      <el-table-column prop="batch_no" label="批次编号" min-width="140"/>
+      <template v-if="tab==='production-batches'">
+        <el-table-column prop="harvest_qty" label="收获量（kg）"/>
+        <el-table-column prop="remaining_qty" label="剩余原料（kg）"/>
+        <el-table-column prop="harvest_date" label="收获日期"/>
+      </template>
+      <template v-else>
+        <el-table-column prop="input_qty" label="投入（kg）"/>
+        <el-table-column prop="output_qty" label="产出（kg）"/>
+        <el-table-column prop="loss_qty" label="损耗（kg）"/>
+        <el-table-column prop="loss_reason" label="损耗原因"/>
+      </template>
+      <el-table-column prop="status" label="状态"/>
+      <el-table-column label="操作" width="140">
+        <template #default="{row}">
+          <el-button v-if="tab==='production-batches' && row.status==='AVAILABLE'" link type="primary" @click="open(row)">加工登记</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+    <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
+    <el-dialog v-model="visible" title="加工登记" width="min(600px,95%)" :close-on-click-modal="false">
+      <p>原料批次：{{ source?.batch_no }}；可用原料：{{ source?.remaining_qty }} kg</p>
+      <el-card shadow="never" class="mb-4">
+        <h3>AI智能填表</h3>
+        <el-input v-model="aiText" type="textarea" :rows="4" maxlength="8000" show-word-limit placeholder="描述实际加工情况，包括批次编号、投入、产出、损耗及原因"/>
+        <el-button type="primary" :loading="aiLoading" :disabled="!aiText.trim()||!taskId||saving" @click="generate">生成表单草稿</el-button>
+        <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
+        <p>AI生成内容仅供参考，请逐项核实后提交。</p>
+        <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
+        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
+      </el-card>
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="加工任务" required>
+          <el-select v-model="taskId"><el-option v-for="t in tasks" :key="t.id" :label="'待办 '+t.id" :value="t.id"/></el-select>
+        </el-form-item>
+        <el-form-item label="加工批次编号" required><el-input v-model="form.batchNo" maxlength="64"/></el-form-item>
+        <el-form-item label="投入量（kg）" required><el-input v-model="form.input"/></el-form-item>
+        <el-form-item label="产出量（kg）" required><el-input v-model="form.output"/></el-form-item>
+        <el-form-item label="损耗量（kg）" required><el-input v-model="form.loss"/></el-form-item>
+        <el-form-item label="损耗原因"><el-input v-model="form.lossReason" type="textarea"/></el-form-item>
+        <el-form-item label="包装规格"><el-input v-model="form.packageSpec" maxlength="128"/></el-form-item>
+        <el-form-item label="质检部门（有产出时必填）"><DepartmentSelect v-model="form.qualityDeptId" initiating-action="processing:complete" target-action="report:submit"/></el-form-item>
+      </el-form>
+      <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
+      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认加工</el-button></template>
+    </el-dialog>
+  </ContentWrap>
+</template>
+<script setup lang="ts">
+import DepartmentSelect from '../DepartmentSelect.vue'
+import {useDraftUsage} from '../draftUsage'
+import {takeDraft,type AssistantDraft} from '../assistantHandoff'
+import {useRoute} from 'vue-router'
+import StatisticsPanel from '../StatisticsPanel.vue'
+import request from '@/config/axios'
+import { ref,onMounted,onBeforeUnmount,watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { businessPage,businessDetail,businessWrite,taskPage } from '@/api/seed/business'
+import type { BusinessRow,SeedTask } from '@/api/seed/business'
+defineOptions({name:'SeedProcessingManagement'})
+const tab=ref('production-batches'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null)
+const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),formError=ref('')
+const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
+const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpec:'',qualityDeptId:''})
+const form=ref(blank())
+const usage=useDraftUsage()
+const usageId=usage.executionId
+const assistantExecutionId=ref('')
+async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';aiNotice.value='已记录放弃；请手动核对并修改现有字段。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
+let aiGeneration=0
+let openedAt=0,usedAI=false
+watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
+watch(taskId,()=>{if(aiApplied.value){const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiNotice.value='任务已切换，请重新填写或生成草稿。';aiApplied.value=false}usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;aiConfirmed.value=false})
+async function generate(){
+ if(aiLoading.value||!source.value||!taskId.value)return
+ const token=++aiGeneration
+ const initial=JSON.stringify(form.value)
+ aiLoading.value=true;aiNotice.value=''
+ try{
+  const draft=await request.post<{executionId:string;fields:Record<string,unknown>;missing:string[];issues:string[]}>({url:'/seed/production-batches/'+source.value.id+'/ai-draft',data:{taskId:taskId.value,text:aiText.value}})
+  if(token!==aiGeneration||!visible.value)return
+  if(initial!==JSON.stringify(form.value)){aiNotice.value='表单已被修改，请重新生成以避免覆盖。';return}
+  applyDraft(draft)
+ }catch{if(token===aiGeneration)aiNotice.value='AI服务暂不可用，可继续手动填写。'}
+ finally{if(token===aiGeneration)aiLoading.value=false}
+}
+function applyDraft(draft:AssistantDraft){
+ assistantExecutionId.value=''
+  const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
+  const changed:string[]=[];const baseline:Record<string,string>={}
+  for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field);baseline[field]=value}}
+  if(changed.length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';}usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
+  const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
+  aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
+}
+watch(visible,v=>{if(!v){aiGeneration++;aiLoading.value=false}})
+let generation=0,opening=0
+let pendingKey='',pendingPayload=''
+async function load(append=false){
+ const token=++generation
+ loading.value=true;error.value=''
+ try{
+  const result=await businessPage(tab.value,append?cursor.value||undefined:undefined)
+  if(token!==generation)return
+  rows.value=append?[...rows.value,...result.items]:result.items;cursor.value=result.nextCursor
+ }catch{if(token===generation)error.value='查询失败，请检查业务权限。'}
+ finally{if(token===generation)loading.value=false}
+}
+function reload(){rows.value=[];cursor.value=null;void load()}
+async function open(row:BusinessRow){
+ const token=++opening
+ try{
+  const detail=await businessDetail('production-batches',String(row.id))
+  const found:SeedTask[]=[];let before:string|undefined
+  for(let i=0;i<50;i++){
+   const page=await taskPage('mine',before)
+   found.push(...page.items.filter(t=>t.biz_type==='production_batch'&&t.biz_id===String(row.id)&&t.action==='processing:complete'&&t.status==='CLAIMED'))
+   if(!page.nextCursor||found.length)break
+   before=page.nextCursor
+  }
+  if(token!==opening)return
+  if(!found.length){ElMessage.warning('请先在待办工作台领取对应加工任务');return}
+  usage.reset();assistantExecutionId.value='';aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';openedAt=performance.now();usedAI=false;visible.value=true
+ }catch{ElMessage.error('无法读取加工任务或原料详情')}
+}
+// Exact thousandths using string arithmetic via BigInt; no floating point quantity comparisons.
+function grams(s:string):bigint|null{
+ if(!/^\d{1,15}(\.\d{1,3})?$/.test(s))return null
+ const [whole,fraction='']=s.split('.')
+ return BigInt(whole)*BigInt(1000)+BigInt(fraction.padEnd(3,'0'))
+}
+async function save(){
+ if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value)||!source.value)return
+ const f=form.value,t=tasks.value.find(x=>x.id===taskId.value)
+ const input=grams(f.input),output=grams(f.output),loss=grams(f.loss),remaining=grams(String(source.value.remaining_qty))
+ formError.value=''
+ if(!t||!f.batchNo.trim()||input===null||output===null||loss===null||remaining===null||input<=BigInt(0)||input!==output+loss||input>remaining){formError.value='请检查任务、批次编号、原料余额及投入=产出+损耗。';return}
+ if(loss>BigInt(0)&&!f.lossReason.trim()){formError.value='存在损耗时必须填写原因。';return}
+ if(output>BigInt(0)&&!(/^[1-9]\d*$/.test(f.qualityDeptId))){formError.value='请输入有效质检部门ID。';return}
+ const data={...f,draftExecutionId:assistantExecutionId.value||undefined,qualityDeptId:f.qualityDeptId||'0',expectedVersion:source.value.version,taskId:t.id,taskVersion:t.version}
+ const payload=JSON.stringify(data)
+ if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
+ saving.value=true
+ try{const batchId=await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing',data:{processingBatchId:batchId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}try{await usage.report('CONFIRMED',data)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
+ catch{formError.value='登记失败，请检查权限、数据或任务版本；相同内容重试将沿用请求编号。'}
+ finally{saving.value=false}
+}
+const route=useRoute()
+onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(route.query.assistant!=='1'||typeof id!=='string'||typeof task!=='string')return;const draft=takeDraft('processing',id,task);if(!draft)return;await open({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){taskId.value=task;await import('vue').then(v=>v.nextTick());applyDraft(draft)}else ElMessage.warning('原任务不可用，未填入AI草稿')})
+onBeforeUnmount(()=>{generation++;opening++;aiGeneration++})
+</script>

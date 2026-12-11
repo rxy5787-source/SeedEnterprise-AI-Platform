@@ -1,9 +1,44 @@
 <template>
-  <doc-alert title="功能权限" url="https://doc.iocoder.cn/resource-permission" />
-  <doc-alert title="菜单路由" url="https://doc.iocoder.cn/vue3/route/" />
 
+
+  <ContentWrap v-if="seedProductEnabled">
+    <h2 class="text-xl font-bold">功能与权限管理</h2>
+    <p class="text-gray-500">查看平台功能与角色访问规则。系统权限的实际分配请在角色管理中完成。</p>
+    <el-button type="primary" plain @click="router.push('/system/role')">前往角色管理</el-button>
+    <el-tabs v-model="activeTab" class="mt-16px">
+      <el-tab-pane label="功能清单" name="features">
+        <el-table :data="productEntries">
+          <el-table-column label="功能名称" min-width="150">
+            <template #default="{ row }"><Icon :icon="row.icon" class="mr-8px" />{{ row.title }}</template>
+          </el-table-column>
+          <el-table-column prop="description" label="用途" min-width="220" />
+          <el-table-column prop="scope" label="访问范围" min-width="240" />
+        </el-table>
+      </el-tab-pane>
+      <el-tab-pane label="角色权限矩阵" name="matrix">
+        <el-alert type="info" :closable="false" title="此表根据产品前端路由规则实时计算，展示单一角色的入口访问范围，不代表后端接口授权或用户实际权限。" />
+        <el-table :data="matrixRows" class="mt-12px">
+          <el-table-column prop="title" label="功能" min-width="150" fixed />
+          <el-table-column v-for="role in matrixRoles" :key="role.code" :label="role.label" min-width="105" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.allowed[role.code] ? 'success' : 'info'" effect="plain">{{ row.allowed[role.code] ? '可访问' : '不可访问' }}</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="text-gray-500">知识库创建与上传等操作另有权限规则；系统管理还依赖数据库菜单授权。</p>
+      </el-tab-pane>
+      <el-tab-pane label="技术配置" name="technical">
+        <el-alert type="info" :closable="false" title="只读技术配置。业务路由与数据库系统菜单分别维护。" />
+        <el-table :data="productEntries" class="mt-12px">
+          <el-table-column prop="title" label="功能名称" />
+          <el-table-column prop="path" label="访问路径" />
+        </el-table>
+        <h3 class="mt-16px">系统权限菜单</h3>
+      </el-tab-pane>
+    </el-tabs>
+  </ContentWrap>
   <!-- 搜索工作栏 -->
-  <ContentWrap>
+  <ContentWrap v-if="!seedProductEnabled || activeTab === 'technical'">
     <el-form
       ref="queryFormRef"
       :inline="true"
@@ -45,6 +80,7 @@
           重置
         </el-button>
         <el-button
+          v-if="!seedProductEnabled"
           v-hasPermi="['system:menu:create']"
           plain
           type="primary"
@@ -66,7 +102,7 @@
   </ContentWrap>
 
   <!-- 列表 -->
-  <ContentWrap>
+  <ContentWrap v-if="!seedProductEnabled || activeTab === 'technical'" v-loading="loading">
     <el-auto-resizer>
       <template #default="{ width }">
         <el-table-v2
@@ -74,7 +110,7 @@
           :columns="columns"
           :data="list"
           :expand-column-key="String(columns[0].key)"
-          :height="1000"
+          :height="seedProductEnabled ? 520 : 1000"
           :width="width"
           fixed
           row-key="id"
@@ -88,6 +124,8 @@
 </template>
 <script lang="tsx" setup>
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
+import { seedNavigation, seedProductEnabled, seedRouteAllowed } from '@/router/seedProduct'
+import { seedSystemSections, seedLogSections, seedRoles } from '@/router/seedAccess'
 import { handleTree } from '@/utils/tree'
 import * as MenuApi from '@/api/system/menu'
 import { MenuVO } from '@/api/system/menu'
@@ -103,6 +141,43 @@ import type { VNode } from 'vue'
 defineOptions({ name: 'SystemMenu' })
 
 // 虚拟列表表格（Column<T> 的 T 为单元格数据 cellData 的类型，各列取自 MenuVO 不同字段）
+const router = useRouter()
+const activeTab = ref('features')
+const descriptions: Record<string, string> = {
+  '/index':'企业业务概览与功能导航', '/seed/assistant':'识别需求与生成业务草稿',
+  '/seed/tasks':'领取与处理业务任务', '/seed/production':'品种、基地与生产计划',
+  '/seed/processing':'原料及加工批次登记', '/seed/quality':'检验标准与质量管理',
+  '/seed/warehouse':'仓库、入库与库存', '/seed/trace':'批次链路追溯',
+  '/d0-rag':'管理资料与知识沉淀', '/ai-qa':'基于知识库的检索问答',
+  '/business-assistants':'辅助研发、质检及经营业务', '/ai-capabilities':'查看模型与AI服务能力',
+  '/effect-evaluation':'分析AI使用与反馈情况'
+}
+const matrixRoles = [
+  { code: seedRoles.employee, label: '普通员工' },
+  { code: seedRoles.knowledge, label: '知识管理员' },
+  { code: seedRoles.lead, label: '部门负责人' },
+  { code: seedRoles.product, label: 'AI产品经理' },
+  { code: seedRoles.technical, label: '技术管理员' },
+  { code: 'super_admin', label: '超级管理员' },
+  { code: 'seed_rd_operator', label: '研发人员' },
+  { code: 'seed_production_operator', label: '生产人员' },
+  { code: 'seed_production_reviewer', label: '生产审核员' },
+  { code: 'seed_processing_operator', label: '加工人员' },
+  { code: 'seed_quality_operator', label: '质检人员' },
+  { code: 'seed_quality_reviewer', label: '质量审核员' },
+  { code: 'seed_warehouse_operator', label: '仓储人员' },
+  { code: 'seed_warehouse_manager', label: '仓库管理员' },
+  { code: 'seed_business_dispatcher', label: '业务调度员' }
+]
+const matrixRows = [...seedNavigation.map(entry => ({ title: entry.title, path: entry.path })), { title: '菜单管理', path: '/system/menu' }].map(entry => ({
+  title: entry.title,
+  allowed: Object.fromEntries(matrixRoles.map(role => [role.code, seedRouteAllowed(entry.path, [role.code])]))
+}))
+const productEntries = seedNavigation.map(entry => ({
+  title: entry.title, path: entry.path, icon: entry.icon, description: descriptions[entry.path],
+  scope: !('access' in entry) ? '已登录用户' :
+    matrixRoles.filter(role => seedRouteAllowed(entry.path, [role.code])).map(role => role.label).join('、') || '无匹配角色'
+}))
 const columns: Column<MenuVO[keyof MenuVO]>[] = [
   {
     key: 'name',
@@ -153,7 +228,7 @@ const columns: Column<MenuVO[keyof MenuVO]>[] = [
     fixed: TableV2FixedDir.RIGHT,
     cellRenderer: ({ rowData }) => {
       // 检查权限
-      if (!checkPermi(['system:menu:update'])) {
+      if (seedProductEnabled || !checkPermi(['system:menu:update'])) {
         return <DictTag type={DICT_TYPE.COMMON_STATUS} value={rowData.status} />
       }
 
@@ -182,6 +257,7 @@ const columns: Column<MenuVO[keyof MenuVO]>[] = [
     cellRenderer: ({ rowData }) => {
       // 定义按钮列表
       const buttons: VNode[] = []
+      if (seedProductEnabled) return <span>权限配置保留</span>
 
       // 检查权限并添加按钮
       if (checkPermi(['system:menu:update'])) {
@@ -240,8 +316,39 @@ const expandedRowKeys = ref<number[]>([])
 const getList = async () => {
   loading.value = true
   try {
-    const data = await MenuApi.getMenuList(queryParams)
-    list.value = handleTree(data)
+    if (!seedProductEnabled) {
+      list.value = handleTree(await MenuApi.getMenuList(queryParams))
+      return
+    }
+    const data: MenuVO[] = await MenuApi.getMenuList({})
+    const root = data.find(item => item.parentId === 0 && item.path === '/system')
+    if (!root) { list.value = []; return }
+    const allowed = new Set<number>([root.id])
+    const children = data.filter(item => item.parentId === root.id && seedSystemSections.includes(item.path))
+    const include = (item: MenuVO) => {
+      if (allowed.has(item.id)) return
+      allowed.add(item.id)
+      data.filter(child => child.parentId === item.id).forEach(include)
+    }
+    children.forEach(item => {
+      if (item.path === 'log') {
+        allowed.add(item.id)
+        data.filter(child => child.parentId === item.id && seedLogSections.includes(child.path)).forEach(include)
+      } else include(item)
+    })
+    const selected = data.filter(item => allowed.has(item.id))
+    const matched = new Set<number>()
+    const name = String(queryParams.name ?? '').trim().toLowerCase()
+    selected.filter(item => (!name || item.name.toLowerCase().includes(name)) &&
+      (queryParams.status == null || item.status === queryParams.status)).forEach(item => {
+      let current: MenuVO | undefined = item
+      while (current && !matched.has(current.id)) {
+        matched.add(current.id)
+        const parentId: number = current.parentId
+        current = selected.find(parent => parent.id === parentId)
+      }
+    })
+    list.value = handleTree(selected.filter(item => matched.has(item.id)))
   } finally {
     loading.value = false
   }

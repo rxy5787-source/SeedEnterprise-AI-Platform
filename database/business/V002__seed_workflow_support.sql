@@ -1,0 +1,2 @@
+-- RETIRED: duplicate draft. Canonical V002 is V002__seed_workflow_constraints.sql.
+-- Intentionally no executable statements. Do not include in migration manifest.

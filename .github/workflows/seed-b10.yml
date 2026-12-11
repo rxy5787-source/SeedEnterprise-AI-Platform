@@ -1,0 +1,102 @@
+name: Seed B10 integration checks
+on:
+  push:
+    branches: [feature/b0-business-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.1'
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      # Vite generates auto-import declarations required by vue-tsc on a clean checkout.
+      - run: corepack pnpm build:local
+      - run: corepack pnpm ts:check
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m compileall -q d0-rag scripts
+      - run: python -m unittest discover -s d0-rag -p 'test_*.py' -v
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-ci-only
+          MYSQL_DATABASE: seed_b10_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      SEED_MYSQL_DATABASE: seed_b10_ci
+      SEED_MYSQL_PASSWORD: disposable-ci-only
+      MYSQL_PWD: disposable-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize isolated base schema
+        run: mysql -h127.0.0.1 -uroot seed_b10_ci < backend/sql/mysql/ruoyi-vue-pro.sql
+      - name: Apply full manifest and repeat
+        run: |
+          set -euo pipefail
+          if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
+          printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
+          python scripts/migrate_seed_business.py --require-current
+          python scripts/migrate_seed_business.py --apply </dev/null
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 23
+      - name: Reject changed migration checksum
+        run: |
+          set -euo pipefail
+          printf '\n-- CI checksum probe\n' >> database/business/V023__seed_department_route.sql
+          if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
+          git restore database/business/V023__seed_department_route.sql
+          python scripts/migrate_seed_business.py --require-current
+      - name: Reject untracked existing schema and incomplete history
+        run: |
+          set -euo pipefail
+          mysql -h127.0.0.1 -uroot -e 'CREATE DATABASE seed_b10_guard;'
+          mysql -h127.0.0.1 -uroot seed_b10_guard -e 'CREATE TABLE system_users(id INT); CREATE TABLE system_role(id INT); CREATE TABLE seed_untracked(id INT);'
+          if SEED_MYSQL_DATABASE=seed_b10_guard python scripts/migrate_seed_business.py > guard.log 2>&1; then exit 1; fi
+          grep -F 'Existing untracked seed tables' guard.log
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 3
+          mysql -h127.0.0.1 -uroot seed_b10_ci -e "UPDATE seed_schema_migration SET status='APPLYING' WHERE version='V023';"
+          if python scripts/migrate_seed_business.py --require-current > guard.log 2>&1; then exit 1; fi
+          grep -F 'Migration history mismatch or incomplete migration: V023' guard.log
+          mysql -h127.0.0.1 -uroot seed_b10_ci -e "UPDATE seed_schema_migration SET status='APPLIED' WHERE version='V023';"
+          python scripts/migrate_seed_business.py --require-current
+      - name: Reject concurrent migration lock
+        run: |
+          set -euo pipefail
+          mysql -h127.0.0.1 -uroot seed_b10_guard -e 'DROP TABLE seed_untracked;'
+          mysql -h127.0.0.1 -uroot seed_b10_guard -e "SELECT GET_LOCK(CONCAT('seed-migrate:',LEFT(SHA2(DATABASE(),256),51)),0); SELECT SLEEP(30);" &
+          holder=$!
+          trap 'kill "$holder" 2>/dev/null || true' EXIT
+          locked=0
+          for i in $(seq 1 20); do
+            if test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT IS_FREE_LOCK(CONCAT('seed-migrate:',LEFT(SHA2(DATABASE(),256),51)))")" = 0; then locked=1; break; fi
+            sleep 1
+          done
+          test "$locked" = 1
+          if printf 'seed_b10_guard\n' | SEED_MYSQL_DATABASE=seed_b10_guard python scripts/migrate_seed_business.py --apply > guard.log 2>&1; then exit 1; fi
+          cat guard.log
+          grep -F 'Migration stopped.' guard.log
+          grep -E 'seed_lock_unavailable|Unknown table|Access denied' guard.log
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_guard -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 2

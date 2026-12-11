@@ -1,0 +1,56 @@
+name: Seed business schema
+on:
+  push:
+    branches: [feature/b0-business-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-ci-only
+          MYSQL_DATABASE: seed_schema_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    env:
+      MYSQL_PWD: disposable-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_seed_schema.py
+      - name: Apply canonical migrations
+        run: |
+          mysql -h127.0.0.1 -uroot seed_schema_ci < database/business/V001__seed_p0.sql
+          mysql -h127.0.0.1 -uroot seed_schema_ci < database/business/V002__seed_workflow_constraints.sql
+      - name: Verify physical schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          query() { mysql -h127.0.0.1 -uroot -Nse "$1"; }
+          test "$(query "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='seed_schema_ci'")" = 22
+          test "$(query "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema='seed_schema_ci'")" = 24
+          mysql -h127.0.0.1 -uroot seed_schema_ci -e "INSERT INTO seed_variety(tenant_id,dept_id,creator,code,name,crop,status,owner_id) VALUES(1,1,'ci','DEMO','Synthetic','Demo','ACTIVE',1);"
+          if mysql -h127.0.0.1 -uroot seed_schema_ci -e "INSERT INTO seed_variety(tenant_id,dept_id,creator,code,name,crop,status,owner_id) VALUES(1,1,'ci','DEMO','Duplicate','Demo','ACTIVE',1);" 2> duplicate.log; then
+            echo 'Duplicate accepted'; exit 1
+          fi
+          grep -q 'ERROR 1062' duplicate.log
+      - name: Verify tenant isolation and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          sql() { mysql -h127.0.0.1 -uroot seed_schema_ci "$@"; }
+          sql -e "INSERT INTO seed_site(tenant_id,dept_id,creator,code,name,address,status) VALUES(2,1,'ci','SITE','Synthetic','Demo','ACTIVE');"
+          if sql -e "INSERT INTO seed_production_plan(tenant_id,dept_id,creator,plan_no,variety_id,site_id,planned_qty,unit,owner_id,start_date,end_date,status,revision) SELECT 2,1,'ci','CROSS',v.id,s.id,100,'kg',1,'2026-01-01','2026-02-01','DRAFT',0 FROM seed_variety v CROSS JOIN seed_site s WHERE v.tenant_id=1 AND s.tenant_id=2;" 2> cross.log; then
+            echo 'Cross tenant reference accepted'; exit 1
+          fi
+          grep -q 'ERROR 1452' cross.log
+          sql -e "START TRANSACTION; INSERT INTO seed_variety(tenant_id,dept_id,creator,code,name,crop,status,owner_id) VALUES(1,1,'ci','ROLLBACK','Synthetic','Demo','ACTIVE',1); ROLLBACK;"
+          test "$(sql -Nse "SELECT COUNT(*) FROM seed_variety WHERE code='ROLLBACK'")" = 0

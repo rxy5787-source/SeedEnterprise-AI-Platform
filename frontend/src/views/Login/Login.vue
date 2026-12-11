@@ -24,40 +24,16 @@
     <!-- 左边的欢迎语 + 装饰场景（装饰节点不进入读屏） -->
     <section class="login-visual">
       <div class="visual-copy">
-        <div class="visual-kicker" aria-hidden="true"><span></span>WORKSPACE</div>
-        <h1>{{ t('login.welcome') }}</h1>
-        <p>{{ t('login.message') }}</p>
+        <div class="visual-kicker" aria-hidden="true"><span></span>SEED ENTERPRISE · AI WORKSPACE</div>
+        <h1>让种业知识与业务协同</h1>
+        <p>连接育种研发、生产加工、质量检测与仓储追溯，让企业知识服务于每一个业务环节。</p>
       </div>
 
-      <div class="workspace-scene" aria-hidden="true">
-        <div class="scene-orbit"></div>
-        <div class="scene-beam scene-beam--cyan"></div>
-        <div class="scene-beam scene-beam--pink"></div>
-
-        <div class="scene-window scene-window--main">
-          <div class="window-bar"><i></i><i></i><i></i><span></span></div>
-          <div class="window-body">
-            <div class="window-nav"><i></i><i></i><i></i><i></i></div>
-            <div class="window-content">
-              <span class="content-line content-line--wide"></span>
-              <span class="content-line"></span>
-              <div class="mini-chart"><i></i><i></i><i></i><i></i><i></i></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="scene-window scene-window--signal">
-          <span class="signal-label"></span>
-          <span class="signal-value"></span>
-          <div class="signal-line"><i></i></div>
-        </div>
-
-        <div class="scene-window scene-window--route">
-          <i></i><span></span><i></i><span></span><i></i>
-        </div>
-
-        <span class="scene-node scene-node--one"></span>
-        <span class="scene-node scene-node--two"></span>
+      <div class="seed-capabilities">
+        <div><strong>育种研发</strong><span>品种与知识资产管理</span></div>
+        <div><strong>生产加工</strong><span>任务协同与过程记录</span></div>
+        <div><strong>质量追溯</strong><span>检验、放行与批次追踪</span></div>
+        <div><strong>AI业务赋能</strong><span>知识问答与业务辅助</span></div>
       </div>
     </section>
 
@@ -104,7 +80,6 @@ defineOptions({ name: 'Login' })
 // SSO 授权页由 SSOLogin 子组件在其后切换为 SSO 状态
 useLoginState().setLoginState(LoginStateEnum.LOGIN)
 
-const { t } = useI18n()
 const appStore = useAppStore()
 const { getPrefixCls } = useDesign()
 const prefixCls = getPrefixCls('login')
@@ -116,12 +91,12 @@ $prefix-cls: #{$namespace}-login;
 .#{$prefix-cls} {
   --login-ink: #11182a;
   --login-muted: #68728a;
-  --login-panel: #f4f7fc;
+  --login-panel: #f3f7f3;
   --login-card: #fff;
   --login-line: #e7ebf3;
-  --login-cyan: #19c6df;
-  --login-blue: #347edf;
-  --login-pink: #df2aa7;
+  --login-cyan: #82c99a;
+  --login-blue: #287a50;
+  --login-pink: #d3b66d;
   --login-tool-color: #34405a;
 
   position: relative;
@@ -140,14 +115,14 @@ $prefix-cls: #{$namespace}-login;
   &::before {
     position: fixed;
     z-index: -3;
-    width: 61%;
+    width: 56%;
     background:
-      radial-gradient(circle at 21% 18%, rgb(25 198 223 / 20%), transparent 28%),
-      radial-gradient(circle at 72% 78%, rgb(223 42 167 / 17%), transparent 30%),
-      linear-gradient(142deg, #0c1224 0%, #111a32 52%, #17213c 100%);
+      radial-gradient(circle at 21% 18%, rgb(82 168 116 / 20%), transparent 28%),
+      radial-gradient(circle at 72% 78%, rgb(190 169 100 / 17%), transparent 30%),
+      linear-gradient(142deg, #12392b 0%, #174936 52%, #235a42 100%);
     content: '';
     inset: 0 auto 0 0;
-    clip-path: polygon(0 0, 92% 0, 100% 100%, 0 100%);
+    clip-path: none;
   }
 
   &::after {
@@ -329,8 +304,8 @@ $prefix-cls: #{$namespace}-login;
     right: 40%;
     width: 88px;
     height: 185px;
-    color: rgb(223 42 167 / 22%);
-    background: linear-gradient(180deg, rgb(223 42 167 / 35%), rgb(223 42 167 / 3%));
+    color: rgb(190 169 100 / 22%);
+    background: linear-gradient(180deg, rgb(190 169 100 / 35%), rgb(190 169 100 / 3%));
     transform: rotate(-18deg);
     clip-path: polygon(0 0, 100% 0, 52% 100%);
   }
@@ -449,7 +424,7 @@ $prefix-cls: #{$namespace}-login;
 
   i:nth-child(3) {
     height: 48%;
-    background: linear-gradient(180deg, var(--login-pink), rgb(223 42 167 / 24%));
+    background: linear-gradient(180deg, var(--login-pink), rgb(190 169 100 / 24%));
   }
 
   i:nth-child(4) {
@@ -589,7 +564,7 @@ $prefix-cls: #{$namespace}-login;
   padding: clamp(28px, 3vw, 40px);
   background: var(--login-card);
   border: 1px solid rgb(255 255 255 / 86%);
-  border-radius: 28px;
+  border-radius: 18px;
   box-shadow:
     0 30px 80px rgb(42 57 91 / 13%),
     0 2px 10px rgb(42 57 91 / 5%);
@@ -692,7 +667,7 @@ $prefix-cls: #{$namespace}-login;
     bottom: -120px;
     width: 300px;
     height: 300px;
-    background: rgb(223 42 167 / 7%);
+    background: rgb(190 169 100 / 7%);
   }
 }
 
@@ -753,7 +728,7 @@ $prefix-cls: #{$namespace}-login;
     grid-template-columns: minmax(0, 51%) minmax(420px, 49%);
 
     &::before {
-      width: 57%;
+      width: 51%;
     }
   }
 
@@ -774,7 +749,7 @@ $prefix-cls: #{$namespace}-login;
     display: block;
     background:
       radial-gradient(circle at 12% 8%, rgb(25 198 223 / 18%), transparent 28%),
-      radial-gradient(circle at 90% 88%, rgb(223 42 167 / 14%), transparent 30%), #0e1629;
+      radial-gradient(circle at 90% 88%, rgb(190 169 100 / 14%), transparent 30%), #163c2e;
 
     &::before {
       display: none;
@@ -883,6 +858,21 @@ $prefix-cls: #{$namespace}-login;
   .form-card :deep(.el-button) {
     transition: none !important;
   }
+}
+.seed-capabilities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 32px;
+  max-width: 520px;
+  div { padding: 16px; border: 1px solid rgb(255 255 255 / 20%); border-radius: 12px; background: rgb(255 255 255 / 6%); }
+  strong, span { display: block; }
+  strong { font-size: 16px; margin-bottom: 6px; }
+  span { font-size: 13px; color: #d5e7d9; }
+}
+@media (height <= 720px) and (width > 860px) {
+  .seed-capabilities { margin-top: 18px; gap: 8px; }
+  .seed-capabilities div { padding: 10px; }
 }
 </style>
 

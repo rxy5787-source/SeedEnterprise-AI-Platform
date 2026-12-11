@@ -1,0 +1,1 @@
+ALTER TABLE seed_assistant_draft_snapshot ADD COLUMN session_id BIGINT NULL, ADD KEY idx_seed_snapshot_session(session_id), ADD CONSTRAINT fk_seed_snapshot_session FOREIGN KEY(session_id) REFERENCES seed_assistant_session(id) ON DELETE SET NULL;
