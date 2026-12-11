@@ -32,6 +32,7 @@ FILES = (
     "V022__seed_assistant_inspection_outcome.sql",
     "V023__seed_department_route.sql",
     "V024__seed_task_notice.sql",
+    "V025__seed_task_notice_outbox.sql",
 )
 
 def main():
