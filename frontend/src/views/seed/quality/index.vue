@@ -8,7 +8,7 @@
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
-   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"/>
+   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]])}}</template></el-table-column>
    <el-table-column label="操作" width="160"><template #default="{row}">
     <el-button link type="primary" @click="inspect(row)">详情</el-button>
     <el-button v-if="tab==='standards'&&row.status==='DRAFT'" link type="primary" :disabled="saving" @click="activate(row)">启用</el-button>
@@ -18,7 +18,7 @@
   <el-drawer v-model="drawer" title="质量业务详情" size="min(760px,95%)">
    <el-alert v-if="detailError" :title="detailError" type="error" :closable="false"/>
    <el-descriptions v-loading="detailLoading" :column="1" border>
-    <el-descriptions-item v-for="(v,k) in detailFields" :key="k" :label="String(k)">{{v}}</el-descriptions-item>
+    <el-descriptions-item v-for="(v,k) in detailFields" :key="k" :label="String(k)">{{displayBusinessValue(String(k),v)}}</el-descriptions-item>
    </el-descriptions>
    <el-table v-if="items.length" :data="items">
     <el-table-column v-for="k in itemKeys" :key="k" :prop="k" :label="itemLabels[k]||k"/>
@@ -53,6 +53,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import {displayBusinessValue} from '../businessDisplay'
 import AnalysisPanel from './AnalysisPanel.vue'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
