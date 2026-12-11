@@ -13,6 +13,7 @@
   </div>
   <el-button type="primary" :loading="busy" :disabled="!question.trim()" @click="identify">识别工作需求</el-button>
   <el-button :loading="busy" :disabled="!question.trim()||question.length>500" @click="searchKnowledge">检索企业知识</el-button>
+  <el-button :disabled="busy" @click="router.push('/seed/tasks')">查看业务待办</el-button>
   </section>
   <section v-if="knowledge" class="work-result">
    <h3>企业知识回答</h3>
@@ -429,7 +430,15 @@ function retry(){if(retryAction)void run(retryAction,retryPhase)}
 watch(question,()=>{if(!busy.value){clearDraftVersions();clearRouteFeedback();clearDraft();knowledge.value=undefined;guidance.value=undefined;plan.value=undefined;selected.value=undefined;candidates.value=[];options.value=[];skill.value='';failed.value=false;retryAction=undefined;phase.value='idle'}},{flush:'sync'})
 function clearDraft(){draft.value=undefined;supplement.value=''}
 function reset(){clearDraftVersions();clearRouteFeedback();session.value=undefined;calls.value=0;phase.value='idle';failed.value=false;retryAction=undefined;documentName.value='';guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;epoch++;busy.value=false;question.value='';skill.value='';options.value=[];plan.value=undefined;candidates.value=[];selected.value=undefined;notice.value='';error.value='';clearDraft()}
-function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?'请确认业务类型':p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
+function clarificationNotice(p:Plan){
+ const text=question.value
+ const aliases:Record<string,string[]>={processing:['加工业务','加工登记','加工草稿'],receipt:['入库登记','入库业务','入库草稿'],inspection:['检测报告','质检报告'],production:['生产计划'],field_records:['田间记录']}
+ const matches=Object.keys(aliases).filter(k=>aliases[k].some(word=>text.includes(word)))
+ if(/查询|待办|待处理|任务状态/.test(text)&&/任务|批次|生产计划|库存/.test(text))return '已识别业务查询需求。请前往业务待办或业务管理查看授权记录；当前助手尚不支持直接汇总此类查询。'
+ if(/办理|录入|生成|填写|登记|草稿/.test(text)&&matches.length===1&&!p.options.includes(matches[0]))return '已识别'+labels[matches[0]]+'需求，但当前账号没有该办理技能。请切换对应授权岗位，不会自动提交业务。'
+ return '请确认业务类型，或补充具体办理需求。'
+}
+function apply(p:Plan,append=false){plan.value=p;candidates.value=append?[...candidates.value,...(p.candidates||[])]:p.candidates||[];if(!append)selected.value=undefined;notice.value=p.status==='READY_FOR_KNOWLEDGE'?'已识别企业知识问答':p.status==='CLARIFY'?clarificationNotice(p):p.status==='NO_AVAILABLE_SKILL'?'当前没有授权技能':p.requiresTask?'请选择本人已领取的业务任务':'可以生成草稿'}
 function identify(){return run(async token=>{clearDraftVersions();clearRouteFeedback();guidance.value=undefined;guidanceError.value='';knowledge.value=undefined;clearDraft();plan.value=undefined;skill.value='';options.value=[];candidates.value=[];selected.value=undefined;budget('routing');const p=await request.post<Plan>({url:'/seed/assistant/plan',data:{text:question.value}});if(token!==epoch)return;routeExecutionId.value=p.routeExecutionId||'';options.value=p.options;skill.value=p.skill||'';apply(p);if(p.skill==='knowledge')await fetchKnowledge(token);else if(p.skill)await fetchGuidance(token)})}
 function choose(){guidance.value=undefined;guidanceError.value='';clearDraft();plan.value=undefined;candidates.value=[];selected.value=undefined;if(skill.value==='knowledge')return searchKnowledge();return loadTasks(false)}
 function loadTasks(append:boolean){return run(async token=>{budget('planning');const p=await request.get<Plan>({url:'/seed/assistant/skills/'+skill.value+'/tasks',params:{before:append?plan.value?.nextCursor:undefined}});if(token===epoch){apply(p,append);if(!append)await fetchGuidance(token)}})}
