@@ -16,7 +16,7 @@ def generate_draft(text, skill):
     if skill == "inspection":
         prompt += "。质检指标保留原始单位，禁止转换为kg。measurements数组每项仅含name、value、unit，value为明确实测数值字符串，不得把标准阈值当实测值。缺失时间不得编造，testedAt使用完整ISO日期时间。不得输出合格结论。"
     if skill == "field_records":
-        prompt += "。records为数组，每项仅含recordType、occurredAt、description。每项独立农事活动一行，最多50行。occurredAt仅在明确完整日期和时间时使用YYYY-MM-DDTHH:mm:ss，否则省略，禁止补造时间。保留实际活动细节，不推断农药、用量或操作结果。"
+        prompt += "。records为数组，每项仅含recordType、occurredAt、description。每项独立农事活动一行，最多50行。occurredAt仅在明确完整日期和时间时使用YYYY-MM-DDTHH:mm:ss，否则省略，禁止补造时间。description必须保留原文中的实际活动完整语句，例如“完成田间除草及追肥”，不能只填类型或留空。一个活动的日期、动作、数量和结果放在同一条记录中，不得把收获数量拆成第二条收获活动。只有日期没有时分秒时，description仍保留原文日期，occurredAt省略并等待人工补充。不推断农药、用量或操作结果。"
     for attempt in range(2):
         body = {"model": "qwen3:1.7b", "stream": False, "format": "json", "think": False,
                 "options": {"temperature": 0, "num_predict": 4096 if skill in ("field_records", "inspection") else 1024},
@@ -31,9 +31,11 @@ def generate_draft(text, skill):
                 raise ValueError("INVALID_OUTPUT")
             fields = json.loads(json.loads(raw)["message"]["content"])
             result = validate_draft(skill, fields)
+            if skill == "field_records" and attempt == 0 and any(k.endswith(":description") for k in result["missing"]):
+                continue
             result["clarification"] = clarification(result)
             result["model"] = "qwen3:1.7b"
-            result["promptVersion"] = "draft-v1"
+            result["promptVersion"] = "draft-v2"
             result["sourceText"] = text
             result["limitations"] = ["模型提取结果尚未核实，必须逐项人工确认", "业务引用、权限、库存余额及版本由业务服务校验"]
             return result
