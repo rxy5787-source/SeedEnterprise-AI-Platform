@@ -39,6 +39,29 @@ def configure_environment():
         os.environ["PATH"] = str(Path(os.environ["SEED_NODE_BIN"]).parent) + os.pathsep + os.environ["PATH"]
 
 
+def check_environment():
+    """Read-only preflight; report all missing basic tools and ports together."""
+    problems = []
+    if sys.version_info < (3, 10):
+        problems.append("Python 需要 3.10 或以上版本。")
+    for name, executable in (
+        ("Git", "git"),
+        ("MySQL 客户端", os.getenv("SEED_MYSQL_BIN", "mysql")),
+        ("Node.js", os.getenv("SEED_NODE_BIN", "node")),
+    ):
+        if not shutil.which(executable):
+            problems.append(f"未找到 {name}：{executable}，请检查 PATH 或本地配置。")
+    occupied = [str(port) for port in (48180, 48181, 48182, 45173) if reachable(port)]
+    if occupied:
+        problems.append("应用端口已占用：" + ", ".join(occupied) + "。请先关闭旧应用，不要直接结束未知进程。")
+    for name, port in (("MySQL", 43306), ("Redis", 46379), ("Ollama 对话模型", 11434), ("Ollama 向量模型", 48134)):
+        if not reachable(port):
+            problems.append(f"{name} 端口 {port} 不可访问，请启动对应本地服务。")
+    if problems:
+        raise SystemExit("启动前检查未通过：\n- " + "\n- ".join(problems))
+    print("基础工具及端口检查通过；服务认证、模型及构建依赖将在后续步骤验证。", flush=True)
+
+
 def prepare_artifacts():
     # Fingerprint actual backend inputs, including local edits, rather than the entire commit.
     stamp = RUNTIME / "hr-demo-build.sha"
@@ -73,7 +96,7 @@ def prepare_artifacts():
     if not valid or not stamp.is_file() or stamp.read_text(encoding="ascii") != expected:
         maven = os.getenv("SEED_MAVEN_BIN") or shutil.which("mvn.cmd") or shutil.which("mvn")
         if not maven:
-            raise SystemExit("Maven is required for the first HR demo build; set SEED_MAVEN_BIN.")
+            raise SystemExit("需要重新构建后端，但未找到 Maven。请在 runtime/windows-local.cmd 设置 SEED_MAVEN_BIN 为 mvn.cmd 的完整路径。")
         flags = []
         if os.getenv("SEED_MAVEN_REPO"):
             flags.append("-Dmaven.repo.local=" + os.environ["SEED_MAVEN_REPO"])
@@ -88,7 +111,7 @@ def prepare_artifacts():
             or INSTALLED_LOCK.read_text(encoding="utf-8") != LOCK.read_text(encoding="utf-8")):
         corepack = shutil.which("corepack.cmd") or shutil.which("corepack")
         if not corepack:
-            raise SystemExit("Corepack is required for the first HR demo frontend install.")
+            raise SystemExit("需要安装前端依赖，但未找到 Corepack。请检查 Node.js 与 Corepack 安装。")
         command(corepack, "pnpm", "install", "--frozen-lockfile", cwd=ROOT / "frontend")
     else:
         print("前端依赖锁文件未变化，跳过依赖安装。", flush=True)
@@ -149,13 +172,12 @@ def prepare_staff():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--extend', action='store_true', help='Back up and add missing isolated demo scenarios')
+    parser.add_argument('--check', action='store_true', help='Read-only basic tool and port checks; do not start or initialize')
     args = parser.parse_args()
     configure_environment()
-    if any(reachable(port) for port in (48180, 48181, 48182, 45173)):
-        raise SystemExit("Stop the already running application before launching the isolated HR demo.")
-    for name, port in (("MySQL", 43306), ("Redis", 46379), ("Ollama 对话模型", 11434), ("Ollama 向量模型", 48134)):
-        if not reachable(port):
-            raise SystemExit(f"{name} 未启动或端口 {port} 不可访问，请先启动对应本地服务。")
+    check_environment()
+    if args.check:
+        return
     RUNTIME.mkdir(exist_ok=True)
     print("[1/4] 检查并准备应用构建产物，首次构建可能需要较长时间。", flush=True)
     prepare_artifacts()
