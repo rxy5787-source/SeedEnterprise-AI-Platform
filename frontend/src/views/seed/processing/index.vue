@@ -9,6 +9,7 @@
     <el-alert v-if="!canReadProcessed && canReadRaw" title="当前岗位可查看原料批次；加工批次由加工或质检岗位查看。" type="info" :closable="false"/>
     <el-button v-if="canReadRaw || canReadProcessed" @click="reload">刷新</el-button>
     <el-alert v-if="error" :title="error" :type="denied ? 'warning' : 'error'" :closable="false"/>
+    <el-alert v-if="completion" :title="completion" type="success" show-icon @close="completion=''"/>
     <el-table v-if="!denied" v-loading="loading" :data="rows" row-key="id">
       <el-table-column prop="batch_no" label="批次编号" min-width="140"/>
       <template v-if="tab==='production-batches'">
@@ -79,6 +80,7 @@ const canReadRaw=computed(()=>demoRead.value||can('seed_production_operator','ha
 const canReadProcessed=computed(()=>demoRead.value||can('seed_processing_operator','processing:complete')||can('seed_quality_operator','report:submit'))
 const tab=ref(canReadRaw.value?'production-batches':'processing-batches'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null)
 const denied=ref(false)
+const completion=ref('')
 const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),formError=ref('')
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
 const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpec:'',qualityDeptId:''})
@@ -169,7 +171,7 @@ async function save(){
  const payload=JSON.stringify(data)
  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
- try{const batchId=await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing',data:{processingBatchId:batchId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}try{await usage.report('CONFIRMED',f)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;ElMessage.success('加工登记成功');reload()}
+ try{const batchId=await businessWrite('production-batches/'+source.value.id+'/process',data,pendingKey);const elapsedMs=Math.round(performance.now()-openedAt);if(openedAt>0&&elapsedMs>0&&elapsedMs<=3600000){try{await request.post({url:'/seed/operation-timing',data:{processingBatchId:batchId,mode:usedAI?'AI_ASSISTED':'MANUAL',elapsedMs}})}catch{ElMessage.warning('业务已保存，但耗时样本未记录')}}try{await usage.report('CONFIRMED',f)}catch{ElMessage.warning('业务已保存，但AI反馈未记录')}visible.value=false;completion.value='加工登记已保存：'+f.batchNo+'。'+(output>BigInt(0)?'下一步由授权质检人员核对待办并办理质量检验。':'本次无净产出，请核对批次记录。');ElMessage.success('加工登记成功');reload()}
  catch{formError.value='登记失败，请检查权限、数据或任务版本；相同内容重试将沿用请求编号。'}
  finally{saving.value=false}
 }
