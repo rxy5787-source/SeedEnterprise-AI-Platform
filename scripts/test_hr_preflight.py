@@ -1,5 +1,6 @@
 """Isolated preflight tests; no actual service or database access."""
 import sys
+import io
 import types
 import unittest
 from pathlib import Path
@@ -19,8 +20,18 @@ with patch.dict(sys.modules, {"bootstrap_db": bootstrap, "seed_hr_demo": seed,
     import start_hr_demo as hr
 
 class PreflightTests(unittest.TestCase):
+    def test_legacy_console(self):
+        with io.TextIOWrapper(io.BytesIO(), encoding='cp1252') as output:
+            with patch.object(sys, 'stdout', output), patch.object(sys, 'stderr', output):
+                hr.configure_console()
+                hr.check_environment()
+                output.flush()
+                self.assertTrue(output.buffer.getvalue())
+
     def setUp(self):
         self.addCleanup(patch.stopall)
+        output = io.StringIO()
+        patch.object(sys, 'stdout', output).start()
         patch.dict(hr.os.environ, {}, clear=True).start()
         self.which = patch.object(hr.shutil, "which", return_value="/mock/tool").start()
         self.ports = patch.object(hr, "reachable", side_effect=lambda p: p in (43306,46379,11434,48134)).start()
