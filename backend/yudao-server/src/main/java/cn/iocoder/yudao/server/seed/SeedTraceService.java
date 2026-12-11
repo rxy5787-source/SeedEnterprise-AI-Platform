@@ -35,6 +35,13 @@ public class SeedTraceService {
             if(add(from,f)&&add(to,t))edges.add(new Edge(from,Long.toString(f),to,Long.toString(t),relation));
         }
     }
+    public List<String> types(){
+        var a=access.current();
+        var types=new ArrayList<String>();
+        if(access.allows(a,"demo:read")||access.allows(a,"harvest:complete")||access.allows(a,"processing:complete"))types.add("production");
+        if(access.allows(a,"demo:read")||access.allows(a,"processing:complete")||access.allows(a,"report:submit"))types.add("processing");
+        return List.copyOf(types);
+    }
     public Trace trace(String type,long id){
         if(id<=0||!Set.of("production","processing").contains(type))throw new IllegalArgumentException("INVALID_INPUT");
         var a=access.current();
