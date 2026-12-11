@@ -41,10 +41,12 @@ def main():
     if query("SELECT COUNT(*) FROM system_tenant WHERE id=1 AND deleted=0 AND status=0;") != "1":
         raise SystemExit("Demo tenant unavailable")
     pending = []
+    blocked = False
     for user,nick,dept,role in STAFF:
         if query(f"SELECT COUNT(*) FROM system_users WHERE tenant_id=1 AND username={lit(user)};") != "0":
-            rows = query(f"SELECT u.id,u.status,u.deleted,COALESCE(d.name,'MISSING'),COALESCE(d.status,-1),COALESCE(d.deleted,1) FROM system_users u LEFT JOIN system_dept d ON d.id=u.dept_id AND d.tenant_id=u.tenant_id WHERE u.tenant_id=1 AND u.username={lit(user)};").splitlines()
+            rows = query(f"SELECT u.id,u.status,u.deleted+0,COALESCE(d.name,'MISSING'),COALESCE(d.status,-1),COALESCE(d.deleted+0,1) FROM system_users u LEFT JOIN system_dept d ON d.id=u.dept_id AND d.tenant_id=u.tenant_id WHERE u.tenant_id=1 AND u.username={lit(user)};").splitlines()
             if len(rows) != 1:
+                blocked = True
                 print(user,"BLOCKED: ambiguous existing account")
                 continue
             uid,status,deleted,actual,ds,dd = rows[0].split("\t")
@@ -53,15 +55,19 @@ def main():
             if status != "0" or deleted != "0": problems.append("account disabled/deleted")
             if actual != dept or ds != "0" or dd != "0": problems.append("department: "+actual+"; expected "+dept)
             if role not in roles: problems.append("missing role: "+role)
+            if problems: blocked = True
             print(user, "NEEDS REVIEW" if problems else "READY", problems, "active roles:", roles)
             continue
         d = query(f"SELECT id FROM system_dept WHERE tenant_id=1 AND deleted=0 AND status=0 AND name={lit(dept)};").splitlines()
         r = query(f"SELECT id FROM system_role WHERE tenant_id=1 AND deleted=0 AND status=0 AND code={lit(role)};").splitlines()
         if len(d)!=1 or len(r)!=1:
+            blocked = True
             print(user,"BLOCKED: missing or ambiguous department/role",dept,role)
             continue
         pending.append((user,nick,int(d[0]),int(r[0])))
         print(user,"READY",dept,role)
+    if blocked:
+        raise SystemExit("Resolve existing account or department/role problems before continuing; no writes made")
     if not args.apply or not pending:
         return
     if not args.backup_confirmed:
