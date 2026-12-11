@@ -86,6 +86,9 @@ def main():
         ("frontend",[node,str(vite),"--mode","env.local","--host","127.0.0.1","--port","45173","--strictPort"],ROOT/"frontend",45173),
     ]
     processes=[]
+    def stop_requested(signum, frame):
+        raise KeyboardInterrupt
+    previous_term = signal.signal(signal.SIGTERM, stop_requested)
     try:
         for name,cmd,cwd,port in services:
             with (RUNTIME/f"launcher-{name}.log").open("ab") as log:
@@ -93,9 +96,14 @@ def main():
                 p=subprocess.Popen(cmd,cwd=cwd,env=env,stdout=log,stderr=subprocess.STDOUT,**options)
             processes.append((name,p))
             deadline=time.monotonic()+120
-            while not reachable(port):
-                if p.poll() is not None or time.monotonic()>deadline:
-                    raise RuntimeError(f"{name} startup failed; inspect launcher-{name}.log")
+            while True:
+                for started_name, started in processes:
+                    if started.poll() is not None:
+                        raise RuntimeError(f"{started_name} exited during startup: {started.returncode}; inspect runtime/launcher-{started_name}.log")
+                if reachable(port):
+                    break
+                if time.monotonic()>deadline:
+                    raise RuntimeError(f"{name} startup timed out; inspect runtime/launcher-{name}.log")
                 time.sleep(1)
             print(f"{name}: TCP port {port} listening",flush=True)
         print("Application listening at http://127.0.0.1:45173/index; functional readiness not verified.")
@@ -107,10 +115,12 @@ def main():
     except KeyboardInterrupt:
         print("Stopping launched services")
     finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         for name,p in reversed(processes):
+            print(f"Stopping {name}", flush=True)
             if os.name=="nt":
                 if p.poll() is None:
-                    subprocess.run(["taskkill","/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    subprocess.run(["taskkill","/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15)
             else:
                 try: os.killpg(p.pid,signal.SIGTERM)
                 except ProcessLookupError: pass
@@ -121,6 +131,7 @@ def main():
                     except ProcessLookupError: pass
                 else: p.kill()
                 p.wait()
+        signal.signal(signal.SIGTERM, previous_term)
 
 if __name__=="__main__":
     main()
