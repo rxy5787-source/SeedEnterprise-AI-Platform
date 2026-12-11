@@ -47,6 +47,8 @@ jobs:
         run: python scripts/test_update_hr_demo.py -v
       - name: Read-only startup preflight tests
         run: python scripts/test_hr_preflight.py -v
+      - name: Existing demo migration safety tests
+        run: python scripts/test_hr_migration.py -v
   migrations:
     runs-on: ubuntu-latest
     services:
