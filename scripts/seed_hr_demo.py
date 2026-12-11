@@ -116,6 +116,8 @@ def workflow(tokens, dept, code, stage):
                  "quantity": "1000", "startDate": start, "endDate": harvest_day}
     plan = get_or_create("seed_production_plan", "plan_no", "PLAN", "producer", "plans", plan_body)
     state = single(sql(f"SELECT status FROM seed_production_plan WHERE tenant_id=1 AND id={int(plan)}"), "plan")[0]
+    if stage == "draft":
+        return
     if state == "DRAFT":
         if version("seed_production_plan", plan) == 0:
             call("producer", f"plans/{plan}", {"expectedVersion": 0, "plan": dict(plan_body, quantity="1020")},
@@ -141,6 +143,8 @@ def workflow(tokens, dept, code, stage):
                           fieldRecords=[{"recordType": "巡田", "occurredAt": minute, "description": "模拟：三号田核对成熟度及混杂株，无明显异常"},
                                         {"recordType": "收获", "occurredAt": harvest_day+"T15:30:00", "description": "模拟：分区收获后称重1000千克，批次分装并贴签"}]),
                      step="harvest")
+    if stage == "raw":
+        return
     processed = find("seed_processing_batch", "batch_no", code+"-PROCESS")
     if not processed:
         processed = call("processor", f"production-batches/{batch}/process",
@@ -150,7 +154,8 @@ def workflow(tokens, dept, code, stage):
                               packageSpec="20千克/袋，共48袋", qualityDeptId=dept["tester"]), step="process")
     report = find("seed_quality_report", "report_no", code+"-REPORT")
     if stage == "processing":
-        claim("tester", "report:submit", "processing_batch", processed)
+        if not report:
+            claim("tester", "report:submit", "processing_batch", processed)
         return
     if not report:
         sampled = call("tester", f"standards/{standard}")["items"]
@@ -163,6 +168,8 @@ def workflow(tokens, dept, code, stage):
                            items=[{"standardItemId": item["id"], "value":
                                    {"GERMINATION": "84" if stage in ("failed", "retest") else "95", "MOISTURE": "12.2"}[item["metric_code"]],
                                    "unit": "%"} for item in sampled]), step="report")
+    if stage == "review":
+        return
     if stage in ("failed", "retest"):
         exceptions = sql(f"SELECT id FROM seed_quality_exception WHERE tenant_id=1 AND report_id={int(report)}")
         if not exceptions:
@@ -325,7 +332,7 @@ def main():
             values.append(f"(1,{dept[source]},'{action}','{target_action}',{dept[target]},1)")
     if values:
         sql("INSERT INTO seed_department_route (tenant_id,source_dept_id,initiating_action,target_action,target_dept_id,enabled) VALUES " + ",".join(values))
-    for number, stage in enumerate(("complete", "pending", "processing", "failed", "retest", "receipt", "claim"), start=1):
+    for number, stage in enumerate(("complete", "pending", "processing", "failed", "retest", "receipt", "claim", "raw", "review", "draft"), start=1):
         workflow(tokens, dept, f"HRDEMO-{number:02d}", stage)
         print(f"HRDEMO-{number:02d}: {stage}")
     check_assistant(tokens, "HRDEMO-01", args.ask_model)
