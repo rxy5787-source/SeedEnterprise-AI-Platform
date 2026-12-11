@@ -191,19 +191,31 @@ class Handler(BaseHTTPRequestHandler):
             scenario, question = payload.get("scenario"), payload.get("question")
             if not isinstance(scenario, str) or scenario not in scenarios or not isinstance(question, str) or not 1 <= len(question.strip()) <= 500:
                 raise Problem(400, "请选择有效场景并输入问题")
+            target = payload.get("target")
+            if target is not None:
+                if not isinstance(target, dict) or not isinstance(target.get("resource"), str) or target["resource"] not in scenarios[scenario] or not isinstance(target.get("id"), str) or not target["id"].isascii() or not target["id"].isdigit() or not 1 <= len(target["id"]) <= 19 or not 0 < int(target["id"]) <= 9223372036854775807:
+                    raise Problem(400, "无效的目标业务记录")
             headers = {"Authorization": self.headers["Authorization"], "tenant-id": self.headers["tenant-id"]}
             sources, unavailable = [], []
-            for resource in scenarios[scenario]:
+            for resource in ([target["resource"]] if target else scenarios[scenario]):
+                suffix = "/" + target["id"] if target else "/page?limit=20"
                 try:
-                    response = local_json("http://127.0.0.1:48180/admin-api/seed/" + resource + "/page?limit=20", headers=headers, timeout=12)
+                    response = local_json("http://127.0.0.1:48180/admin-api/seed/" + resource + suffix, headers=headers, timeout=12)
                 except (HTTPError, URLError, TimeoutError):
                     unavailable.append(resource)
                     continue
                 page = response.get("data") if isinstance(response, dict) and response.get("code") == 0 else None
-                if not isinstance(page, dict) or not isinstance(page.get("items"), list):
-                    unavailable.append(resource)
-                    continue
-                for row in page["items"][:20]:
+                if target:
+                    if not isinstance(page, dict) or str(page.get("id")) != target["id"]:
+                        unavailable.append(resource)
+                        continue
+                    rows = [page]
+                else:
+                    if not isinstance(page, dict) or not isinstance(page.get("items"), list):
+                        unavailable.append(resource)
+                        continue
+                    rows = page["items"][:20]
+                for row in rows:
                     if isinstance(row, dict):
                         sources.append({"reference": len(sources)+1, "resource": resource,
                                         "record": {k: str(row[k])[:240] for k in fields[resource] if row.get(k) is not None}})
