@@ -4,7 +4,7 @@
   <p>按生产或加工批次查询已授权的业务来源及去向。</p>
   <el-form inline @submit.prevent="search">
    <el-form-item label="批次类型"><el-select v-model="type" style="width:160px" :disabled="!types.length" placeholder="无授权类型" @change="loadBatches(false)"><el-option v-for="t in types" :key="t.value" :label="t.label" :value="t.value"/></el-select></el-form-item>
-   <el-form-item label="批次"><el-select v-model="id" filterable style="width:260px" :loading="listLoading" :disabled="!types.length" :no-data-text="error ? '查询失败' : '暂无授权范围内的批次'"><el-option v-for="b in batches" :key="String(b.id)" :value="String(b.id)" :label="String(b.batch_no)+' / '+String(b.id)"/></el-select></el-form-item>
+   <el-form-item label="批次"><el-select v-model="id" filterable style="width:260px" :loading="listLoading" :disabled="!types.length" :no-data-text="error ? '查询失败' : '暂无授权范围内的批次'"><el-option v-for="b in batches" :key="String(b.id)" :value="String(b.id)" :label="String(b.batch_no || b.id)"/></el-select></el-form-item>
    <el-button v-if="cursor" @click="loadBatches(true)">更多批次</el-button>
    <el-button type="primary" native-type="submit" :loading="loading" :disabled="!id">查询追溯</el-button>
   </el-form>
@@ -28,8 +28,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
-import {ref,computed,watch,onBeforeUnmount} from 'vue'
-import {useUserStore} from '@/store/modules/user'
+import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
 import request from '@/config/axios'
 import {businessPage} from '@/api/seed/business'
 import type {BusinessRow} from '@/api/seed/business'
@@ -39,13 +38,8 @@ interface Edge {fromResource:string;fromId:string;toResource:string;toId:string;
 interface Trace {nodes:Node[];edges:Edge[];limited:boolean}
 const stages=[{key:'plans',label:'生产计划'},{key:'production-batches',label:'生产批次'},{key:'processing-batches',label:'加工批次'},{key:'reports',label:'质量检验'},{key:'exceptions',label:'质量异常'},{key:'releases',label:'质量放行'},{key:'receipts',label:'仓储入库'},{key:'inventory',label:'库存批次'}]
 const relationLabels:Record<string,string>={harvest:'收获',processing:'加工',inspection:'检验',exception:'异常',release:'放行',receipt:'入库',stock:'库存'}
-const user=useUserStore()
-const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
-const demo=()=>can('seed_demo_viewer','demo:read')
-const types=computed(()=>[
- {value:'production',label:'生产批次',allowed:demo()||can('seed_production_operator','harvest:complete')||can('seed_processing_operator','processing:complete')},
- {value:'processing',label:'加工批次',allowed:demo()||can('seed_processing_operator','processing:complete')||can('seed_quality_operator','report:submit')}
-].filter(t=>t.allowed))
+const authorized=ref<string[]>([])
+const types=computed(()=>[{value:'production',label:'生产批次'},{value:'processing',label:'加工批次'}].filter(t=>authorized.value.includes(t.value)))
 const listLoading=ref(false)
 const type=ref(''),id=ref(''),batches=ref<BusinessRow[]>([]),cursor=ref<string|null>(null)
 const result=ref<Trace|null>(null),loading=ref(false),error=ref(''),drawer=ref(false),selected=ref<Node|null>(null)
@@ -71,10 +65,10 @@ async function search(){
  catch{if(token===traceToken)error.value='追溯查询失败，请检查批次及权限'}
  finally{if(token===traceToken)loading.value=false}
 }
-watch(()=>types.value.map(t=>t.value).join(','),()=>{
- if(!types.value.some(t=>t.value===type.value))type.value=types.value[0]?.value||''
- void loadBatches(false)
-},{immediate:true})
+onMounted(async()=>{
+ try{authorized.value=await request.get<string[]>({url:'/seed/trace/types'});type.value=types.value[0]?.value||'';await loadBatches(false)}
+ catch{error.value='无法获取追溯授权类型，请检查登录状态及后端版本。'}
+})
 onBeforeUnmount(()=>{listToken++;traceToken++})
 </script>
 <style scoped>
