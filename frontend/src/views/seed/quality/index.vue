@@ -125,11 +125,11 @@ async function activate(row:BusinessRow){
  finally{saving.value=false}
 }
 function locateReport(){
- const id=route.query.reportId
+ const id=route.query.exceptionId ?? route.query.reportId
  if(typeof id!=='string'||!/^[1-9]\d{0,18}$/.test(id))return false
- tab.value='reports';reload();void inspect({id});return true
+ tab.value=route.query.exceptionId?'exceptions':'reports';reload();void inspect({id});return true
 }
-watch(()=>route.query.reportId,()=>{detailGeneration++;drawer.value=false;detail.value={};locateReport()})
+watch(()=>[route.query.reportId,route.query.exceptionId],()=>{detailGeneration++;drawer.value=false;detail.value={};locateReport()})
 onMounted(()=>{if(!locateReport())reload()})
 onBeforeUnmount(()=>{generation++;detailGeneration++})
 </script>

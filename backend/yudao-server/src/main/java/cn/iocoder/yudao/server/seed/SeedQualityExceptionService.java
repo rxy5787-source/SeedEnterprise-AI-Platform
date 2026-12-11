@@ -12,8 +12,9 @@ public class SeedQualityExceptionService {
     private final SeedWorkflow workflow;
     private final SeedTaskRouting routing;
     private final ObjectMapper json;
-    public SeedQualityExceptionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,SeedTaskRouting routing,ObjectMapper json){
-        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.routing=routing;this.json=json;
+    private final SeedApprovalNotice approvalNotices;
+    public SeedQualityExceptionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,SeedTaskRouting routing,ObjectMapper json,SeedApprovalNotice approvalNotices){
+        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.routing=routing;this.json=json;this.approvalNotices=approvalNotices;
     }
     public record Handle(int expectedVersion,long taskId,int taskVersion,String disposition,long reviewerDeptId){}
     public record Decide(int expectedVersion,long taskId,int taskVersion,String decision,String reason,long qualityDeptId){}
@@ -62,7 +63,9 @@ public class SeedQualityExceptionService {
             jdbc.update("INSERT INTO seed_approval(tenant_id,dept_id,creator,biz_type,biz_id,submission_revision,submitter_id,reviewer_id,decision,reason,reviewed_at) VALUES(?,?,?,'exception',?,1,?,?,?,?,CURRENT_TIMESTAMP)",a.tenantId(),a.deptId(),Long.toString(a.userId()),id,handler,a.userId(),b.decision(),b.reason());
             jdbc.update("UPDATE seed_processing_batch SET status=?,termination_reason=?,version=version+1,updater=? WHERE tenant_id=? AND id=?",batchNext,retest?null:b.reason(),Long.toString(a.userId()),a.tenantId(),batch);
             workflow.finish("exception:decide",b.taskId(),b.taskVersion(),"exception",id);
-            workflow.history("exception:decide",((Number)row.get("dept_id")).longValue(),"exception",id,b.decision(),"HANDLED",next,b.reason());
+            long approvalEvent=workflow.history("exception:decide",((Number)row.get("dept_id")).longValue(),"exception",id,b.decision(),"HANDLED",next,b.reason());
+            var handlerDepts=jdbc.queryForList("SELECT candidate_dept_id FROM seed_task WHERE tenant_id=? AND biz_type='exception' AND biz_id=? AND action='exception:handle' AND status='DONE' AND assignee_id=? ORDER BY id DESC LIMIT 1",Long.class,a.tenantId(),id,handler);
+            if(!handlerDepts.isEmpty() && handlerDepts.get(0)!=null) approvalNotices.enqueueException(a.tenantId(),approvalEvent,handlerDepts.get(0),handler,id,b.decision());
             Long batchDept=jdbc.queryForObject("SELECT dept_id FROM seed_processing_batch WHERE tenant_id=? AND id=?",Long.class,a.tenantId(),batch);
             long event=workflow.history("exception:decide",Objects.requireNonNull(batchDept),"processing_batch",batch,b.decision(),"QUARANTINED",batchNext,b.reason());
             if(retest) workflow.enqueue("exception:decide",event,"processing_batch",batch,"report:submit","seed_quality_operator",dept);
