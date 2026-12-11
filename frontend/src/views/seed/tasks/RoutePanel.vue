@@ -3,14 +3,14 @@
  <el-button :loading="busy" @click="load">查询部门规则</el-button>
  <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
  <el-form label-position="top">
- <el-form-item label="当前操作"><el-select v-model="source" @change="target=''"><el-option v-for="k in Object.keys(edges)" :key="k" :label="k" :value="k"/></el-select></el-form-item>
- <el-form-item label="下一操作"><el-select v-model="target"><el-option v-for="k in edges[source]||[]" :key="k" :label="k" :value="k"/></el-select></el-form-item>
+ <el-form-item label="当前操作"><el-select v-model="source" @change="target=''"><el-option v-for="k in Object.keys(edges)" :key="k" :label="actionLabels[k]||k" :value="k"/></el-select></el-form-item>
+ <el-form-item label="下一操作"><el-select v-model="target"><el-option v-for="k in edges[source]||[]" :key="k" :label="actionLabels[k]||k" :value="k"/></el-select></el-form-item>
  <el-form-item label="目标部门"><el-select v-model="dept" filterable><el-option v-for="d in departments" :key="d.id" :label="d.name" :value="d.id"/></el-select></el-form-item>
  <el-button :disabled="busy||!source||!target||!dept" @click="save(source,target,dept,true)">启用规则</el-button>
  </el-form>
  <el-table :data="rows">
- <el-table-column prop="initiating_action" label="当前操作"/>
- <el-table-column prop="target_action" label="下一操作"/>
+ <el-table-column label="当前操作"><template #default="{row}">{{actionLabels[row.initiating_action]||row.initiating_action}}</template></el-table-column>
+ <el-table-column label="下一操作"><template #default="{row}">{{actionLabels[row.target_action]||row.target_action}}</template></el-table-column>
  <el-table-column label="目标部门"><template #default="{row}">{{departments.find(d=>d.id===row.target_dept_id)?.name||row.target_dept_id}}</template></el-table-column>
  <el-table-column label="状态"><template #default="{row}">{{row.enabled?'启用':'停用'}}</template></el-table-column>
  <el-table-column label="操作"><template #default="{row}"><el-button :disabled="busy" @click="save(row.initiating_action,row.target_action,row.target_dept_id,!row.enabled)">{{row.enabled?'停用':'启用'}}</el-button></template></el-table-column>
@@ -21,6 +21,7 @@
 import {ref} from 'vue'
 import request from '@/config/axios'
 import {ElMessageBox,ElMessage} from 'element-plus'
+const actionLabels:Record<string,string>={'plan:submit':'提交生产计划','plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记','report:submit':'质量检验','report:review':'质量审核','receipt:confirm':'仓储入库','exception:handle':'异常处置','exception:decide':'处置决策'}
 const edges:Record<string,string[]>={'plan:submit':['plan:review'],'plan:review':['harvest:complete'],'harvest:complete':['processing:complete'],'processing:complete':['report:submit'],'report:submit':['report:review'],'report:review':['receipt:confirm','exception:handle','report:submit'],'exception:handle':['exception:decide'],'exception:decide':['report:submit']}
 type Rule={initiating_action:string;target_action:string;target_dept_id:string;enabled:number|boolean}
 const rows=ref<Rule[]>([]),departments=ref<{id:string;name:string}[]>([])
