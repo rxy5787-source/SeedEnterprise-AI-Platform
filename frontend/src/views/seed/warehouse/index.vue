@@ -14,6 +14,7 @@
    <el-table-column v-if="tab==='releases'" label="操作" width="120"><template #default="{row}">
     <el-button v-if="['ACTIVE','PARTIAL'].includes(row.status)&&can('seed_warehouse_operator','receipt:confirm')" link type="primary" @click="openReceipt(row)">入库登记</el-button>
    </template></el-table-column>
+   <el-table-column v-if="tab==='warehouses'&&can('seed_warehouse_manager','warehouse:write')" label="预警管理" width="130"><template #default="{row}"><el-button link type="primary" @click="openAlertRule(row)">预警设置</el-button></template></el-table-column>
   </el-table>
   <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
   <el-dialog v-model="visible" :title="mode==='warehouse'?'新增仓库':'入库登记'" width="min(600px,95%)" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
@@ -41,6 +42,16 @@
    </el-form>
    <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
    <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认保存</el-button></template>
+  </el-dialog>
+  <el-dialog v-model="alertVisible" title="库存预警设置" width="min(520px,95%)" :close-on-click-modal="false" :show-close="!alertSaving" :close-on-press-escape="!alertSaving">
+   <p>{{alertWarehouseName}}：以下阈值按库存批次判断，单位 kg，留空表示不限制。</p>
+   <el-form label-position="top" :disabled="alertLoading||alertSaving||!alertLoaded" @submit.prevent>
+    <el-form-item label="启用数量预警"><el-switch v-model="alertForm.enabled"/></el-form-item>
+    <el-form-item label="最低可用库存"><el-input v-model="alertForm.minAvailable" maxlength="19" placeholder="留空不限制"/></el-form-item>
+    <el-form-item label="最高在库数量"><el-input v-model="alertForm.maxOnHand" maxlength="19" placeholder="留空不限制"/></el-form-item>
+   </el-form>
+   <el-alert v-if="alertError" :title="alertError" type="warning" :closable="false"/>
+   <template #footer><el-button :disabled="alertSaving" @click="alertVisible=false">取消</el-button><el-button type="primary" :loading="alertSaving" :disabled="alertLoading||!alertLoaded" @click="saveAlertRule">保存规则</el-button></template>
   </el-dialog>
  </ContentWrap>
 </template>
@@ -146,6 +157,42 @@ async function openReceipt(row:BusinessRow){
   source.value=d;tasks.value=found;warehouses.value=list;receipt.value={taskId:found[0].id,warehouseId:'',receiptNo:'',qty:''};mode.value='receipt';reset()
  }catch{ElMessage.error('无法读取入库任务或仓库')}
 }
+type AlertRule={minAvailable:string|null;maxOnHand:string|null;enabled:boolean;version:number}
+const alertVisible=ref(false),alertLoading=ref(false),alertSaving=ref(false),alertLoaded=ref(false),alertError=ref('')
+const alertWarehouseId=ref(''),alertWarehouseName=ref('')
+const alertForm=ref({minAvailable:'',maxOnHand:'',enabled:false,version:0})
+let alertGeneration=0
+watch(alertVisible,v=>{if(!v){alertGeneration++;alertLoaded.value=false;alertLoading.value=false;alertSaving.value=false}})
+async function openAlertRule(row:BusinessRow){
+ if(!can('seed_warehouse_manager','warehouse:write')||alertSaving.value)return
+ const id=String(row.id)
+ if(!/^[1-9]\d{0,18}$/.test(id))return
+ const token=++alertGeneration
+ alertWarehouseId.value=id;alertWarehouseName.value=String(row.name??id)
+ alertVisible.value=true;alertLoading.value=true;alertLoaded.value=false;alertError.value=''
+ try{
+  const rule=await request.get<AlertRule>({url:'/seed/warehouses/'+id+'/alert-rule'})
+  if(token!==alertGeneration)return
+  alertForm.value={minAvailable:rule.minAvailable??'',maxOnHand:rule.maxOnHand??'',enabled:rule.enabled,version:rule.version}
+  alertLoaded.value=true
+ }catch{if(token===alertGeneration)alertError.value='规则读取失败，请关闭后重新打开。'}
+ finally{if(token===alertGeneration)alertLoading.value=false}
+}
+async function saveAlertRule(){
+ if(!can('seed_warehouse_manager','warehouse:write')||!alertLoaded.value||alertSaving.value||alertLoading.value)return
+ const f=alertForm.value,min=f.minAvailable.trim(),max=f.maxOnHand.trim()
+ const low=min?grams(min):null,high=max?grams(max):null
+ if((min&&low===null)||(max&&high===null)||(low!==null&&high!==null&&low>high)||(f.enabled&&!min&&!max)){
+  alertError.value='请输入有效的非负数量，下限不得超过上限；启用时至少填写一项。';return
+ }
+ const token=alertGeneration
+ alertSaving.value=true;alertError.value=''
+ try{
+  await request.put<AlertRule>({url:'/seed/warehouses/'+alertWarehouseId.value+'/alert-rule',data:{minAvailable:min||null,maxOnHand:max||null,enabled:f.enabled,expectedVersion:f.version}})
+  if(token===alertGeneration){alertVisible.value=false;ElMessage.success('预警规则已保存')}
+ }catch{if(token===alertGeneration){alertError.value='保存失败，请关闭后重新读取规则，确认权限和版本。';alertLoaded.value=false}}
+ finally{if(token===alertGeneration)alertSaving.value=false}
+}
 function grams(s:string):bigint|null{if(!/^\d{1,15}(\.\d{1,3})?$/.test(s))return null;const [a,b='']=s.split('.');return BigInt(a)*BigInt(1000)+BigInt(b.padEnd(3,'0'))}
 async function save(){
  if(mode.value==='warehouse'?!can('seed_warehouse_manager','warehouse:write'):!can('seed_warehouse_operator','receipt:confirm'))return
@@ -167,5 +214,5 @@ async function save(){
 }
 const route=useRoute()
 onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(typeof id!=='string'||typeof task!=='string'||!/^\d+$/.test(id)||!/^\d+$/.test(task))return;const draft=route.query.assistant==='1'?takeDraft('receipt',id,task):undefined;await openReceipt({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){receipt.value.taskId=task;await import('vue').then(v=>v.nextTick());if(draft)applyDraft(draft)}else {visible.value=false;ElMessage.warning('指定任务不可用，请核对待办状态')}})
-onBeforeUnmount(()=>{generation++;opening++;aiToken++})
+onBeforeUnmount(()=>{generation++;opening++;aiToken++;alertGeneration++})
 </script>
