@@ -50,5 +50,57 @@ class BusinessAnalysisTests(unittest.TestCase):
         self.assertEqual(result["sources"], [])
         self.assertNotIn("unsupported", result["answer"])
 
+    def targeted(self, scenario, resource, record_id):
+        h = self.handler(scenario)
+        h.body = lambda limit: json.dumps({"scenario": scenario, "question": "核对记录", "target": {"resource": resource, "id": record_id}}).encode()
+        return h
+
+    def test_target_exact_detail(self):
+        detail = {"code": 0, "data": {"id": "123", "report_no": "R123"}}
+        model = {"message": {"content": json.dumps({"answer": "R123", "references": [1]})}}
+        with patch("server.local_json", side_effect=[detail, model]) as call:
+            result = self.targeted("quality", "reports", "123").routes()
+        self.assertTrue(call.call_args_list[0].args[0].endswith("/reports/123"))
+        self.assertEqual(result["sources"][0]["record"]["report_no"], "R123")
+
+    def test_target_denied_or_wrong_id(self):
+        for detail in ({"code": 403}, {"code": 0, "data": {"id": "124"}}):
+            with patch("server.local_json", return_value=detail) as call:
+                result = self.targeted("quality", "reports", "123").routes()
+            self.assertIsNone(result["model"])
+            self.assertEqual(call.call_count, 1)
+
+    def test_target_invalid_resource_or_id(self):
+        for resource, record_id in (("inventory", "123"), ("reports", "../123"), ("reports", "0")):
+            with patch("server.local_json") as call:
+                with self.assertRaises(Problem):
+                    self.targeted("quality", resource, record_id).routes()
+                call.assert_not_called()
+
+    def test_trace_authorized_relations(self):
+        detail = {"code": 0, "data": {"id": "123", "batch_no": "B123"}}
+        trace = {"code": 0, "data": {"nodes": [
+            {"resource": "reports", "id": "456", "data": {"id": "456", "report_no": "R456", "secret": "hidden"}}
+        ], "edges": [
+            {"fromResource": "processing-batches", "fromId": "123", "toResource": "reports", "toId": "456", "relation": "inspection"},
+            {"fromResource": "processing-batches", "fromId": "123", "toResource": "reports", "toId": "999", "relation": "inspection"}
+        ], "limited": False}}
+        model = {"message": {"content": json.dumps({"answer": "R456", "references": [1, 2]})}}
+        with patch("server.local_json", side_effect=[detail, trace, model]) as call:
+            result = self.targeted("production", "processing-batches", "123").routes()
+        self.assertTrue(call.call_args_list[1].args[0].endswith("/trace/123?type=processing"))
+        self.assertEqual(result["trace"]["relations"], [{"from": 1, "to": 2, "relation": "inspection"}])
+        self.assertNotIn("hidden", str(call.call_args))
+
+    def test_research_master_list(self):
+        varieties = {"code": 0, "data": [{"id": "1", "name": "V1", "crop": "corn"}]}
+        sites = {"code": 403}
+        plans = {"code": 0, "data": {"items": []}}
+        model = {"message": {"content": json.dumps({"answer": "V1", "references": [1]})}}
+        with patch("server.local_json", side_effect=[varieties, sites, plans, model]):
+            result = self.handler("research").routes()
+        self.assertEqual(result["sources"][0]["resource"], "varieties")
+        self.assertEqual(result["unavailable"], ["sites"])
+
 if __name__ == "__main__":
     unittest.main()
