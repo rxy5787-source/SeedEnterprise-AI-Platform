@@ -261,6 +261,20 @@ watch(() => [user.user.id, canTasks.value], () => {
   busy.value = false; loading.value = false; taskLoading.value = false; tab.value = 'messages'
   if (user.user.id) reload()
 })
-onMounted(reload)
-onBeforeUnmount(() => { ++session; ++generation; ++taskGeneration })
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+function refreshVisible() {
+  if (document.visibilityState !== 'visible' || !user.user.id || busy.value) return
+  if (tab.value === 'messages' && !loading.value) void loadMessages()
+  else if (tab.value === 'tasks' && !taskLoading.value && !tasks.value.length) void loadTasks()
+}
+onMounted(() => {
+  reload()
+  refreshTimer = setInterval(refreshVisible, 30000)
+  document.addEventListener('visibilitychange', refreshVisible)
+})
+onBeforeUnmount(() => {
+  ++session; ++generation; ++taskGeneration
+  clearInterval(refreshTimer)
+  document.removeEventListener('visibilitychange', refreshVisible)
+})
 </script>
