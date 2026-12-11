@@ -24,7 +24,7 @@
       <el-table-column prop="status" label="状态"><template #default="{row}">{{displayBusinessValue("status",row.status)}}</template></el-table-column>
       <el-table-column label="操作" width="140">
         <template #default="{row}">
-          <el-button v-if="tab==='production-batches' && row.status==='AVAILABLE'" link type="primary" @click="open(row)">加工登记</el-button>
+          <el-button v-if="tab==='production-batches' && row.status==='AVAILABLE' && can('seed_processing_operator','processing:complete')" link type="primary" @click="open(row)">加工登记</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -58,6 +58,9 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import {useUserStore} from '@/store/modules/user'
+const user=useUserStore()
+const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
 import {displayBusinessValue} from '../businessDisplay'
 import DepartmentSelect from '../DepartmentSelect.vue'
 import {useDraftUsage} from '../draftUsage'
@@ -121,6 +124,7 @@ async function load(append=false){
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
 async function open(row:BusinessRow){
+ if(!can('seed_processing_operator','processing:complete'))return
  if(saving.value)return
  const token=++opening
  try{
@@ -144,6 +148,7 @@ function grams(s:string):bigint|null{
  return BigInt(whole)*BigInt(1000)+BigInt(fraction.padEnd(3,'0'))
 }
 async function save(){
+ if(!can('seed_processing_operator','processing:complete'))return
  if(saving.value||aiLoading.value||(aiApplied.value&&!aiConfirmed.value)||!source.value)return
  const f=form.value,t=tasks.value.find(x=>x.id===taskId.value)
  const input=grams(f.input),output=grams(f.output),loss=grams(f.loss),remaining=grams(String(source.value.remaining_qty))
