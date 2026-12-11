@@ -284,11 +284,12 @@ def main():
     parser.add_argument("--backup", type=Path, required=True, help="Existing local seed_b0_dev backup")
     parser.add_argument("--accounts", type=Path, help="Optional JSON mapping of role aliases to existing usernames")
     parser.add_argument("--credentials", type=Path, help="Optional local TSV file of existing credentials; otherwise prompt")
+    parser.add_argument("--extend", action="store_true", help="Add only missing HRDEMO-08 through 10 to a ready isolated demo")
     parser.add_argument("--ask-model", action="store_true", help="Check local business analysis after fixture replay")
     args = parser.parse_args()
     if not args.backup.is_file() or not args.backup.stat().st_size or sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
         raise SystemExit(f"A backup and the local {SCHEMA} database on port 43306 are required")
-    if sql("SELECT phase FROM seed_hr_demo_install WHERE id=1") != ["preparing"]:
+    if sql("SELECT phase FROM seed_hr_demo_install WHERE id=1") != (["ready"] if args.extend else ["preparing"]):
         raise SystemExit("Demo fixtures only run while the isolated instance is being prepared")
     overrides = json.loads(args.accounts.read_text(encoding="utf-8")) if args.accounts else {}
     secrets = dict(line.split("\t", 1) for line in args.credentials.read_text(encoding="utf-8").splitlines()
@@ -330,8 +331,19 @@ def main():
             raise RuntimeError(f"Existing route {action} → {target_action} is disabled")
         if not existing:
             values.append(f"(1,{dept[source]},'{action}','{target_action}',{dept[target]},1)")
+    if args.extend and values:
+        raise RuntimeError("Existing demo routes incomplete; extension stopped without changing routes")
     if values:
         sql("INSERT INTO seed_department_route (tenant_id,source_dept_id,initiating_action,target_action,target_dept_id,enabled) VALUES " + ",".join(values))
+    if args.extend:
+        for number, stage in ((8, "raw"), (9, "review"), (10, "draft")):
+            code = f"HRDEMO-{number:02d}"
+            if sql(f"SELECT id FROM seed_production_plan WHERE tenant_id=1 AND plan_no='{code}-PLAN'"):
+                print(f"{code}: existing plan preserved; verify scenario manually")
+                continue
+            workflow(tokens, dept, code, stage)
+            print(f"{code}: {stage}")
+        return
     for number, stage in enumerate(("complete", "pending", "processing", "failed", "retest", "receipt", "claim", "raw", "review", "draft"), start=1):
         workflow(tokens, dept, f"HRDEMO-{number:02d}", stage)
         print(f"HRDEMO-{number:02d}: {stage}")
