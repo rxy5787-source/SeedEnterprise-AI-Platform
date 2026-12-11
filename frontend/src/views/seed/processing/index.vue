@@ -29,7 +29,7 @@
       </el-table-column>
     </el-table>
     <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
-    <el-dialog v-model="visible" title="加工登记" width="min(600px,95%)" :close-on-click-modal="false">
+    <el-dialog v-model="visible" title="加工登记" width="min(600px,95%)" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
       <p>原料批次：{{ source?.batch_no }}；可用原料：{{ source?.remaining_qty }} kg</p>
       <el-card shadow="never" class="mb-4">
         <h3>AI智能填表</h3>
@@ -40,7 +40,7 @@
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
         <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">记录放弃草稿</el-button>
       </el-card>
-      <el-form label-position="top" @submit.prevent>
+      <el-form label-position="top" :disabled="saving" @submit.prevent>
         <el-form-item label="加工任务" required>
           <el-select v-model="taskId"><el-option v-for="t in tasks" :key="t.id" :label="'待办 '+t.id" :value="t.id"/></el-select>
         </el-form-item>
@@ -53,7 +53,7 @@
         <el-form-item label="质检部门（有产出时必填）"><DepartmentSelect v-model="form.qualityDeptId" initiating-action="processing:complete" target-action="report:submit"/></el-form-item>
       </el-form>
       <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
-      <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认加工</el-button></template>
+      <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="aiLoading||(aiApplied&&!aiConfirmed)" @click="save">确认加工</el-button></template>
     </el-dialog>
   </ContentWrap>
 </template>
@@ -84,7 +84,7 @@ let openedAt=0,usedAI=false
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(taskId,()=>{if(aiApplied.value){const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiNotice.value='任务已切换，请重新填写或生成草稿。';aiApplied.value=false}usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;aiConfirmed.value=false})
 async function generate(){
- if(aiLoading.value||!source.value||!taskId.value)return
+ if(saving.value||aiLoading.value||!source.value||!taskId.value)return
  const token=++aiGeneration
  const initial=JSON.stringify(form.value)
  aiLoading.value=true;aiNotice.value=''
@@ -120,6 +120,7 @@ async function load(append=false){
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
 async function open(row:BusinessRow){
+ if(saving.value)return
  const token=++opening
  try{
   const detail=await businessDetail('production-batches',String(row.id))
@@ -146,10 +147,10 @@ async function save(){
  const f=form.value,t=tasks.value.find(x=>x.id===taskId.value)
  const input=grams(f.input),output=grams(f.output),loss=grams(f.loss),remaining=grams(String(source.value.remaining_qty))
  formError.value=''
- if(!t||!f.batchNo.trim()||input===null||output===null||loss===null||remaining===null||input<=BigInt(0)||input!==output+loss||input>remaining){formError.value='请检查任务、批次编号、原料余额及投入=产出+损耗。';return}
+ if(!t||t.status!=='CLAIMED'||source.value.version===undefined||!f.batchNo.trim()||f.batchNo.trim().length>64||input===null||output===null||loss===null||remaining===null||input<=BigInt(0)||input!==output+loss||input>remaining){formError.value='请检查任务、批次编号、原料余额及投入=产出+损耗。';return}
  if(loss>BigInt(0)&&!f.lossReason.trim()){formError.value='存在损耗时必须填写原因。';return}
- if(output>BigInt(0)&&!(/^[1-9]\d*$/.test(f.qualityDeptId))){formError.value='请输入有效质检部门ID。';return}
- const data={...f,draftExecutionId:assistantExecutionId.value||undefined,qualityDeptId:f.qualityDeptId||'0',expectedVersion:source.value.version,taskId:t.id,taskVersion:t.version}
+ if(output>BigInt(0)&&!(/^[1-9]\d*$/.test(f.qualityDeptId))){formError.value='请选择有效质检部门。';return}
+ const data={...f,batchNo:f.batchNo.trim(),draftExecutionId:assistantExecutionId.value||undefined,qualityDeptId:f.qualityDeptId||'0',expectedVersion:source.value.version,taskId:t.id,taskVersion:t.version}
  const payload=JSON.stringify(data)
  if(payload!==pendingPayload){pendingPayload=payload;pendingKey=crypto.randomUUID()}
  saving.value=true
