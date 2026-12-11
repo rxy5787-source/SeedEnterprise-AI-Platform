@@ -18,7 +18,7 @@
       <el-table-column label="业务任务" min-width="160">
         <template #default="{ row }">{{ labels[row.action] || row.action }}</template>
       </el-table-column>
-      <el-table-column prop="biz_id" label="业务编号" min-width="130" />
+      <el-table-column prop="biz_id" label="关联记录编号" min-width="130" />
       <el-table-column label="创建时间" min-width="160"><template #default="{row}">{{formatValue("create_time",row.create_time)}}</template></el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">{{ states[row.status] || row.status }}</template>
@@ -35,7 +35,7 @@
     <el-drawer v-model="drawer" title="业务详情" size="min(680px, 95%)">
       <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
       <el-descriptions v-loading="detailLoading" :column="1" border>
-        <el-descriptions-item v-for="(value, key) in displayDetail" :key="key" :label="detailLabels[String(key)]||String(key)">
+        <el-descriptions-item v-for="(value, key) in displayDetail" :key="key" :label="businessFieldLabel(String(key))">
           {{ formatValue(String(key),value) }}
         </el-descriptions-item>
       </el-descriptions>
@@ -83,7 +83,7 @@ const labels: Record<string,string> = {
   'exception:decide':'处置决策','receipt:confirm':'仓储入库'
 }
 const displayDetail=computed(()=>Object.fromEntries(Object.entries(detail.value).filter(([k])=>!(k==='variety_id'&&detail.value.variety_name)&&!(k==='site_id'&&detail.value.site_name))))
-const detailLabels:Record<string,string>={id:'业务ID',variety_name:'品种名称',site_name:'生产基地名称',plan_no:'计划编号',variety_id:'品种ID',site_id:'基地ID',planned_qty:'计划产量',unit:'单位',start_date:'开始日期',end_date:'结束日期',status:'状态',revision:'修订次数',version:'版本',batch_no:'批次编号',harvest_qty:'收获数量',harvest_date:'收获日期'}
+import {businessFieldLabel} from '../businessDisplay'
 function formatValue(k:string,v:unknown){if(v==null)return '—';if(k==='status')return ({APPROVED:'审批通过',DRAFT:'草稿',PENDING_REVIEW:'待审批',RETURNED:'已退回',ACTIVE:'已启用',OPEN:'待领取',CLAIMED:'处理中',DONE:'已完成'} as Record<string,string>)[String(v)]||String(v);if((k.endsWith('_date')||k.endsWith('_time'))&&/^\d{13}$/.test(String(v)))return k.endsWith('_date')?new Date(Number(v)).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}):new Date(Number(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});return typeof v==='object'?JSON.stringify(v):String(v)}
 const states: Record<string,string> = { OPEN:'待领取', CLAIMED:'处理中', DONE:'已完成' }
 const resources: Record<string,string> = { plan:'plans', production_batch:'production-batches', processing_batch:'processing-batches', report:'reports', exception:'exceptions', release:'releases' }
