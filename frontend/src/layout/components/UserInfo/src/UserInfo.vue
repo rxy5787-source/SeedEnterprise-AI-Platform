@@ -1,5 +1,7 @@
 <script lang="ts" setup>
 import { ElMessageBox } from 'element-plus'
+import { getUnreadNotifyMessageCount } from '@/api/system/notify/message'
+import { getAccessToken } from '@/utils/auth'
 
 import { useDesign } from '@/hooks/web/useDesign'
 import { useUserStore } from '@/store/modules/user'
@@ -21,6 +23,39 @@ const prefixCls = getPrefixCls('user-info')
 
 const avatar = computed(() => userStore.user.avatar || undefined)
 const userName = computed(() => userStore.user.nickname ?? 'Admin')
+
+// Only the current authenticated session may publish its unread count.
+const unreadCount = ref(0)
+let requestVersion = 0
+let timer: ReturnType<typeof setInterval> | undefined
+const refreshUnread = async () => {
+  const version = ++requestVersion
+  const userId = userStore.user.id
+  const token = getAccessToken()
+  if (!userId || !token) { unreadCount.value = 0; return }
+  try {
+    const count = await getUnreadNotifyMessageCount()
+    if (version === requestVersion && userId === userStore.user.id && token === getAccessToken()) {
+      unreadCount.value = Math.max(0, Number(count) || 0)
+    }
+  } catch {
+    // A notification failure must not block the workbench.
+  }
+}
+watch(() => userStore.user.id, () => {
+  unreadCount.value = 0
+  void refreshUnread()
+}, { immediate: true })
+onMounted(() => {
+  timer = setInterval(refreshUnread, 30000)
+  window.addEventListener('seed-notify-read', refreshUnread)
+})
+onUnmounted(() => {
+  ++requestVersion
+  clearInterval(timer)
+  window.removeEventListener('seed-notify-read', refreshUnread)
+})
+const toMessages = () => push('/user/notify-message')
 
 // 锁定屏幕
 const lockStore = useLockStore()
@@ -52,9 +87,11 @@ const toProfile = async () => {
 <template>
   <ElDropdown class="header-action" :class="prefixCls" trigger="click">
     <div class="flex items-center">
+      <ElBadge :value="unreadCount" :max="99" :hidden="unreadCount === 0">
       <ElAvatar :key="userStore.user.id + ':' + (avatar || '')" :src="avatar" alt="" class="!w-35px rounded-[50%]">
         {{ userName.trim().slice(0, 2) || '用户' }}
       </ElAvatar>
+      </ElBadge>
       <span class="pl-[5px] text-14px text-[var(--top-header-text-color)] <lg:hidden">
         {{ userName }}
       </span>
@@ -65,6 +102,10 @@ const toProfile = async () => {
         <ElDropdownItem @click="toProfile">
           <Icon icon="ep:tools" />
           <div>{{ t('common.profile') }}</div>
+        </ElDropdownItem>
+        <ElDropdownItem @click="toMessages">
+          <Icon icon="ep:message" />
+          <div>消息中心{{ unreadCount ? ` (${unreadCount > 99 ? '99+' : unreadCount})` : '' }}</div>
         </ElDropdownItem>
         <ElDropdownItem divided @click="lockScreen">
           <Icon icon="ep:lock" />
