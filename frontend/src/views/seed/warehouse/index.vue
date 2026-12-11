@@ -9,7 +9,7 @@
   <p v-if="tab==='stock-transactions'">流水为只读历史记录，变化后余额不代表当前库存；当前数量请查看库存批次。</p>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
-   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"/>
+   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]])}}</template></el-table-column>
    <el-table-column v-if="tab==='releases'" label="操作" width="120"><template #default="{row}">
     <el-button v-if="['ACTIVE','PARTIAL'].includes(row.status)" link type="primary" @click="openReceipt(row)">入库登记</el-button>
    </template></el-table-column>
@@ -44,6 +44,7 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import {displayBusinessValue} from '../businessDisplay'
 import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import {useRoute} from 'vue-router'
 import StatisticsPanel from '../StatisticsPanel.vue'
