@@ -188,7 +188,8 @@ const handleRegister = async (params: any) => {
       registerData.registerForm.captchaVerification = params.captchaVerification
     }
 
-    const res = await LoginApi.register(registerData.registerForm)
+    const { username, nickname, password, captchaVerification } = registerData.registerForm
+    const res = await LoginApi.register({ ...registerData.registerForm, username, nickname, password, captchaVerification })
     if (!res) {
       return
     }
@@ -226,7 +227,8 @@ const getCode = async () => {
     return
   }
   // 情况一，未开启：则直接注册
-  if (registerData.captchaEnable === 'false') {
+  if (!(await validForm())) return
+  if (registerData.captchaEnable !== 'true') {
     await handleRegister({})
   } else {
     // 情况二，已开启：则展示验证码；只有完成验证码的情况，才进行注册
