@@ -143,7 +143,7 @@ function execute() {
   if (!library.value || !question.value) return
   return run(async () => {
     result.value = undefined
-    result.value = await request<Result>('/' + library.value + '/assistants/' + (active.value==='production'?'research':active.value), JSON.stringify({ question: question.value }))
+    result.value = await request<Result>('/' + library.value + '/assistants/' + active.value, JSON.stringify({ question: question.value }))
   })
 }
 onMounted(() => run(async () => {
