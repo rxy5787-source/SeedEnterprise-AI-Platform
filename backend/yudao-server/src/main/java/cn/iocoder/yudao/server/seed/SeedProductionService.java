@@ -15,8 +15,9 @@ public class SeedProductionService {
     private final SeedWorkflow workflow;
     private final ObjectMapper json;
     private final SeedTaskRouting routing;
-    public SeedProductionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,ObjectMapper json,SeedTaskRouting routing){
-        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.json=json;this.routing=routing;
+    private final SeedApprovalNotice approvalNotices;
+    public SeedProductionService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,ObjectMapper json,SeedTaskRouting routing,SeedApprovalNotice approvalNotices){
+        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.json=json;this.routing=routing;this.approvalNotices=approvalNotices;
     }
     public record Plan(String planNo,long varietyId,long siteId,String quantity,LocalDate startDate,LocalDate endDate,String draftExecutionId){}
     public String create(String key,Plan body){
@@ -136,6 +137,7 @@ public class SeedProductionService {
             if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
             workflow.finish("plan:review",body.taskId(),body.taskVersion(),"plan",id);
             long event=workflow.history("plan:review",dept,"plan",id,body.decision(),old,next,body.reason());
+            approvalNotices.enqueue(actor.tenantId(),event,dept,submitter,id,revision,body.decision());
             if("APPROVED".equals(next)) workflow.enqueue("plan:review",event,"plan",id,"harvest:complete","seed_production_operator",dept);
             return Long.toString(id);
         });

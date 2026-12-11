@@ -33,6 +33,7 @@ FILES = (
     "V023__seed_department_route.sql",
     "V024__seed_task_notice.sql",
     "V025__seed_task_notice_outbox.sql",
+    "V026__seed_approval_notice.sql",
 )
 
 def main():

@@ -77,12 +77,13 @@ jobs:
           printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
           python scripts/migrate_seed_business.py --require-current
           python scripts/migrate_seed_business.py --apply </dev/null
-          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 25
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 26
           test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_task_notice_outbox")" = 0
           test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM system_notify_template WHERE code='seed_task_notice' AND status=0 AND deleted=0")" = 1
       - name: Reject changed migration checksum
         run: |
           set -euo pipefail
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_approval_notice_outbox")" = 0
           printf '\n-- CI checksum probe\n' >> database/business/V023__seed_department_route.sql
           if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
           git restore database/business/V023__seed_department_route.sql
