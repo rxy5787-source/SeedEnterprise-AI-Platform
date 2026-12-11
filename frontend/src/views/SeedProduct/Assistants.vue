@@ -1,12 +1,12 @@
 <template>
-  <SeedPage title="业务智能助手" description="按工作任务选择助手，复用已有知识资产" :error="error">
+  <SeedPage title="业务智能助手" description="按专业场景查询授权业务数据，并可选检索企业知识" :error="error">
     <template v-if="!selectedAssistant">
-      <SeedPanel title="选择工作场景" description="三个助手共享知识检索能力，回答范围由所选资料决定">
+      <SeedPanel title="选择工作场景" description="业务数据与知识资料独立查询，缺少知识库不影响业务数据查看">
         <div class="assistant-grid">
           <el-card v-for="item in assistants" :key="item.key" shadow="hover" class="assistant-card">
             <div class="assistant-icon"><Icon :icon="item.icon" :size="28" /></div>
             <h2>{{ item.title }}</h2><p>{{ item.description }}</p>
-            <el-tag effect="plain" type="info">只读资料查询</el-tag>
+            <el-tag effect="plain" type="info">只读业务分析与资料查询</el-tag>
             <div class="example"><strong>示例任务</strong><p>{{ item.example }}</p></div>
             <el-button type="primary" :disabled="busy" @click="choose(item.key)">开始使用 <Icon icon="ep:arrow-right" /></el-button>
           </el-card>
@@ -16,15 +16,25 @@
     </template>
     <template v-else>
       <SeedPanel :title="current?.title" :description="current?.description">
-        <template #actions><el-button :disabled="busy" @click="back">返回助手列表</el-button></template>
-        <el-empty v-if="!libraries.length && !busy" description="当前账号没有可访问的知识库"><RouterLink to="/d0-rag">前往知识资产中心</RouterLink></el-empty>
-        <el-form v-else label-position="top" @submit.prevent="execute">
+        <template #actions><el-button :disabled="busy || dataBusy" @click="back">返回助手列表</el-button></template>
+        <el-alert v-if="!libraries.length && !busy" title="暂无可访问知识库，仍可查询授权业务记录。" type="info" :closable="false"><RouterLink to="/d0-rag">前往知识资产中心</RouterLink></el-alert>
+        <el-form v-if="libraries.length" label-position="top" @submit.prevent="execute">
           <el-form-item label="1. 选择知识来源" required><el-select v-model="library" :disabled="busy" placeholder="选择包含相关资料的知识库" @change="result = undefined"><el-option v-for="item in libraries" :key="item.id" :label="item.name" :value="item.id" /></el-select></el-form-item>
           <el-form-item label="2. 描述业务任务" required><el-input v-model.trim="question" type="textarea" :autosize="{minRows:3,maxRows:6}" maxlength="500" show-word-limit :disabled="busy" :placeholder="current?.example" /></el-form-item>
           <div class="task-actions"><el-button :disabled="busy" @click="question = current?.example || ''">填入示例问题</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="busy || !library || !question">执行查询</el-button></div>
         </el-form>
       </SeedPanel>
-      <SeedPanel title="3. 查询结果" description="核对回答与原始资料后再用于业务工作">
+      <SeedPanel title="业务数据分析" description="按当前账号权限读取最近20条记录，不代表全企业统计">
+        <el-button :loading="dataBusy" :disabled="dataBusy" @click="loadData">读取业务数据</el-button>
+        <el-alert v-if="dataError" :title="dataError" type="warning" :closable="false" class="mt-3"/>
+        <template v-for="section in snapshots" :key="section.resource">
+          <h3>{{section.label}}（本页 {{section.rows.length}} 条{{section.more ? "，还有更多" : ""}}）</h3>
+          <el-table :data="section.rows" empty-text="授权范围内暂无记录"><el-table-column v-for="field in section.fields" :key="field.key" :label="field.label" min-width="120"><template #default="{row}">{{row[field.key] ?? "—"}}</template></el-table-column></el-table>
+          <p v-if="section.resource==='processing-batches'">本页加工损耗率：{{lossRate(section.rows)}}</p>
+        </template>
+        <p class="text-gray-500">来源：业务数据库授权查询接口。以上为结构化查询与计算，不是模型推断。</p>
+      </SeedPanel>
+      <SeedPanel title="知识资料查询结果" description="核对回答与原始资料后再用于业务工作">
         <div v-if="busy" role="status"><el-skeleton :rows="4" animated /><p>正在读取知识库并生成回答…</p></div>
         <template v-else-if="result">
           <div class="answer">{{ result.answer }}</div>
@@ -41,12 +51,41 @@
 <script setup lang="ts">
 import SeedPage from './components/SeedPage.vue'
 import SeedPanel from './components/SeedPanel.vue'
+import { ref, computed, onMounted } from 'vue'
+import { businessPage, type BusinessRow } from '@/api/seed/business'
+import { useUserStore } from '@/store/modules/user'
 import { getAccessToken, getTenantId } from '@/utils/auth'
 const assistants = [
-  { key: 'research', icon: 'ep:reading', title: '研发资料助手', description: '查询品种、批次和研发记录', example: '某品种的研发记录中有哪些明确事实？' },
-  { key: 'quality', icon: 'ep:circle-check', title: '质量资料助手', description: '查询检测、留样和质量记录', example: '青穗17种子批次的留样编号是什么？' },
-  { key: 'operations', icon: 'ep:school', title: '经营培训助手', description: '查询产品资料、制度及培训信息', example: '资料中明确规定的操作流程是什么？' }
+  { key: 'research', icon: 'ep:reading', title: '研发分析助手', description: '查询品种、批次和研发记录', example: '某品种的研发记录中有哪些明确事实？' },
+  { key: 'production', icon: 'ep:calendar', title: '生产分析助手', description: '查看生产计划、收获及加工记录', example: '资料中有哪些生产管理要求？' },
+  { key: 'quality', icon: 'ep:circle-check', title: '质量分析助手', description: '查询检测、留样和质量记录', example: '青穗17种子批次的留样编号是什么？' },
+  { key: 'operations', icon: 'ep:school', title: '经营分析助手', description: '查询产品资料、制度及培训信息', example: '资料中明确规定的操作流程是什么？' }
 ]
+const user=useUserStore()
+const dataBusy=ref(false),dataError=ref('')
+type Section={resource:string;label:string;actions:string[];fields:{key:string;label:string}[]}
+const section=(resource:string,label:string,actions:string[],fields:Record<string,string>):Section=>({resource,label,actions,fields:Object.entries(fields).map(([key,label])=>({key,label}))})
+const plans=section('plans','生产计划',['plan:write','plan:review','harvest:complete'],{plan_no:'计划编号',variety_name:'品种',site_name:'基地',planned_qty:'计划产量',unit:'单位'})
+const harvest=section('production-batches','收获批次',['harvest:complete','processing:complete'],{batch_no:'批次编号',harvest_qty:'收获量',remaining_qty:'剩余量',unit:'单位'})
+const processing=section('processing-batches','加工批次',['processing:complete','report:submit'],{batch_no:'批次编号',input_qty:'投入量',output_qty:'产出量',loss_qty:'损耗量',unit:'单位'})
+const reports=section('reports','质量报告',['report:submit','report:review'],{report_no:'报告编号',batch_no:'批次编号',sample_no:'样品编号',rule_result:'规则判定'})
+const inventory=section('inventory','库存',['inventory:read'],{warehouse_name:'仓库',processing_batch_no:'加工批次',on_hand:'现存量',reserved:'预留量',unit:'单位'})
+const sections:Record<string,Section[]>={research:[plans],production:[plans,harvest,processing],quality:[reports],operations:[processing,inventory]}
+const snapshots=ref<(Section&{rows:BusinessRow[];more:boolean})[]>([])
+function lossRate(rows:BusinessRow[]){
+ if(!rows.length||new Set(rows.map(r=>r.unit)).size!==1||rows.some(r=>r.input_qty==null||r.loss_qty==null))return '数据不足'
+ const input=rows.reduce((s,r)=>s+Number(r.input_qty),0),loss=rows.reduce((s,r)=>s+Number(r.loss_qty),0)
+ return Number.isFinite(input)&&Number.isFinite(loss)&&input>0?(100*loss/input).toFixed(2)+'%':'数据不足'
+}
+async function loadData(){
+ if(dataBusy.value)return
+ dataBusy.value=true;dataError.value='';snapshots.value=[]
+ try{
+ const allowed=(sections[active.value]||[]).filter(s=>user.getPermissions.has('seed:demo:read')||s.actions.some(a=>user.getPermissions.has('seed:'+a)))
+ if(!allowed.length){dataError.value='当前账号没有此场景的业务查询权限。';return}
+ for(const s of allowed){try{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
+ }finally{dataBusy.value=false}
+}
 const active = ref('research')
 const selectedAssistant = ref(false)
 const current = computed(() => assistants.find(item => item.key === active.value))
@@ -57,7 +96,7 @@ const busy = ref(false)
 const error = ref('')
 type Result = {session_id: number; answer: string; elapsed_ms: number; sources: {reference: number; name: string; number: number; excerpt: string}[]}
 const result = ref<Result>()
-function choose(key: string) { active.value = key; selectedAssistant.value = true; result.value = undefined; question.value = ''; error.value = '' }
+function choose(key: string) { snapshots.value=[];dataError.value='';active.value = key; selectedAssistant.value = true; result.value = undefined; question.value = ''; error.value = '' }
 function back() { selectedAssistant.value = false; result.value = undefined; question.value = ''; error.value = '' }
 async function request<T>(path: string, body?: string): Promise<T> {
   const token = getAccessToken(), tenant = getTenantId()
@@ -80,7 +119,7 @@ function execute() {
   if (!library.value || !question.value) return
   return run(async () => {
     result.value = undefined
-    result.value = await request<Result>('/' + library.value + '/assistants/' + active.value, JSON.stringify({ question: question.value }))
+    result.value = await request<Result>('/' + library.value + '/assistants/' + (active.value==='production'?'research':active.value), JSON.stringify({ question: question.value }))
   })
 }
 onMounted(() => run(async () => {
