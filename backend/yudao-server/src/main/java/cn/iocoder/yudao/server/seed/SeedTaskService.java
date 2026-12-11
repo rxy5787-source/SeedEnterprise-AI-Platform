@@ -33,7 +33,7 @@ public class SeedTaskService {
         long cursor=before;
         // Bound work even if many rows are no longer authorized. Cursor advances over scanned rows.
         for(int scanned=0;scanned<1000;) {
-            var rows=jdbc.queryForList("SELECT id,biz_type,biz_id,action,candidate_role,candidate_dept_id,status,version,create_time FROM seed_task WHERE tenant_id=? AND id<? AND candidate_dept_id=? AND "+predicate+" ORDER BY id DESC LIMIT 100",actor.tenantId(),cursor,actor.deptId(),subject);
+            var rows=jdbc.queryForList("SELECT id,biz_type,biz_id,action,candidate_role,candidate_dept_id,status,version,create_time, CASE WHEN status IN ('CLAIMED','DONE') THEN CASE biz_type WHEN 'plan' THEN (SELECT p.plan_no FROM seed_production_plan p WHERE p.tenant_id=seed_task.tenant_id AND p.id=seed_task.biz_id) WHEN 'production_batch' THEN (SELECT p.batch_no FROM seed_production_batch p WHERE p.tenant_id=seed_task.tenant_id AND p.id=seed_task.biz_id) WHEN 'processing_batch' THEN (SELECT p.batch_no FROM seed_processing_batch p WHERE p.tenant_id=seed_task.tenant_id AND p.id=seed_task.biz_id) WHEN 'report' THEN (SELECT p.report_no FROM seed_quality_report p WHERE p.tenant_id=seed_task.tenant_id AND p.id=seed_task.biz_id) END END AS business_no FROM seed_task WHERE tenant_id=? AND id<? AND candidate_dept_id=? AND "+predicate+" ORDER BY id DESC LIMIT 100",actor.tenantId(),cursor,actor.deptId(),subject);
             for(var row:rows) {
                 cursor=((Number)row.get("id")).longValue();
                 scanned++;
