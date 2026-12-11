@@ -76,7 +76,7 @@ $env:OLLAMA_HOST='127.0.0.1:48134'
 ollama pull qwen3-embedding:0.6b
 ```
 
-4. 可选：在角色、总部部门及迁移准备完成后，停止应用、备份数据库并执行演示准备。该命令交互创建缺失部门和员工、检查角色及准备合成数据；已有账号异常需人工修复。
+4. 可选：在角色、总部部门及迁移准备完成后，停止应用、备份数据库并执行演示准备。该命令交互创建缺失部门和员工、检查角色及准备合成数据；已有账号异常需人工修复。可使用 `scripts/check_seed_demo_roles.py --tenant 1` 检查角色；部门、员工和演示数据初始化脚本默认预览，写入需明确确认备份。修复已有员工的脚本需指定账号并确认，不自动移动历史任务。
 
 ```sh
 python scripts/start_seed_platform.py --prepare-demo
@@ -90,6 +90,10 @@ python scripts/start_seed_platform.py
 ```
 
 打开 [企业工作台](http://127.0.0.1:45173/index)。地址仅在运行项目的电脑上可用。使用初始化时设置的管理员密码和实际租户名称登录；由授权调度员配置部门流转规则。日志位于 runtime/launcher-*.log，Ctrl+C 停止本次启动的应用。启动器不自动安装依赖、下载模型或迁移数据库。需要本地文件存储时，审核后执行 `python scripts/start_backend.py --configure-storage-only`。
+
+## 已有环境更新
+
+先备份本地修改及数据库，停止应用；确认工作区干净后执行 `git switch main` 和 `git pull --ff-only origin main`。重新构建后端并按锁文件更新前端依赖。先运行 `python scripts/start_seed_platform.py --check`，再启动应用。已有业务数据不要重新 bootstrap；如迁移检查不通过，先审阅迁移计划，不自动执行写入。
 
 ## 验收与限制
 
