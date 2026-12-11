@@ -2,7 +2,7 @@ const labels: Record<string,string> = {
  DRAFT:'草稿', ACTIVE:'已启用', AVAILABLE:'可用', PARTIAL:'部分完成',
  APPROVED:'已审核通过', PENDING_REVIEW:'待审核', RETURNED:'已退回',
  COMPLETED:'已完成', CLOSED:'已关闭', PASS:'合格', FAIL:'不合格',
- CLAIMED:'已领取', CANCELLED:'已取消', CONSUMED:'已耗尽', INACTIVE:'已停用'
+ OPEN:'待处理', DONE:'已完成', HANDLED:'已处置', CLAIMED:'已领取', CANCELLED:'已取消', CONSUMED:'已耗尽', INACTIVE:'已停用'
 }
 export function displayBusinessValue(key:string,value:unknown):string {
  if(value===null||value===undefined||value==='')return '—'
