@@ -31,6 +31,7 @@
           <el-tag v-if="activeLinks[item.id] === 'done'" type="success">已完成</el-tag>
           <el-tag v-if="activeLinks[item.id] === 'unavailable'" type="info">当前不可办理</el-tag>
           <el-button v-if="approvalPlan(item)" :disabled="busy" type="primary" @click="openApproval(item)">查看生产计划</el-button>
+          <el-button v-if="approvalPlan(item)" :disabled="busy" type="primary" @click="openApproval(item)">查看生产计划</el-button>
           <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
         </div>
       </div>
@@ -173,6 +174,24 @@ function taskLink(item: Notify.NotifyMessageVO): { taskId: string; scope: TaskSc
   if (typeof data.taskId !== 'string' || !/^[1-9]\d{0,18}$/.test(data.taskId)) return
   if (data.scope !== 'mine' && data.scope !== 'available') return
   return { taskId: data.taskId, scope: data.scope }
+}
+function approvalPlan(item: Notify.NotifyMessageVO): string | undefined {
+  if (!seedProductEnabled || !seedRouteAllowed('/seed/production', user.getRoles) || item.templateCode !== 'seed_approval_notice') return
+  let params: unknown = item.templateParams
+  if (typeof params === 'string') {
+    try { params = JSON.parse(params) } catch { return }
+  }
+  if (!params || typeof params !== 'object') return
+  const id = (params as Record<string, unknown>).planId
+  if (typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id)) return id
+}
+async function openApproval(item: Notify.NotifyMessageVO) {
+  const planId = approvalPlan(item)
+  if (!planId || busy.value) return
+  const version = session
+  if (!item.readStatus) await markOne(item.id)
+  if (version !== session || !approvalPlan(item)) return
+  void router.push({ path: '/seed/production', query: { planId } })
 }
 async function openNoticeTask(item: Notify.NotifyMessageVO) {
   const query = taskLink(item)
