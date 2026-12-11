@@ -78,14 +78,15 @@ def validate_draft(skill, fields):
         rows = fields.get("records", [])
         if not isinstance(rows, list) or len(rows) > 50:
             raise ValueError("INVALID_RECORDS")
-        clean_rows, missing = [], []
+        clean_rows, missing, issues = [], [], []
+        seen = set()
         for i, row in enumerate(rows):
             if not isinstance(row, dict) or set(row) - {"recordType", "occurredAt", "description"}:
                 raise ValueError("INVALID_RECORD")
             clean_row = {}
             for k, limit in (("recordType", 32), ("occurredAt", 19), ("description", 4000)):
                 v = row.get(k)
-                if v is None or v == "":
+                if v is None or (isinstance(v, str) and not v.strip()):
                     missing.append(f"第{i+1}条:{k}")
                     continue
                 if not isinstance(v, str) or len(v) > limit:
@@ -100,9 +101,19 @@ def validate_draft(skill, fields):
                     except ValueError:
                         missing.append(f"第{i+1}条:occurredAt")
                         continue
-                clean_row[k] = v
+                clean_row[k] = v.strip()
+            if len(clean_row) == 3:
+                signature = tuple(re.sub(r'\s+', '', clean_row[k]) for k in ('recordType', 'occurredAt', 'description'))
+                if signature in seen:
+                    issues.append(f'第{i+1}条与前文完全重复，已去重')
+                    continue
+                seen.add(signature)
+            for previous in clean_rows:
+                if clean_row.get('occurredAt') and clean_row.get('occurredAt') == previous.get('occurredAt'):
+                    issues.append(f'第{i+1}条与前文发生时间相同，请核实是否重复活动')
+                    break
             clean_rows.append(clean_row)
-        return {"skill": skill, "fields": {"records": clean_rows}, "missing": missing or ([] if rows else ["records"]), "issues": [], "requiresHumanConfirmation": True}
+        return {"skill": skill, "fields": {"records": clean_rows}, "missing": missing or ([] if rows else ["records"]), "issues": issues, "requiresHumanConfirmation": True}
     clean = {}
     for name, value in fields.items():
         if value is None or value == "":
