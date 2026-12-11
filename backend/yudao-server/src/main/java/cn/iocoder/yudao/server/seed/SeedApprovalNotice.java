@@ -26,6 +26,10 @@ public class SeedApprovalNotice {
         if(!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Approval notice requires transaction");
         jdbc.update("INSERT INTO seed_approval_notice_outbox(tenant_id,event_id,dept_id,recipient_id,plan_id,revision,decision) VALUES(?,?,?,?,?,?,?)",tenant,event,dept,recipient,plan,revision,decision);
     }
+    public void enqueueReport(long tenant,long event,long dept,long recipient,long report,int revision,String decision) {
+        if(!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Approval notice requires transaction");
+        jdbc.update("INSERT INTO seed_approval_notice_outbox(tenant_id,event_id,dept_id,recipient_id,plan_id,revision,decision,biz_type) VALUES(?,?,?,?,?,?,?,'report')",tenant,event,dept,recipient,report,revision,decision);
+    }
     @Scheduled(fixedDelay=30000,initialDelay=30000)
     public void retryPending() {
         var rows=jdbc.queryForList("SELECT tenant_id,event_id FROM seed_approval_notice_outbox WHERE status='PENDING' AND next_attempt_at<=CURRENT_TIMESTAMP(3) ORDER BY next_attempt_at LIMIT 50");
@@ -45,12 +49,13 @@ public class SeedApprovalNotice {
         if(rows.isEmpty()) return;
         var row=rows.get(0);
         long recipient=((Number)row.get("recipient_id")).longValue(),dept=((Number)row.get("dept_id")).longValue();
-        boolean eligible=access.eligible(recipient,tenant,dept,"seed_production_operator","plan:submit");
+        boolean report="report".equals(row.get("biz_type"));
+        boolean eligible=access.eligible(recipient,tenant,dept,report?"seed_quality_operator":"seed_production_operator",report?"report:submit":"plan:submit");
         if(eligible) {
             Long templateId=jdbc.queryForObject("SELECT id FROM system_notify_template WHERE code='seed_approval_notice' AND status=0 AND deleted=0",Long.class);
             var template=new NotifyTemplateDO().setId(templateId).setCode("seed_approval_notice").setType(1).setNickname("审批结果");
-            String result="approve".equals(row.get("decision"))?"审批通过":"审批退回";
-            messages.createNotifyMessage(recipient,UserTypeEnum.ADMIN.getValue(),template,"【生产计划"+result+"】提交版本 "+row.get("revision")+"，请在生产管理中查看审批记录。",Map.of("planId",String.valueOf(row.get("plan_id")),"revision",String.valueOf(row.get("revision")),"eventKey",Long.toString(event)));
+            String result=switch(String.valueOf(row.get("decision"))) {case "approve" -> report?"审核通过，批次放行":"审批通过";case "reject" -> "审核拒绝，批次隔离";default -> report?"审核退回，需重新检验":"审批退回";};
+            messages.createNotifyMessage(recipient,UserTypeEnum.ADMIN.getValue(),template,"【"+(report?"质量报告":"生产计划")+result+"】提交版本 "+row.get("revision")+"，请在"+(report?"质量管理":"生产管理")+"中查看审批记录。",Map.of(report?"reportId":"planId",String.valueOf(row.get("plan_id")),"revision",String.valueOf(row.get("revision")),"eventKey",Long.toString(event)));
         }
         jdbc.update("UPDATE seed_approval_notice_outbox SET status=?,attempts=attempts+1 WHERE tenant_id=? AND event_id=?",eligible?"SENT":"EXPIRED",tenant,event);
     }

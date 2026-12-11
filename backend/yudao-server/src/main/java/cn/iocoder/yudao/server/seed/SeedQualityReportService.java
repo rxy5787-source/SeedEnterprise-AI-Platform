@@ -16,8 +16,9 @@ public class SeedQualityReportService {
     private final SeedWorkflow workflow;
     private final SeedTaskRouting routing;
     private final ObjectMapper json;
-    public SeedQualityReportService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,SeedTaskRouting routing,ObjectMapper json){
-        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.routing=routing;this.json=json;
+    private final SeedApprovalNotice approvalNotices;
+    public SeedQualityReportService(JdbcTemplate jdbc,SeedAccess access,SeedIdempotency idem,SeedWorkflow workflow,SeedTaskRouting routing,ObjectMapper json,SeedApprovalNotice approvalNotices){
+        this.jdbc=jdbc;this.access=access;this.idem=idem;this.workflow=workflow;this.routing=routing;this.json=json;this.approvalNotices=approvalNotices;
     }
     public record Measurement(long standardItemId,String value,String unit){}
     public record Report(int expectedVersion,long taskId,int taskVersion,long standardId,String reportNo,String sampleNo,LocalDateTime testedAt,List<Measurement> items,long reviewerDeptId,String draftExecutionId){}
@@ -148,7 +149,8 @@ public class SeedQualityReportService {
             if(n!=1) throw new IllegalArgumentException("VERSION_CONFLICT");
             jdbc.update("UPDATE seed_processing_batch SET status=?,version=version+1,updater=? WHERE tenant_id=? AND id=?",batchNext,Long.toString(a.userId()),a.tenantId(),batchId);
             workflow.finish("report:review",b.taskId(),b.taskVersion(),"report",id);
-            workflow.history("report:review",a.deptId(),"report",id,b.decision(),"PENDING_REVIEW",next,b.reason());
+            long approvalEvent=workflow.history("report:review",a.deptId(),"report",id,b.decision(),"PENDING_REVIEW",next,b.reason());
+            approvalNotices.enqueueReport(a.tenantId(),approvalEvent,((Number)report.get("dept_id")).longValue(),tester,id,((Number)report.get("revision")).intValue(),b.decision());
             long event=workflow.history("report:review",((Number)batch.get("dept_id")).longValue(),"processing_batch",batchId,b.decision(),"PENDING_REVIEW",batchNext,b.reason());
             if("return".equals(b.decision())){
                 workflow.enqueue("report:review",event,"processing_batch",batchId,action,role,dept);
