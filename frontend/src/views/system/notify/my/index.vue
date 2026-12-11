@@ -1,233 +1,147 @@
 <template>
   <ContentWrap>
     <h2 class="text-xl font-semibold">消息中心</h2>
-    <p class="text-gray-500">查看个人通知与消息，未读 {{ unreadCount }} 条</p>
-  </ContentWrap>
-
-  <ContentWrap>
-    <!-- 搜索工作栏 -->
-    <el-form
-      class="-mb-15px"
-      :model="queryParams"
-      ref="queryFormRef"
-      :inline="true"
-      label-width="68px"
-    >
-      <el-form-item label="是否已读" prop="readStatus">
-        <el-select
-          v-model="queryParams.readStatus"
-          placeholder="请选择状态"
-          clearable
-          class="!w-240px"
-        >
-          <el-option
-            v-for="dict in getBoolDictOptions(DICT_TYPE.INFRA_BOOLEAN_STRING)"
-            :key="String(dict.value)"
-            :label="dict.label"
-            :value="dict.value"
-          />
+    <p class="text-gray-500">个人通知与业务待办 · 未读消息 {{ unreadCount }} 条</p>
+    <el-tabs v-model="tab">
+      <el-tab-pane label="个人消息" name="messages" />
+      <el-tab-pane v-if="canTasks" label="业务待办提醒" name="tasks" />
+    </el-tabs>
+    <template v-if="tab === 'messages'">
+      <div class="flex flex-wrap gap-2 mb-4">
+        <el-select v-model="filter" class="!w-140px" @change="reload">
+          <el-option label="全部消息" value="all" />
+          <el-option label="未读消息" value="unread" />
+          <el-option label="已读消息" value="read" />
         </el-select>
-      </el-form-item>
-      <el-form-item label="发送时间" prop="createTime">
-        <el-date-picker
-          v-model="queryParams.createTime"
-          value-format="YYYY-MM-DD HH:mm:ss"
-          type="daterange"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          :default-time="[new Date('1 00:00:00'), new Date('1 23:59:59')]"
-          class="!w-240px"
-        />
-      </el-form-item>
-      <el-form-item>
-        <el-button @click="handleQuery"><Icon icon="ep:search" class="mr-5px" /> 搜索</el-button>
-        <el-button @click="resetQuery"><Icon icon="ep:refresh" class="mr-5px" /> 重置</el-button>
-        <el-button @click="handleUpdateList">
-          <Icon icon="ep:reading" class="mr-5px" /> 标记已读
-        </el-button>
-        <el-button @click="handleUpdateAll">
-          <Icon icon="ep:reading" class="mr-5px" /> 全部已读
-        </el-button>
-      </el-form-item>
-    </el-form>
+        <el-button :disabled="loading || busy" @click="reload">刷新</el-button>
+        <el-button :disabled="busy" @click="markAll">全部已读</el-button>
+      </div>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <div v-loading="loading">
+        <el-empty v-if="!loading && !error && !list.length" description="暂无消息" />
+        <div v-for="item in list" :key="item.id" class="border rounded-lg p-4 mb-3">
+          <div class="flex items-center gap-2">
+            <Icon icon="ep:message" />
+            <strong>{{ item.templateNickname || '系统通知' }}</strong>
+            <el-tag v-if="!item.readStatus" type="danger" size="small">未读</el-tag>
+            <span class="ml-auto text-gray-500 text-sm">{{ formatDate(item.createTime) }}</span>
+          </div>
+          <p class="whitespace-pre-wrap break-words">{{ item.templateContent }}</p>
+          <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
+        </div>
+      </div>
+      <Pagination :total="total" v-model:page="pageNo" v-model:limit="pageSize" @pagination="loadMessages" />
+    </template>
+    <template v-else-if="canTasks">
+      <p class="text-gray-500">实时业务待办，阅读通知不会完成任务。</p>
+      <el-radio-group v-model="scope" @change="loadTasks(false)">
+        <el-radio-button value="mine">我的待办</el-radio-button>
+        <el-radio-button value="available">可领取任务</el-radio-button>
+      </el-radio-group>
+      <el-button class="ml-2" :disabled="taskLoading" @click="loadTasks(false)">刷新</el-button>
+      <el-alert v-if="taskError" :title="taskError" type="error" :closable="false" class="mt-3" />
+      <div v-loading="taskLoading" class="mt-4">
+        <el-empty v-if="!taskLoading && !taskError && !tasks.length" description="暂无待办任务" />
+        <div v-for="task in tasks" :key="task.id" class="border rounded-lg p-4 mb-3">
+          <div class="flex items-center gap-2">
+            <Icon icon="ep:clipboard" />
+            <strong>{{ labels[task.action] || task.action }}提醒</strong>
+            <el-tag size="small">{{ task.status === 'OPEN' ? '待领取' : '处理中' }}</el-tag>
+          </div>
+          <p>您有一项{{ labels[task.action] || '业务' }}任务，请及时处理。</p>
+          <p class="text-gray-500 text-sm">任务编号：{{ task.id }} · {{ formatDate(task.create_time) }}</p>
+          <el-button type="primary" @click="openTask(task)">{{ task.status === 'OPEN' ? '查看并领取' : '立即处理' }}</el-button>
+        </div>
+      </div>
+      <el-button v-if="cursor" :disabled="taskLoading" @click="loadTasks(true)">加载更多</el-button>
+    </template>
   </ContentWrap>
-
-  <!-- 列表 -->
-  <ContentWrap>
-    <el-table
-      v-loading="loading"
-      :data="list"
-      ref="tableRef"
-      row-key="id"
-      @selection-change="handleSelectionChange"
-    >
-      <el-table-column type="selection" :selectable="selectable" :reserve-selection="true" />
-      <el-table-column label="发送人" align="center" prop="templateNickname" width="180" />
-      <el-table-column
-        label="发送时间"
-        align="center"
-        prop="createTime"
-        width="200"
-        :formatter="dateFormatter"
-      />
-      <el-table-column label="类型" align="center" prop="templateType" width="180">
-        <template #default="scope">
-          <dict-tag :type="DICT_TYPE.SYSTEM_NOTIFY_TEMPLATE_TYPE" :value="scope.row.templateType" />
-        </template>
-      </el-table-column>
-      <el-table-column
-        label="消息内容"
-        align="center"
-        prop="templateContent"
-        show-overflow-tooltip
-      />
-      <el-table-column label="是否已读" align="center" prop="readStatus" width="160">
-        <template #default="scope">
-          <dict-tag :type="DICT_TYPE.INFRA_BOOLEAN_STRING" :value="scope.row.readStatus" />
-        </template>
-      </el-table-column>
-      <el-table-column
-        label="阅读时间"
-        align="center"
-        prop="readTime"
-        width="200"
-        :formatter="dateFormatter"
-      />
-      <el-table-column label="操作" align="center" width="160">
-        <template #default="scope">
-          <el-button
-            link
-            :type="scope.row.readStatus ? 'primary' : 'warning'"
-            @click="openDetail(scope.row)"
-          >
-            {{ scope.row.readStatus ? '详情' : '已读' }}
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <!-- 分页 -->
-    <Pagination
-      :total="total"
-      v-model:page="queryParams.pageNo"
-      v-model:limit="queryParams.pageSize"
-      @pagination="getList"
-    />
-  </ContentWrap>
-
-  <!-- 表单弹窗：详情 -->
-  <MyNotifyMessageDetail ref="detailRef" />
 </template>
 
-<script lang="ts" setup>
-import { DICT_TYPE, getBoolDictOptions } from '@/utils/dict'
-import { dateFormatter } from '@/utils/formatTime'
-import * as NotifyMessageApi from '@/api/system/notify/message'
-import MyNotifyMessageDetail from './MyNotifyMessageDetail.vue'
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
+import { useUserStore } from '@/store/modules/user'
+import { seedProductEnabled, seedRouteAllowed } from '@/router/seedProduct'
+import * as Notify from '@/api/system/notify/message'
+import { taskPage, type SeedTask, type TaskScope } from '@/api/seed/business'
 
 defineOptions({ name: 'SystemMyNotify' })
-
-const message = useMessage() // 消息
-
-const unreadCount = ref(0)
-const refreshCount = async () => {
-  try { unreadCount.value = Number(await NotifyMessageApi.getUnreadNotifyMessageCount()) || 0 } catch { /* list remains usable */ }
+const user = useUserStore()
+const router = useRouter()
+const canTasks = computed(() => seedProductEnabled && seedRouteAllowed('/seed/tasks', user.getRoles))
+const tab = ref('messages')
+const filter = ref('all')
+const pageNo = ref(1), pageSize = ref(10), total = ref(0), unreadCount = ref(0)
+const list = ref<Notify.NotifyMessageVO[]>([])
+const loading = ref(false), busy = ref(false), error = ref('')
+const scope = ref<TaskScope>('mine')
+const tasks = ref<SeedTask[]>([]), cursor = ref<string | null>(null)
+const taskLoading = ref(false), taskError = ref('')
+let generation = 0, taskGeneration = 0, session = 0
+const labels: Record<string, string> = {
+  'plan:review': '生产计划审批', 'harvest:complete': '收获登记', 'processing:complete': '加工登记',
+  'report:submit': '质量检验', 'report:review': '质量审核', 'exception:handle': '异常处置',
+  'exception:decide': '处置决策', 'receipt:confirm': '仓储入库'
 }
-const notifyRead = () => {
-  window.dispatchEvent(new Event('seed-notify-read'))
-  void refreshCount()
+function formatDate(value: unknown) {
+  if (!value) return ''
+  const date = new Date(/^\d{13}$/.test(String(value)) ? Number(value) : String(value))
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false })
 }
-const loading = ref(true) // 列表的加载中
-const total = ref(0) // 列表的总页数
-const list = ref<NotifyMessageApi.NotifyMessageVO[]>([]) // 列表的数据
-const queryParams = reactive({
-  pageNo: 1,
-  pageSize: 10,
-  readStatus: undefined,
-  createTime: []
-})
-const queryFormRef = ref() // 搜索的表单
-const tableRef = ref() // 表格的 Ref
-const selectedIds = ref<number[]>([]) // 表格的选中 ID 数组
-
-/** 查询列表 */
-const getList = async () => {
-  loading.value = true
+async function loadMessages() {
+  const version = ++generation
+  loading.value = true; error.value = ''
   try {
-    const data = await NotifyMessageApi.getMyNotifyMessagePage(queryParams)
-    list.value = data.list
-    total.value = data.total
-  } finally {
-    loading.value = false
-  }
+    const result = await Notify.getMyNotifyMessagePage({ pageNo: pageNo.value, pageSize: pageSize.value,
+      ...(filter.value === 'all' ? {} : { readStatus: filter.value === 'read' }) })
+    if (version !== generation) return
+    list.value = result.list; total.value = result.total
+    const count = await Notify.getUnreadNotifyMessageCount()
+    if (version === generation) unreadCount.value = Number(count) || 0
+  } catch { if (version === generation) error.value = '消息查询失败，请刷新重试。' }
+  finally { if (version === generation) loading.value = false }
 }
-
-/** 搜索按钮操作 */
-const handleQuery = () => {
-  queryParams.pageNo = 1
-  getList()
+function reload() { pageNo.value = 1; void loadMessages() }
+async function mark(ids?: number[]) {
+  if (busy.value) return
+  const version = session
+  busy.value = true
+  try {
+    if (ids) await Notify.updateNotifyMessageRead(ids)
+    else await Notify.updateAllNotifyMessageRead()
+    if (version !== session) return
+    window.dispatchEvent(new Event('seed-notify-read'))
+    reload()
+  } catch { if (version === session) error.value = '标记已读失败，请重试。' }
+  finally { if (version === session) busy.value = false }
 }
-
-/** 重置按钮操作 */
-const resetQuery = () => {
-  queryFormRef.value.resetFields()
-  tableRef.value.clearSelection()
-  handleQuery()
+const markOne = (id: number) => mark([id])
+const markAll = () => mark()
+async function loadTasks(append = false) {
+  if (!canTasks.value) return
+  const version = ++taskGeneration
+  if (!append) { tasks.value = []; cursor.value = null }
+  taskLoading.value = true; taskError.value = ''
+  try {
+    const result = await taskPage(scope.value, append ? cursor.value || undefined : undefined)
+    if (version !== taskGeneration || !canTasks.value) return
+    tasks.value = append ? [...tasks.value, ...result.items] : result.items
+    cursor.value = result.nextCursor
+  } catch { if (version === taskGeneration) taskError.value = '待办查询失败，请刷新重试。' }
+  finally { if (version === taskGeneration) taskLoading.value = false }
 }
-
-/** 详情操作 */
-const detailRef = ref()
-const openDetail = (data: NotifyMessageApi.NotifyMessageVO) => {
-  if (!data.readStatus) {
-    handleReadOne(data.id)
-  }
-  detailRef.value.open(data)
+function openTask(task: SeedTask) {
+  if (!canTasks.value || !tasks.value.some(t => t.id === task.id)) return
+  void router.push({ path: '/seed/tasks', query: { taskId: task.id, scope: scope.value } })
 }
-
-/** 标记一条站内信已读 */
-const handleReadOne = async (id) => {
-  await NotifyMessageApi.updateNotifyMessageRead([id])
-  notifyRead()
-  await getList()
-}
-
-/** 标记全部站内信已读 **/
-const handleUpdateAll = async () => {
-  await NotifyMessageApi.updateAllNotifyMessageRead()
-  notifyRead()
-  message.success('全部已读成功！')
-  tableRef.value.clearSelection()
-  await getList()
-}
-
-/** 标记一些站内信已读 **/
-const handleUpdateList = async () => {
-  if (selectedIds.value.length === 0) {
-    return
-  }
-  await NotifyMessageApi.updateNotifyMessageRead(selectedIds.value)
-  notifyRead()
-  message.success('批量已读成功！')
-  tableRef.value.clearSelection()
-  await getList()
-}
-
-/** 某一行，是否允许选中 */
-const selectable = (row) => {
-  return !row.readStatus
-}
-
-/** 当表格选择项发生变化时会触发该事件  */
-const handleSelectionChange = (array: NotifyMessageApi.NotifyMessageVO[]) => {
-  selectedIds.value = []
-  if (!array) {
-    return
-  }
-  array.forEach((row) => selectedIds.value.push(row.id))
-}
-
-/** 初始化 **/
-onMounted(() => {
-  getList()
-  void refreshCount()
+watch(tab, value => { if (value === 'tasks') void loadTasks(); else reload() })
+watch(() => [user.user.id, canTasks.value], () => {
+  ++session; ++generation; ++taskGeneration
+  list.value = []; tasks.value = []; unreadCount.value = 0; total.value = 0; cursor.value = null
+  busy.value = false; loading.value = false; taskLoading.value = false; tab.value = 'messages'
+  if (user.user.id) reload()
 })
+onMounted(reload)
+onBeforeUnmount(() => { ++session; ++generation; ++taskGeneration })
 </script>
