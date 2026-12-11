@@ -94,15 +94,16 @@ import request from '@/config/axios'
 import SeedPanel from './components/SeedPanel.vue'
 import SeedMetric from './components/SeedMetric.vue'
 const data=ref<Record<string,number|null>>(),busy=ref(false),error=ref('')
+function diagnostic(label:string,e:unknown){const detail=e instanceof Error?e.message:typeof e==='string'?e:'未知错误';return label+'读取失败：'+detail+'。当前统计不可用，不代表零样本。'}
 function n(k:string){return Number(data.value?.[k]??0)}
 function rate(a:number,b:number){return b>0?(100*a/b).toFixed(1)+'%':'暂无数据'}
-async function load(){if(busy.value)return;busy.value=true;error.value='';data.value=undefined;try{const r=await request.get<{totals:Record<string,number|null>}>({url:'/seed/evaluation'});data.value=r.totals}catch{error.value='质检统计不可用，请检查权限及V003迁移。'}finally{busy.value=false}}
+async function load(){if(busy.value)return;busy.value=true;error.value='';data.value=undefined;try{const r=await request.get<{totals:Record<string,number|null>}>({silent:true,url:'/seed/evaluation'});data.value=r.totals}catch(e){error.value=diagnostic('质检统计',e)}finally{busy.value=false}}
 const names:Record<string,string>={production:'生产计划',processing:'加工登记',field_records:'田间记录',inspection:'质检填表',receipt:'仓储入库'}
 const skills=ref<Record<string,unknown>[]>([]),skillBusy=ref(false),skillError=ref('')
-async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skillError.value='';skills.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/skills'});skills.value=r.rows}catch{skillError.value='Skill统计不可用，请检查权限及V004及V005迁移。'}finally{skillBusy.value=false}}
+async function loadSkills(){if(skillBusy.value)return;skillBusy.value=true;skillError.value='';skills.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({silent:true,url:'/seed/evaluation/skills'});skills.value=r.rows}catch(e){skillError.value=diagnostic('Skill统计',e)}finally{skillBusy.value=false}}
 const timingNames:Record<string,string>={receipt:'仓储入库',production:'新建生产计划',processing:'加工登记',harvest:'收获及田间记录',inspection:'质量检测'}
 const timings=ref<Record<string,unknown>[]>([]),timingBusy=ref(false),timingError=ref('')
-async function loadTiming(){if(timingBusy.value)return;timingBusy.value=true;timingError.value='';timings.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({url:'/seed/evaluation/timing'});timings.value=r.rows}catch{timingError.value='耗时统计不可用，请检查V006至V009迁移。'}finally{timingBusy.value=false}}
+async function loadTiming(){if(timingBusy.value)return;timingBusy.value=true;timingError.value='';timings.value=[];try{const r=await request.get<{rows:Record<string,unknown>[]}>({silent:true,url:'/seed/evaluation/timing'});timings.value=r.rows}catch(e){timingError.value=diagnostic('耗时统计',e)}finally{timingBusy.value=false}}
 type FieldCount={skill:string;field_name:string;verdict:string;sample_count:number}
 type FieldRow={skill:string;field:string;correct:number;incorrect:number;unsure:number}
 const fieldRows=ref<FieldRow[]>([]),fieldBusy=ref(false),fieldError=ref('')
@@ -110,7 +111,7 @@ async function loadFields(){
  if(fieldBusy.value)return
  fieldBusy.value=true;fieldError.value='';fieldRows.value=[]
  try{
-  const rows=await request.get<FieldCount[]>({url:'/seed/assistant/snapshots/field-metrics'})
+  const rows=await request.get<FieldCount[]>({silent:true,url:'/seed/assistant/snapshots/field-metrics'})
   const groups=new Map<string,FieldRow>()
   for(const r of rows){
    const key=JSON.stringify([r.skill,r.field_name])
@@ -122,7 +123,7 @@ async function loadFields(){
    groups.set(key,row)
   }
   fieldRows.value=[...groups.values()].sort((a,b)=>b.incorrect-a.incorrect||a.skill.localeCompare(b.skill)||a.field.localeCompare(b.field))
- }catch{fieldError.value='字段评价暂不可用，请检查权限及V017迁移。'}
+ }catch(e){fieldError.value=diagnostic('字段评价',e)}
  finally{fieldBusy.value=false}
 }
 const assistantBusy=ref(false),assistantError=ref('')
@@ -133,14 +134,14 @@ async function loadAssistant(){
  assistantBusy.value=true;assistantError.value='';runtimeRows.value=[];knowledgeRows.value=[];routeSummary.value=undefined
  try{
   const results=await Promise.allSettled([
-   request.get<Record<string,unknown>[]>({url:'/seed/assistant/metrics'}),
-   request.get<{feedbackCount:number;matchedCount:number;correctedCount:number;clarifiedCount:number}>({url:'/seed/assistant/route-metrics'}),
-   request.get<Record<string,unknown>[]>({url:'/seed/assistant/knowledge-metrics'})
+   request.get<Record<string,unknown>[]>({silent:true,url:'/seed/assistant/metrics'}),
+   request.get<{feedbackCount:number;matchedCount:number;correctedCount:number;clarifiedCount:number}>({silent:true,url:'/seed/assistant/route-metrics'}),
+   request.get<Record<string,unknown>[]>({silent:true,url:'/seed/assistant/knowledge-metrics'})
   ] as const)
   if(results[0].status==='fulfilled')runtimeRows.value=results[0].value
   if(results[1].status==='fulfilled')routeSummary.value=results[1].value
   if(results[2].status==='fulfilled')knowledgeRows.value=results[2].value
-  if(results.some(r=>r.status==='rejected'))assistantError.value='部分助手统计不可用，请检查权限及V010、V013、V014迁移。'
+  assistantError.value=results.flatMap((r,i)=>r.status==='rejected'?[diagnostic(['运行统计','意图统计','知识统计'][i],r.reason)]:[]).join('；')
  }finally{assistantBusy.value=false}
 }
 type OutcomeScene={skill:string;samples:number;truncated:boolean;invalidSamples:number;fields:Record<string,Record<string,number>>}
@@ -150,8 +151,8 @@ function outcomeRows(scene:OutcomeScene){return Object.entries(scene.fields).map
 async function loadOutcomes(){
  if(outcomeBusy.value)return
  outcomeBusy.value=true;outcomeError.value='';outcomes.value=[]
- try{outcomes.value=await request.get<OutcomeScene[]>({url:'/seed/assistant/outcomes/metrics'})}
- catch{outcomeError.value='业务结果统计不可用，请检查V018至V022迁移及权限。'}
+ try{outcomes.value=await request.get<OutcomeScene[]>({silent:true,url:'/seed/assistant/outcomes/metrics'})}
+ catch(e){outcomeError.value=diagnostic('业务结果统计',e)}
  finally{outcomeBusy.value=false}
 }
 onMounted(()=>{void load();void loadSkills();void loadTiming();void loadFields();void loadAssistant();void loadOutcomes()})
