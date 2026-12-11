@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 KNOWLEDGE_WRITERS = frozenset({"super_admin", "seed_knowledge_admin", "seed_technical_admin"})
 ASSISTANTS = {
     "research": ("研发资料助手", "提取品种、批次及研发记录中的明确事实"),
+    "production": ("生产资料助手", "查询生产计划、田间管理、收获及加工资料中的明确事实，不编造业务记录或替代审批"),
     "quality": ("质量资料助手", "查询检测、留样及质量记录，不替代质量审批"),
     "operations": ("经营培训助手", "查询制度、产品资料及培训信息，不编造经营数据")
 }
@@ -341,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         connection.execute("INSERT INTO library_share(library_id,scope,dept_id) VALUES(?,?,?) ON CONFLICT(library_id) DO UPDATE SET scope=excluded.scope,dept_id=excluded.dept_id",(library,scope,dept))
                 return {"scope":scope,"dept_id":dept}
-            assistant = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/assistants/(research|quality|operations)", url.path)
+            assistant = re.fullmatch(r"/d0-rag-api/libraries/([1-9]\d{0,17})/assistants/(research|production|quality|operations)", url.path)
             if assistant:
                 if self.command != "POST":
                     raise Problem(405, "请求方法不支持")
