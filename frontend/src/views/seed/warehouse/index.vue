@@ -79,17 +79,19 @@ let openedAt=0,usedAI=false
 const usageId=ref('')
 const assistantExecutionId=ref(''),assistantTaskId=ref('')
 let applied:Record<string,string>={}
+let beforeDraft:Partial<{warehouseId:string;receiptNo:string;qty:string}>={}
+function restoreDraft(){receipt.value={...receipt.value,...beforeDraft};beforeDraft={}}
 async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
  if(!usageId.value)return
  const fields=Object.keys(applied),id=usageId.value
  await request.post({url:'/seed/skill-executions/'+id+'/usage',data:{decision,appliedFields:decision==='CONFIRMED'?fields.length:0,modifiedFields:decision==='CONFIRMED'?fields.filter(k=>String(receipt.value[k as keyof typeof receipt.value])!==applied[k]).length:0}})
  usageId.value='';applied={}
 }
-async function discardDraft(){try{await recordUsage('DISCARDED');assistantExecutionId.value='';assistantTaskId.value='';aiApplied.value=false;aiConfirmed.value=false;receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='已放弃草稿，请手动填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+async function discardDraft(){try{await recordUsage('DISCARDED');assistantExecutionId.value='';assistantTaskId.value='';aiApplied.value=false;aiConfirmed.value=false;restoreDraft();aiNotice.value='已放弃草稿，恢复原填写内容。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 watch(receipt,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(()=>receipt.value.taskId,()=>{if(visible.value&&mode.value==='receipt'&&(aiApplied.value||aiLoading.value||usageId.value||assistantExecutionId.value)){resetAI();receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='任务已切换，请重新填写或生成草稿。'}})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
-function resetAI(){assistantExecutionId.value='';assistantTaskId.value='';usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
+function resetAI(){beforeDraft={};assistantExecutionId.value='';assistantTaskId.value='';usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generateReceipt(){
  if(saving.value||aiLoading.value||!source.value||!receipt.value.taskId||mode.value!=='receipt')return
  const token=++aiToken,initial=JSON.stringify(receipt.value)
@@ -105,12 +107,12 @@ async function generateReceipt(){
 function applyDraft(draft:AssistantDraft){
  assistantExecutionId.value='';assistantTaskId.value='';
   const notes:string[]=[];usageId.value=draft.executionId;applied={}
-  for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim()){receipt.value[k]=v;applied[k]=v}}
+  for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim()){if(!(k in beforeDraft))beforeDraft[k]=receipt.value[k];receipt.value[k]=v;applied[k]=v}}
   const name=draft.fields?.warehouseName
   if(typeof name==='string'&&name.trim()){
    const matches=warehouses.value.filter(w=>String(w.name)===name.trim()||String(w.code)===name.trim())
-   if(matches.length===1){receipt.value.warehouseId=String(matches[0].id);applied.warehouseId=receipt.value.warehouseId}
-   else{receipt.value.warehouseId='';notes.push('仓库未唯一匹配，请手动选择')}
+   if(matches.length===1){if(!('warehouseId' in beforeDraft))beforeDraft.warehouseId=receipt.value.warehouseId;receipt.value.warehouseId=String(matches[0].id);applied.warehouseId=receipt.value.warehouseId}
+   else{notes.push('仓库未唯一匹配，请手动选择')}
   }else notes.push('请核实目标仓库')
   const q=grams(receipt.value.qty),remaining=grams(String(source.value?.remaining_qty))
   if(q===null||remaining===null||q<=BigInt(0)||q>remaining)notes.push('入库数量无效或超过剩余可入库量')
