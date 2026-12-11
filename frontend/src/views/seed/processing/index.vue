@@ -174,6 +174,6 @@ async function save(){
  finally{saving.value=false}
 }
 const route=useRoute()
-onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(route.query.assistant!=='1'||typeof id!=='string'||typeof task!=='string')return;const draft=takeDraft('processing',id,task);if(!draft)return;await open({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){taskId.value=task;await import('vue').then(v=>v.nextTick());applyDraft(draft)}else ElMessage.warning('原任务不可用，未填入AI草稿')})
+onMounted(async()=>{reload();const id=route.query.bizId,task=route.query.taskId;if(typeof id!=='string'||typeof task!=='string'||!/^\d+$/.test(id)||!/^\d+$/.test(task))return;const draft=route.query.assistant==='1'?takeDraft('processing',id,task):undefined;await open({id});if(visible.value&&String(source.value?.id)===id&&tasks.value.some(t=>t.id===task)){taskId.value=task;await import('vue').then(v=>v.nextTick());if(draft)applyDraft(draft)}else {visible.value=false;ElMessage.warning('指定任务不可用，请核对待办状态')}})
 onBeforeUnmount(()=>{generation++;opening++;aiGeneration++})
 </script>
