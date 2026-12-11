@@ -40,6 +40,7 @@
         </el-descriptions-item>
       </el-descriptions>
       <el-button v-if="activeTask && activeTask.status==='OPEN' && !detailLoading && !detailError" type="primary" :disabled="busy!==''" @click="claim(activeTask)">领取并办理</el-button>
+      <el-button v-if="activeTask && activeTask.status==='CLAIMED' && ['processing:complete','receipt:confirm'].includes(activeTask.action) && !detailLoading && !detailError" type="primary" @click="openBusinessForm(activeTask)">进入业务表单（支持AI填表）</el-button>
       <InspectionForm v-if="activeTask && activeTask.action==='report:submit' && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
       <TaskAction v-if="activeTask && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
     </el-drawer>
@@ -50,7 +51,8 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 const user=useUserStore()
 const canDispatch=computed(()=>user.getRoles.includes('seed_business_dispatcher')&&user.getPermissions.has('seed:task:assign'))
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+const router=useRouter()
 import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import InspectionForm from './InspectionForm.vue'
 import TaskAction from './TaskAction.vue'
@@ -116,6 +118,11 @@ async function claim(row: SeedTask) {
   }
   catch { ElMessage.error('领取失败，请刷新任务状态'); reload() }
   finally { busy.value = '' }
+}
+function openBusinessForm(row:SeedTask){
+ if(row.status!=='CLAIMED')return
+ const path=row.action==='processing:complete'?'/seed/processing':row.action==='receipt:confirm'?'/seed/warehouse':''
+ if(path)void router.push({path,query:{taskId:row.id,bizId:row.biz_id}})
 }
 async function inspect(row: SeedTask, incoming?:AssistantDraft) {
   assistantDraft.value=incoming
