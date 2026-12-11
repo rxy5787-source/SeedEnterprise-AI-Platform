@@ -20,6 +20,7 @@
    <el-table-column prop="range" label="标准范围"/>
    <el-table-column label="实测值"><template #default="{row}"><el-input v-model="row.value" :placeholder="row.required?'必填':'选填'"/></template></el-table-column>
   </el-table>
+  <el-alert v-if="missingFields.length" :title="'提交前待补充：'+missingFields.join('、')" type="info" :closable="false"/>
   <el-form-item label="审核部门"><DepartmentSelect v-model="department" initiating-action="report:submit" target-action="report:review"/></el-form-item>
   <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
   <el-button type="primary" :loading="saving" :disabled="loading||!metrics.length||aiLoading||documentLoading||(aiApplied&&!aiConfirmed)" @click="save">提交检验报告</el-button>
@@ -31,7 +32,7 @@ import type {AssistantDraft} from '../assistantHandoff'
 import {nextTick} from 'vue'
 import {useDraftUsage} from '../draftUsage'
 import request from '@/config/axios'
-import {ref,onMounted,onBeforeUnmount,watch} from 'vue'
+import {ref,computed,onMounted,onBeforeUnmount,watch} from 'vue'
 import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
 import type {SeedTask,BusinessRow} from '@/api/seed/business'
 const props=defineProps<{task:SeedTask;detail:BusinessRow;assistantDraft?:AssistantDraft}>()
@@ -47,6 +48,7 @@ const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),
 watch([metrics,reportNo,sampleNo,testedAt],()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
 watch(standardId,()=>{if(aiApplied.value){reportNo.value='';sampleNo.value='';testedAt.value='';aiNotice.value='检验标准已切换，请重新提取或手动填写。'}assistantExecutionId.value='';usage.reset();aiToken++;aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false})
 const documentLoading=ref(false)
+const missingFields=computed(()=>[...(!standardId.value?['检验标准']:[]),...(!reportNo.value.trim()?['报告编号']:[]),...(!sampleNo.value.trim()?['样品编号']:[]),...(!testedAt.value?['检测时间']:[]),...metrics.value.filter(m=>m.required&&!m.value.trim()).map(m=>m.name),...(!department.value?['审核部门']:[])])
 function finalFields(){return {reportNo:reportNo.value,sampleNo:sampleNo.value,testedAt:testedAt.value,...Object.fromEntries(metrics.value.map(m=>['metric:'+m.id,m.value.trim()]))}}
 async function readTextFile(event:Event){
  const input=event.target as HTMLInputElement
@@ -59,11 +61,12 @@ async function readTextFile(event:Event){
   return
  }
  if(!/\.(txt|csv|tsv)$/i.test(file.name)||file.size>32768){aiNotice.value='仅支持32KB以内的UTF-8文本、CSV、TSV文件';return}
- try{const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(text.length>8000)throw Error();aiText.value=text;aiNotice.value='已读取原文，请确认内容完整后提取。'}
- catch{aiNotice.value='文件编码不支持或文本超过8000字符，请转换为UTF-8或分段处理。'}
+ const token=++aiToken,original=aiText.value;documentLoading.value=true
+ try{const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(token!==aiToken)return;if(aiText.value!==original){aiNotice.value='原文已修改，请重新导入。';return}if(text.length>8000)throw Error();aiText.value=text;aiNotice.value='已读取原文，请确认内容完整后提取。'}
+ catch{if(token===aiToken)aiNotice.value='文件编码不支持或文本超过8000字符，请转换为UTF-8或分段处理。'}finally{documentLoading.value=false}
 }
 async function generate(){
- if(aiLoading.value||loading.value||!metrics.value.length)return
+ if(aiLoading.value||loading.value||saving.value||documentLoading.value||!aiText.value.trim()||!metrics.value.length)return
  const token=++aiToken
  const snapshot=()=>JSON.stringify([standardId.value,metrics.value,reportNo.value,sampleNo.value,testedAt.value])
  const initial=snapshot()
@@ -78,9 +81,9 @@ async function generate(){
 }
 function applyDraft(draft:AssistantDraft){
   const f=draft.fields as {reportNo?:string;sampleNo?:string;testedAt?:string;measurements?:{name:string;value:string;unit:string}[]},notes:string[]=[],baseline:Record<string,string>={}
-  if(f.reportNo){reportNo.value=f.reportNo;baseline.reportNo=f.reportNo}
-  if(f.sampleNo){sampleNo.value=f.sampleNo;baseline.sampleNo=f.sampleNo}
-  if(f.testedAt){testedAt.value=f.testedAt;baseline.testedAt=f.testedAt}
+  if(typeof f.reportNo==='string'&&f.reportNo.trim()){reportNo.value=f.reportNo;baseline.reportNo=f.reportNo}
+  if(typeof f.sampleNo==='string'&&f.sampleNo.trim()){sampleNo.value=f.sampleNo;baseline.sampleNo=f.sampleNo}
+  if(typeof f.testedAt==='string'&&f.testedAt.trim()){testedAt.value=f.testedAt;baseline.testedAt=f.testedAt}
   const matched=new Map<string,string[]>()
   for(const m of f.measurements||[]){
    const candidates=metrics.value.filter(x=>(x.name===m.name||x.code===m.name)&&x.unit===m.unit)
@@ -89,7 +92,7 @@ function applyDraft(draft:AssistantDraft){
   }
   let count=0
   for(const m of metrics.value){const values=matched.get(m.id);if(!values)continue;if(new Set(values).size!==1){notes.push('实测值冲突：'+m.name);continue}m.value=values[0];baseline['metric:'+m.id]=m.value.trim();count++}
-  assistantExecutionId.value=Object.keys(baseline).length?draft.draftExecutionId||'':'';if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=true;aiConfirmed.value=false
+  assistantExecutionId.value=Object.keys(baseline).length?draft.draftExecutionId||'':'';if(Object.keys(baseline).length)usedAI=true;usage.capture(draft.executionId,baseline);aiApplied.value=Object.keys(baseline).length>0;aiConfirmed.value=false
   aiNotice.value=['已填充 '+count+' 项实测指标，请对照原文核实。',...notes,...(draft.missing||[]),...(draft.issues||[])].join('；')
 }
 const pendingDraft=ref<AssistantDraft|undefined>(props.assistantDraft)
