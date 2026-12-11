@@ -57,7 +57,7 @@
           </div>
           <p>您有一项{{ labels[task.action] || '业务' }}任务，请及时处理。</p>
           <p class="text-gray-500 text-sm">任务编号：{{ task.id }} · {{ formatDate(task.create_time) }}</p>
-          <el-button type="primary" @click="openTask(task)">{{ task.status === 'OPEN' ? '查看并领取' : '立即处理' }}</el-button>
+          <el-button type="primary" :disabled="taskLoading" @click="openTask(task)">{{ task.status === 'OPEN' ? '查看并领取' : '立即处理' }}</el-button>
         </div>
       </div>
       <el-button v-if="cursor" :disabled="taskLoading" @click="loadTasks(true)">加载更多</el-button>
@@ -235,9 +235,24 @@ async function openNoticeTask(item: Notify.NotifyMessageVO) {
   if (version !== session || !canTasks.value) return
   void router.push({ path: '/seed/tasks', query: { ...query, scope: currentScope } })
 }
-function openTask(task: SeedTask) {
-  if (!canTasks.value || !tasks.value.some(t => t.id === task.id)) return
-  void router.push({ path: '/seed/tasks', query: { taskId: task.id, scope: scope.value } })
+async function openTask(task: SeedTask) {
+  if (!canTasks.value || taskLoading.value || !tasks.value.some(t => t.id === task.id)) return
+  const version = session, request = taskGeneration
+  taskLoading.value = true; taskError.value = ''
+  try {
+    const state = (await taskNoticeState(task.id)).state
+    if (version !== session || request !== taskGeneration || !canTasks.value) return
+    if (state !== 'mine' && state !== 'available') {
+      await loadTasks(false)
+      if (version === session) taskError.value = '该任务已完成或当前不可办理，待办列表已刷新。'
+      return
+    }
+    await router.push({ path: '/seed/tasks', query: { taskId: task.id, scope: state } })
+  } catch {
+    if (version === session && request === taskGeneration) taskError.value = '任务状态查询失败，请重试。'
+  } finally {
+    if (version === session && request === taskGeneration) taskLoading.value = false
+  }
 }
 watch(tab, value => { if (value === 'tasks') void loadTasks(); else reload() })
 watch(() => [user.user.id, canTasks.value], () => {
