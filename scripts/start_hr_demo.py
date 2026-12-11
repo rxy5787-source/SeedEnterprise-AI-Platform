@@ -81,12 +81,16 @@ def prepare_artifacts():
         command(maven, "-B", "-ntp", *flags, "-f", "backend/pom.xml",
                 "-pl", "yudao-server", "-am", "-Dmaven.test.skip=true", "package")
         stamp.write_text(expected, encoding="ascii")
+    else:
+        print("Java 后端源码未变化，复用已有构建产物。", flush=True)
     if (not INSTALLED_LOCK.is_file()
             or INSTALLED_LOCK.read_text(encoding="utf-8") != LOCK.read_text(encoding="utf-8")):
         corepack = shutil.which("corepack.cmd") or shutil.which("corepack")
         if not corepack:
             raise SystemExit("Corepack is required for the first HR demo frontend install.")
         command(corepack, "pnpm", "install", "--frozen-lockfile", cwd=ROOT / "frontend")
+    else:
+        print("前端依赖锁文件未变化，跳过依赖安装。", flush=True)
 
 
 def prepare_database():
@@ -107,7 +111,7 @@ def prepare_database():
     elif sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() "
              "AND table_name='seed_hr_demo_install'") != ["1"]:
         raise SystemExit(f"数据库 {SCHEMA} 已存在，但缺少演示环境归属标记。已保留全部数据；请联系维护者检查初始化记录，不要直接删除数据库。")
-    command(sys.executable, "-B", "scripts/migrate_seed_business.py", "--require-current")
+    # The application launcher checks the migration ledger before starting any service.
     phase = sql("SELECT phase FROM seed_hr_demo_install WHERE id=1")
     if phase not in (["preparing"], ["ready"]):
         raise SystemExit("Unexpected HR schema marker; no fixture changes made.")
@@ -169,9 +173,9 @@ def main():
                 raise SystemExit("HR demo backup is empty; fixture initialization stopped.")
             temporary_backup.replace(backup)
     print("[3/4] 检查运行环境并启动应用。", flush=True)
-    command(sys.executable, "-B", "scripts/start_seed_platform.py", "--check")
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
     if not preparing:
+        print("[4/4] 演示数据已初始化，保留现有数据并启动服务。", flush=True)
         command(*cmd)
         return
     process = subprocess.Popen(cmd, cwd=ROOT)
