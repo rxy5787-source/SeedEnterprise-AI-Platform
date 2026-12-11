@@ -114,6 +114,11 @@
           </el-row>
         </el-form-item>
       </el-col>
+      <el-col v-if="hrDemo" :span="24" class="px-10px">
+        <el-form-item>
+          <el-button class="w-full" @click="setLoginState(LoginStateEnum.REGISTER)">注册普通账号</el-button>
+        </el-form-item>
+      </el-col>
       <el-divider v-if="!seedMode" content-position="center">{{ t('login.otherLogin') }}</el-divider>
       <el-col v-if="!seedMode" :span="24" class="px-10px">
         <el-form-item>
@@ -215,7 +220,8 @@ const getCode = async () => {
     return
   }
   // 情况一，未开启：则直接登录
-  if (loginData.captchaEnable === 'false') {
+  if (!(await validForm())) return
+  if (loginData.captchaEnable !== 'true') {
     await handleLogin({})
   } else {
     // 情况二，已开启：则展示验证码；只有完成验证码的情况，才进行登录
