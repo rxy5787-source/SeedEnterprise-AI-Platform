@@ -9,7 +9,7 @@
   <p v-if="tab==='stock-transactions'">流水为只读历史记录，变化后余额不代表当前库存；当前数量请查看库存批次。</p>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
-   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]])}}</template></el-table-column>
+   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]]??row[relatedIds[c[0]]])}}</template></el-table-column>
    <el-table-column v-if="tab==='releases'" label="操作" width="120"><template #default="{row}">
     <el-button v-if="['ACTIVE','PARTIAL'].includes(row.status)" link type="primary" @click="openReceipt(row)">入库登记</el-button>
    </template></el-table-column>
@@ -55,12 +55,13 @@ import {businessPage,businessDetail,businessWrite,taskPage} from '@/api/seed/bus
 import type {BusinessRow,SeedTask} from '@/api/seed/business'
 defineOptions({name:'SeedWarehouseManagement'})
 const tabs=[{key:'releases',label:'放行及待入库'},{key:'warehouses',label:'仓库档案'},{key:'receipts',label:'入库记录'},{key:'inventory',label:'库存批次'},{key:'stock-transactions',label:'库存流水'}]
+const relatedIds:Record<string,string>={batch_no:'batch_id',warehouse_name:'warehouse_id',processing_batch_no:'processing_batch_id'}
 const columns:Record<string,string[][]>={
- releases:[['batch_id','加工批次ID'],['released_qty','放行量（kg）'],['remaining_qty','剩余待入库（kg）'],['status','状态']],
+ releases:[['batch_no','加工批次编号'],['released_qty','放行量（kg）'],['remaining_qty','剩余待入库（kg）'],['status','状态']],
  warehouses:[['code','仓库编码'],['name','名称'],['address','地址'],['status','状态']],
- receipts:[['receipt_no','入库单号'],['release_id','放行ID'],['warehouse_id','仓库ID'],['qty','入库量（kg）'],['received_at','入库时间']],
- 'stock-transactions':[['lot_id','库存批次ID'],['warehouse_id','仓库ID'],['processing_batch_id','加工批次ID'],['source_type','来源类型'],['source_id','来源单据ID'],['delta_qty','变化量（kg）'],['balance_after','变化后余额（kg）'],['operator_id','操作人员ID'],['occurred_at','操作时间']],
- inventory:[['warehouse_id','仓库ID'],['processing_batch_id','加工批次ID'],['on_hand','在库量（kg）'],['reserved','预留量（kg）'],['status','状态']]
+ receipts:[['receipt_no','入库单号'],['release_id','放行ID'],['warehouse_name','仓库名称'],['qty','入库量（kg）'],['received_at','入库时间']],
+ 'stock-transactions':[['lot_id','库存批次ID'],['warehouse_name','仓库名称'],['processing_batch_no','加工批次编号'],['source_type','来源类型'],['source_id','来源单据ID'],['delta_qty','变化量（kg）'],['balance_after','变化后余额（kg）'],['operator_id','操作人员ID'],['occurred_at','操作时间']],
+ inventory:[['warehouse_name','仓库名称'],['processing_batch_no','加工批次编号'],['on_hand','在库量（kg）'],['reserved','预留量（kg）'],['status','状态']]
 }
 const tab=ref('releases'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null),loading=ref(false),error=ref('')
 const visible=ref(false),saving=ref(false),formError=ref(''),mode=ref<'warehouse'|'receipt'>('warehouse')
