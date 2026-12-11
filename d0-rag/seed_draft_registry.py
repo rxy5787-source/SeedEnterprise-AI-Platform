@@ -1,6 +1,7 @@
 """Pure draft contracts. No database access or business mutations."""
 import re
 from decimal import Decimal
+from datetime import datetime, timezone, timedelta
 
 SKILLS = {
     "inspection": {
@@ -92,16 +93,20 @@ def validate_draft(skill, fields):
                 if not isinstance(v, str) or len(v) > limit:
                     raise ValueError("INVALID_RECORD")
                 if k == "occurredAt":
-                    from datetime import datetime
                     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", v):
                         missing.append(f"第{i+1}条:occurredAt")
                         continue
                     try:
-                        datetime.fromisoformat(v)
+                        occurred = datetime.fromisoformat(v)
+                        if occurred > datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None):
+                            issues.append(f'第{i+1}条发生时间在未来，请核实原始记录')
                     except ValueError:
                         missing.append(f"第{i+1}条:occurredAt")
                         continue
                 clean_row[k] = v.strip()
+            if not clean_row:
+                issues.append(f'第{i+1}条无有效内容，已忽略')
+                continue
             if len(clean_row) == 3:
                 signature = tuple(re.sub(r'\s+', '', clean_row[k]) for k in ('recordType', 'occurredAt', 'description'))
                 if signature in seen:
@@ -109,11 +114,14 @@ def validate_draft(skill, fields):
                     continue
                 seen.add(signature)
             for previous in clean_rows:
+                if clean_row.get('recordType') and previous.get('recordType') and (clean_row['recordType'] in previous['recordType'] or previous['recordType'] in clean_row['recordType']) and (not clean_row.get('occurredAt') or not previous.get('occurredAt') or clean_row['occurredAt'][:10] == previous['occurredAt'][:10]):
+                    issues.append(f'第{i+1}条与前文活动类型相近且日期相同或缺失，请核实是否为同一活动')
+                    break
                 if clean_row.get('occurredAt') and clean_row.get('occurredAt') == previous.get('occurredAt'):
                     issues.append(f'第{i+1}条与前文发生时间相同，请核实是否重复活动')
                     break
             clean_rows.append(clean_row)
-        return {"skill": skill, "fields": {"records": clean_rows}, "missing": missing or ([] if rows else ["records"]), "issues": issues, "requiresHumanConfirmation": True}
+        return {"skill": skill, "fields": {"records": clean_rows}, "missing": missing + ([] if clean_rows else ["records"]), "issues": issues, "requiresHumanConfirmation": True}
     clean = {}
     for name, value in fields.items():
         if value is None or value == "":
