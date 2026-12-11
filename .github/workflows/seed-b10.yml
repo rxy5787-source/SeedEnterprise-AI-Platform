@@ -72,11 +72,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Initialize isolated base schema
         run: mysql -h127.0.0.1 -uroot seed_b10_ci < backend/sql/mysql/ruoyi-vue-pro.sql
+      - name: Upgrade real V023 database while preserving existing records
+        run: |
+          set -euo pipefail
+          temp=$(mktemp -d)
+          trap 'git restore scripts/migrate_seed_business.py database/business; rm -rf "$temp"' EXIT
+          for f in database/business/V02[4-9]__*.sql; do mv "$f" "$temp/"; done
+          python -c "from pathlib import Path; p=Path('scripts/migrate_seed_business.py'); p.write_text(''.join(l for l in p.read_text().splitlines(True) if not any(l.strip().startswith(chr(34)+f'V{i:03d}__') for i in range(24,30))))"
+          printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
+          python scripts/migrate_seed_business.py --require-current
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 23
+          mysql -h127.0.0.1 -uroot seed_b10_ci -e "CREATE TABLE ci_upgrade_probe(id INT PRIMARY KEY, payload VARCHAR(64)); INSERT INTO ci_upgrade_probe VALUES(1,'preserve-existing-data');"
+          mysqldump -h127.0.0.1 -uroot --single-transaction --no-tablespaces seed_b10_ci > "$temp/backup.sql"
+          test -s "$temp/backup.sql"
+          git restore scripts/migrate_seed_business.py database/business
+          if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
+          printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
+          python scripts/migrate_seed_business.py --require-current
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT payload FROM ci_upgrade_probe WHERE id=1")" = preserve-existing-data
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 29
+          mysql -h127.0.0.1 -uroot seed_b10_ci -e "DROP TABLE ci_upgrade_probe;"
       - name: Apply full manifest and repeat
         run: |
           set -euo pipefail
-          if python scripts/migrate_seed_business.py --require-current; then exit 1; fi
-          printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
           python scripts/migrate_seed_business.py --require-current
           python scripts/migrate_seed_business.py --apply </dev/null
           test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 29
