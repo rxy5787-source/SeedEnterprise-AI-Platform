@@ -1,7 +1,7 @@
 name: Seed B10 integration checks
 on:
   push:
-    branches: [feature/b0-business-foundation]
+    branches: [main, feature/b0-business-foundation]
   workflow_dispatch:
 permissions:
   contents: read
