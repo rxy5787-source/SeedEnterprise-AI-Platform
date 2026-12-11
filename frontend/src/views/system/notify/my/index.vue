@@ -27,7 +27,7 @@
             <span class="ml-auto text-gray-500 text-sm">{{ formatDate(item.createTime) }}</span>
           </div>
           <p class="whitespace-pre-wrap break-words">{{ item.templateContent }}</p>
-          <el-button v-if="taskLink(item)" type="primary" @click="openNoticeTask(item)">立即处理</el-button>
+          <el-button v-if="taskLink(item)" :disabled="busy" type="primary" @click="openNoticeTask(item)">立即处理</el-button>
           <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
         </div>
       </div>
@@ -76,7 +76,7 @@ const filter = ref('all')
 const pageNo = ref(1), pageSize = ref(10), total = ref(0), unreadCount = ref(0)
 const list = ref<Notify.NotifyMessageVO[]>([])
 const loading = ref(false), busy = ref(false), error = ref('')
-const scope = ref<TaskScope>('mine')
+const scope = ref<TaskScope>('available')
 const tasks = ref<SeedTask[]>([]), cursor = ref<string | null>(null)
 const taskLoading = ref(false), taskError = ref('')
 let generation = 0, taskGeneration = 0, session = 0
