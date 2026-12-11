@@ -40,7 +40,7 @@
         <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
         <p>AI生成内容仅供参考，请逐项核实后提交。</p>
         <el-checkbox v-if="aiApplied" v-model="aiConfirmed">我已核实AI填入的字段</el-checkbox>
-        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">放弃本次AI草稿（清空加工字段）</el-button>
+        <el-button v-if="usageId||assistantExecutionId" :disabled="aiLoading||saving" @click="discardDraft">放弃本次AI草稿（恢复原填写内容）</el-button>
       </el-card>
       <el-form label-position="top" :disabled="saving" @submit.prevent>
         <el-form-item label="加工任务" required>
@@ -85,15 +85,17 @@ const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),form
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
 const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpec:'',qualityDeptId:''})
 const form=ref(blank())
+let beforeDraft:Partial<ReturnType<typeof blank>>={}
+function restoreDraft(){form.value={...form.value,...beforeDraft};beforeDraft={}}
 const usage=useDraftUsage()
 const usageId=usage.executionId
 const assistantExecutionId=ref('')
-async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiApplied.value=false;aiConfirmed.value=false;aiNotice.value='已放弃草稿，请重新填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
+async function discardDraft(){try{if(usageId.value)await usage.report('DISCARDED');assistantExecutionId.value='';restoreDraft();aiApplied.value=false;aiConfirmed.value=false;aiNotice.value='已放弃草稿，恢复原填写内容。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 let aiGeneration=0
 let openedAt=0,usedAI=false
 watch(form,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(taskId,()=>{if(aiApplied.value){const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiNotice.value='任务已切换，请重新填写或生成草稿。';aiApplied.value=false}usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;aiConfirmed.value=false})
+watch(taskId,()=>{beforeDraft={};if(aiApplied.value){const department=form.value.qualityDeptId;form.value={...blank(),qualityDeptId:department};aiNotice.value='任务已切换，请重新填写或生成草稿。';aiApplied.value=false}usage.reset();assistantExecutionId.value='';aiGeneration++;aiLoading.value=false;aiConfirmed.value=false})
 async function generate(){
  if(saving.value||aiLoading.value||!source.value||!taskId.value)return
  const token=++aiGeneration
@@ -111,7 +113,7 @@ function applyDraft(draft:AssistantDraft){
  assistantExecutionId.value=''
   const allowed=['batchNo','input','output','loss','lossReason','packageSpec'] as const
   const changed:string[]=[];const baseline:Record<string,string>={}
-  for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){form.value[field]=value;changed.push(field);baseline[field]=value}}
+  for(const field of allowed){const value=draft.fields?.[field];if(typeof value==='string'&&value.trim()){if(!(field in beforeDraft))beforeDraft[field]=form.value[field];form.value[field]=value;changed.push(field);baseline[field]=value}}
   if(changed.length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';}usage.capture(draft.executionId,baseline);aiApplied.value=changed.length>0;aiConfirmed.value=false
   const labels:Record<string,string>={batchNo:'加工批次编号',input:'投入量',output:'产出量',loss:'损耗量',lossReason:'损耗原因',packageSpec:'包装规格'}
   aiNotice.value=['已填充 '+changed.length+' 项，请核实原始描述。',...(draft.missing||[]).map(x=>'待补充：'+(labels[x]||x)),...(draft.issues||[])].join('；')
@@ -149,7 +151,7 @@ async function open(row:BusinessRow){
   }
   if(token!==opening)return
   if(!found.length){ElMessage.warning('请先在待办工作台领取对应加工任务');return}
-  usage.reset();assistantExecutionId.value='';aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;form.value=blank();formError.value='';pendingKey='';pendingPayload='';openedAt=performance.now();usedAI=false;visible.value=true
+  usage.reset();assistantExecutionId.value='';aiGeneration++;aiText.value='';aiNotice.value='';aiApplied.value=false;aiConfirmed.value=false;aiLoading.value=false;source.value=detail;tasks.value=found;taskId.value=found[0].id;beforeDraft={};form.value=blank();formError.value='';pendingKey='';pendingPayload='';openedAt=performance.now();usedAI=false;visible.value=true
  }catch{ElMessage.error('无法读取加工任务或原料详情')}
 }
 // Exact thousandths using string arithmetic via BigInt; no floating point quantity comparisons.
