@@ -16,13 +16,31 @@
     </template>
     <template v-else>
       <SeedPanel :title="current?.title" :description="current?.description">
-        <template #actions><el-button :disabled="busy || dataBusy" @click="back">返回助手列表</el-button></template>
+        <template #actions><el-button :disabled="busy || dataBusy || analysisBusy" @click="back">返回助手列表</el-button></template>
         <el-alert v-if="!libraries.length && !busy" title="暂无可访问知识库，仍可查询授权业务记录。" type="info" :closable="false"><RouterLink to="/d0-rag">前往知识资产中心</RouterLink></el-alert>
         <el-form v-if="libraries.length" label-position="top" @submit.prevent="execute">
           <el-form-item label="1. 选择知识来源" required><el-select v-model="library" :disabled="busy" placeholder="选择包含相关资料的知识库" @change="result = undefined"><el-option v-for="item in libraries" :key="item.id" :label="item.name" :value="item.id" /></el-select></el-form-item>
           <el-form-item label="2. 描述业务任务" required><el-input v-model.trim="question" type="textarea" :autosize="{minRows:3,maxRows:6}" maxlength="500" show-word-limit :disabled="busy" :placeholder="current?.example" /></el-form-item>
           <div class="task-actions"><el-button :disabled="busy" @click="question = current?.example || ''">填入示例问题</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="busy || !library || !question">执行查询</el-button></div>
         </el-form>
+      </SeedPanel>
+      <SeedPanel title="AI 业务问答" description="独立于知识库，使用当前账号授权的业务记录；模型结论需人工核实">
+        <el-form label-position="top" @submit.prevent="analyzeBusiness">
+          <el-form-item label="业务问题"><el-input v-model.trim="businessQuestion" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="analysisBusy" placeholder="例如：当前记录中有哪些需要关注的问题？" /></el-form-item>
+          <el-button :disabled="analysisBusy" @click="businessQuestion = businessExamples[active] || ''">填入业务示例</el-button>
+          <el-button type="primary" native-type="submit" :loading="analysisBusy" :disabled="analysisBusy || !businessQuestion">分析业务数据</el-button>
+        </el-form>
+        <el-alert v-if="analysisError" :title="analysisError" type="error" :closable="false" class="mt-3"/>
+        <template v-if="analysisResult">
+          <p class="text-gray-500">{{ analysisResult.model ? '本地模型：' + analysisResult.model : '未调用模型' }}；每类资源最多20条，不代表全量统计。</p>
+          <el-alert v-if="analysisResult.unavailable.length" title="部分业务资源未能读取（权限或服务限制），结论可能不完整。" type="warning" :closable="false"/>
+          <div class="answer">{{ analysisResult.answer }}</div>
+          <h3>业务记录依据（{{ analysisResult.sources.length }}）</h3>
+          <details v-for="source in analysisResult.sources" :key="source.reference">
+            <summary>[{{ source.reference }}] {{ resourceLabels[source.resource] || source.resource }}</summary>
+            <p v-for="(value,key) in source.record" :key="key">{{ fieldLabel(source.resource, String(key)) }}：{{ value }}</p>
+          </details>
+        </template>
       </SeedPanel>
       <SeedPanel title="业务数据分析" description="按当前账号权限读取最近20条记录，不代表全企业统计">
         <el-alert v-if="dataBusy" title="正在读取授权业务记录…" type="info" :closable="false"/>
@@ -110,6 +128,28 @@ async function loadData(){
  for(const s of allowed){try{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
  }finally{dataBusy.value=false}
 }
+const businessQuestion = ref('')
+const analysisBusy = ref(false)
+const analysisError = ref('')
+type BusinessAnalysis = {answer:string;model:string|null;unavailable:string[];sources:{reference:number;resource:string;record:Record<string,string>}[]}
+const analysisResult = ref<BusinessAnalysis>()
+const businessExamples:Record<string,string> = {research:'当前生产计划涉及哪些品种和基地？',production:'当前生产和加工记录中有哪些需要关注的问题？',quality:'当前质量报告有哪些判定结果？',operations:'当前库存和加工记录中有哪些异常值得核对？'}
+const resourceLabels:Record<string,string> = Object.fromEntries(Object.values(sections).flat().map(s=>[s.resource,s.label]))
+function fieldLabel(resource:string,key:string){return Object.values(sections).flat().find(s=>s.resource===resource)?.fields.find(f=>f.key===key)?.label || key}
+async function analyzeBusiness(){
+ if(analysisBusy.value||!businessQuestion.value)return
+ analysisBusy.value=true;analysisError.value='';analysisResult.value=undefined
+ try{
+  const token=getAccessToken(),tenant=getTenantId()
+  if(!token||!tenant)throw new Error('请重新登录')
+  const response=await fetch('/d0-rag-api/business-analysis',{method:'POST',headers:{Authorization:'Bearer '+token,'tenant-id':String(tenant),'Content-Type':'application/json'},body:JSON.stringify({scenario:active.value,question:businessQuestion.value})})
+  const data=await response.json()
+  if(!response.ok)throw new Error(data.error||'业务分析请求失败')
+  if(typeof data.answer!=='string'||!Array.isArray(data.sources)||!Array.isArray(data.unavailable))throw new Error('业务分析返回格式异常')
+  analysisResult.value=data
+ }catch(e){analysisError.value=e instanceof Error?e.message:'业务分析失败'}
+ finally{analysisBusy.value=false}
+}
 const active = ref('research')
 const selectedAssistant = ref(false)
 const current = computed(() => assistants.find(item => item.key === active.value))
@@ -120,7 +160,7 @@ const busy = ref(false)
 const error = ref('')
 type Result = {session_id: number; answer: string; elapsed_ms: number; sources: {reference: number; name: string; number: number; excerpt: string}[]}
 const result = ref<Result>()
-function choose(key: string) { snapshots.value=[];dataError.value='';active.value = key; selectedAssistant.value = true; result.value = undefined; question.value = ''; error.value = ''; void loadData() }
+function choose(key: string) { businessQuestion.value='';analysisResult.value=undefined;analysisError.value=''; snapshots.value=[];dataError.value='';active.value = key; selectedAssistant.value = true; result.value = undefined; question.value = ''; error.value = ''; void loadData() }
 function back() { selectedAssistant.value = false; result.value = undefined; question.value = ''; error.value = '' }
 async function request<T>(path: string, body?: string): Promise<T> {
   const token = getAccessToken(), tenant = getTenantId()
