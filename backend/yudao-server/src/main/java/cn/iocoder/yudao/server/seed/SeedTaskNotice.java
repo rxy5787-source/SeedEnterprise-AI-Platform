@@ -90,9 +90,28 @@ public class SeedTaskNotice {
             delivered = true;
             if (existing != null && existing > 0) continue;
             messages.createNotifyMessage(recipient, UserTypeEnum.ADMIN.getValue(), template,
-                "您有一项新的业务待办，请点击立即处理查看当前任务。",
+                noticeContent((String) task.get("action"), scope),
                 Map.of("taskId", Long.toString(taskId), "scope", scope, "eventKey", key));
         }
         return delivered;
     }
+    private static String noticeContent(String action, String scope) {
+        String label = switch (action == null ? "" : action) {
+            case "plan:review" -> "生产计划审批";
+            case "harvest:complete" -> "收获登记";
+            case "processing:complete" -> "加工登记";
+            case "report:submit" -> "质量检验报告提交";
+            case "report:review" -> "质量检验报告审核";
+            case "exception:handle" -> "质量异常处理";
+            case "exception:decide" -> "质量异常审核";
+            case "receipt:confirm" -> "仓储入库确认";
+            case "variety:activate" -> "品种启用";
+            case "standard:activate" -> "质量标准启用";
+            default -> "业务待办";
+        };
+        return "available".equals(scope)
+            ? "【" + label + "】有新任务可领取，请点击立即处理查看任务详情。"
+            : "【" + label + "】有任务已分配给您，请点击立即处理进入办理界面。";
+    }
+
 }
