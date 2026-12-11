@@ -51,7 +51,7 @@ public class SeedTaskNotice {
         for (Long recipient : recipients) {
             if (!access.eligible(recipient, tenant, dept.longValue(), (String) task.get("candidate_role"), (String) task.get("action"))) continue;
             String key = taskId + ":" + task.get("version");
-            Long existing = jdbc.queryForObject("SELECT COUNT(*) FROM system_notify_message WHERE user_id=? AND user_type=? AND template_code=? AND deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(template_params,'$.eventKey'))=?", Long.class,
+            Long existing = jdbc.queryForObject("SELECT COUNT(*) FROM system_notify_message WHERE user_id=? AND user_type=? AND template_code=? AND deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(template_params) THEN template_params ELSE NULL END,'$.eventKey'))=?", Long.class,
                 recipient, UserTypeEnum.ADMIN.getValue(), "seed_task_notice", key);
             if (existing != null && existing > 0) continue;
             messages.createNotifyMessage(recipient, UserTypeEnum.ADMIN.getValue(), template,
