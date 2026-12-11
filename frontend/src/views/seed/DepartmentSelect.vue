@@ -21,7 +21,7 @@ async function load(){
   const rows=await request.get<{id:string;name:string}[]>({url:'/seed/department-routes/destinations',params:{initiatingAction:props.initiatingAction,targetAction:props.targetAction}})
   if(id!==epoch)return
   options.value=rows
-  if(!rows.length)error.value='暂无授权目标部门，请联系调度员配置规则。'
+  if(!rows.length)error.value='暂无可用目标部门。请调度员检查发起部门的流转规则、目标部门及具备下一操作权限的启用员工。'
  }catch{if(id===epoch)error.value='无法查询授权部门，请重试。'}
  finally{if(id===epoch)busy.value=false}
 }
