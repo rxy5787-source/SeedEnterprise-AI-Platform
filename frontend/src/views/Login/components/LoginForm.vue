@@ -84,7 +84,7 @@
         mode="pop"
         @success="handleLogin"
       />
-      <el-col :span="24" class="px-10px">
+      <el-col v-if="!seedMode" :span="24" class="px-10px">
         <el-form-item>
           <el-row :gutter="5" justify="space-between" style="width: 100%">
             <el-col :span="8">
@@ -105,8 +105,8 @@
           </el-row>
         </el-form-item>
       </el-col>
-      <el-divider content-position="center">{{ t('login.otherLogin') }}</el-divider>
-      <el-col :span="24" class="px-10px">
+      <el-divider v-if="!seedMode" content-position="center">{{ t('login.otherLogin') }}</el-divider>
+      <el-col v-if="!seedMode" :span="24" class="px-10px">
         <el-form-item>
           <div class="w-full flex justify-between">
             <Icon
@@ -153,6 +153,7 @@ const loginLoading = ref(false)
 const verify = ref()
 const captchaType = ref('blockPuzzle') // blockPuzzle 滑块 clickWord 点击文字 pictureWord 文字验证码
 
+const seedMode = import.meta.env.VITE_SEED_PRODUCT !== 'false'
 const getShow = computed(() => unref(getLoginState) === LoginStateEnum.LOGIN)
 
 const LoginRules = {
@@ -165,9 +166,9 @@ const loginData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   loginForm: {
-    tenantName: import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || '',
-    username: import.meta.env.VITE_APP_DEFAULT_LOGIN_USERNAME || '',
-    password: import.meta.env.VITE_APP_DEFAULT_LOGIN_PASSWORD || '',
+    tenantName: seedMode ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
+    username: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_USERNAME || ''),
+    password: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_PASSWORD || ''),
     captchaVerification: '',
     rememberMe: true // 默认记录我。如果不需要，可手动修改
   }
@@ -200,13 +201,18 @@ const getCode = async () => {
 // 获取租户 ID
 const getTenantId = async () => {
   if (loginData.tenantEnable === 'true') {
-    const res = await LoginApi.getTenantIdByName(loginData.loginForm.tenantName)
+    const res = await LoginApi.getTenantIdByName(loginData.loginForm.tenantName.trim())
+    if (!res || !/^\d+$/.test(String(res)) || Number(res) <= 0) {
+      message.error('未找到该企业，请核对企业名称后重试')
+      return false
+    }
     authUtil.setTenantId(res)
   }
+  return true
 }
 // 扫码登录与账号登录一样，先确定租户。
 const handleQrcodeLogin = async () => {
-  await getTenantId()
+  if (!(await getTenantId())) return
   setLoginState(LoginStateEnum.QR_CODE)
 }
 // 记住我
@@ -217,7 +223,7 @@ const getLoginFormCache = () => {
       ...loginData.loginForm,
       username: loginForm.username ? loginForm.username : loginData.loginForm.username,
       rememberMe: loginForm.rememberMe,
-      tenantName: loginForm.tenantName ? loginForm.tenantName : loginData.loginForm.tenantName
+      tenantName: seedMode ? loginData.loginForm.tenantName : (loginForm.tenantName || loginData.loginForm.tenantName)
     }
   }
 }
@@ -226,7 +232,7 @@ const getTenantByWebsite = async () => {
   if (loginData.tenantEnable === 'true') {
     const website = location.host
     const res = await LoginApi.getTenantByWebsite(website)
-    if (res) {
+    if (res && !loginPending && !seedMode) {
       loginData.loginForm.tenantName = res.name
       authUtil.setTenantId(res.id)
     }
@@ -241,11 +247,11 @@ const handleLogin = async (params: any) => {
   loginPending = true
   loginLoading.value = true
   try {
-    await getTenantId()
     const data = await validForm()
     if (!data) {
       return
     }
+    if (!(await getTenantId())) return
     const loginDataLoginForm = { ...loginData.loginForm }
     loginDataLoginForm.captchaVerification = params.captchaVerification
     const res = await LoginApi.login(loginDataLoginForm)
@@ -337,7 +343,7 @@ watch(
 )
 onMounted(() => {
   getLoginFormCache()
-  getTenantByWebsite()
+  if (!seedMode) void getTenantByWebsite()
 })
 </script>
 
