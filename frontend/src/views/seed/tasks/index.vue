@@ -2,6 +2,11 @@
   <ContentWrap>
     <h2>业务待办工作台</h2>
     <p class="text-gray-500">查看本人可领取、处理中及已完成的业务任务。</p>
+    <el-alert v-if="completion" type="success" :closable="false" class="mb-3">
+      <template #title>业务处理成功</template>
+      <p>{{ completion }}</p>
+      <el-button link type="primary" @click="completion=''">知道了</el-button>
+    </el-alert>
     <el-tabs v-model="scope" @tab-change="reload">
       <el-tab-pane label="我的待办" name="mine" />
       <el-tab-pane label="可领取任务" name="available" />
@@ -63,7 +68,12 @@ const drawer = ref(false), detailLoading = ref(false), detailError = ref('')
 const detail = ref<BusinessRow>({})
 const assistantDraft=ref<AssistantDraft>()
 const activeTask = ref<SeedTask|null>(null)
-function completed(){drawer.value=false;ElMessage.success('业务处理成功');reload()}
+const completion=ref('')
+function completed(result:{nextAction:string;departmentId:string}){
+ const next=result.nextAction
+ completion.value=next?'本次操作已提交成功。按本次处理决定，后续环节为'+(labels[next]||next)+'；实际接收及领取状态需由授权岗位确认。':'本次操作已提交成功。请在已完成记录或相关业务模块核对最新业务状态。'
+ drawer.value=false;ElMessage.success('业务处理成功');reload()
+}
 let generation = 0, detailGeneration = 0
 const labels: Record<string,string> = {
   'plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记',
