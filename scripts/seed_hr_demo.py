@@ -23,7 +23,9 @@ ROLES = {
     "dispatcher": ("b0qadispatch", "seed_business_dispatcher"),
     "viewer": ("b0demo", "seed_demo_viewer"),
 }
-SCHEMA = "seed_hr_demo"
+SCHEMA = os.getenv("SEED_HR_DEMO_SCHEMA", "seed_hr_demo")
+if SCHEMA not in {"seed_hr_demo", "seed_hr_demo_verify"}:
+    raise SystemExit("Only the two isolated HR demo schemas are supported")
 
 
 def sql(statement):
@@ -276,7 +278,7 @@ def main():
     parser.add_argument("--ask-model", action="store_true", help="Check local business analysis after fixture replay")
     args = parser.parse_args()
     if not args.backup.is_file() or not args.backup.stat().st_size or sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
-        raise SystemExit("A backup and the local seed_hr_demo database on port 43306 are required")
+        raise SystemExit(f"A backup and the local {SCHEMA} database on port 43306 are required")
     if sql("SELECT phase FROM seed_hr_demo_install WHERE id=1") != ["preparing"]:
         raise SystemExit("Demo fixtures only run while the isolated instance is being prepared")
     overrides = json.loads(args.accounts.read_text(encoding="utf-8")) if args.accounts else {}

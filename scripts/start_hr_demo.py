@@ -30,7 +30,8 @@ def command(*args, cwd=ROOT, text_input=None):
 def configure_environment():
     os.environ.update(SEED_MYSQL_HOST="127.0.0.1", SEED_MYSQL_PORT="43306",
                       SEED_MYSQL_DATABASE=SCHEMA, SEED_REDIS_PORT="46379",
-                      SEED_SERVER_PORT="48180", SEED_REDIS_DATABASE="11", SEED_LOCAL_STORAGE="0")
+                      SEED_SERVER_PORT="48180", SEED_REDIS_DATABASE="11" if SCHEMA == "seed_hr_demo" else "12",
+                      SEED_LOCAL_STORAGE="0")
     if os.getenv("SEED_NODE_BIN"):
         os.environ["PATH"] = str(Path(os.environ["SEED_NODE_BIN"]).parent) + os.pathsep + os.environ["PATH"]
 

@@ -129,5 +129,20 @@ class BusinessAnalysisTests(unittest.TestCase):
         self.assertEqual(len(result["sources"]), 2)
         self.assertEqual(result["trace"]["relations"], [{"from": 1, "to": 2, "relation": "inspection"}])
 
+    def test_exact_visible_identifier_limits_citations(self):
+        handler = self.handler()
+        handler.body = lambda limit: json.dumps({"scenario": "quality", "question": "请查HRDEMO-01-REPORT的结果"}).encode()
+        page = {"code": 0, "data": {"items": [
+            {"report_no": "HRDEMO-01-REPORT-RETEST", "rule_result": "FAIL"},
+            {"report_no": "HRDEMO-01-REPORT", "rule_result": "PASS"},
+            {"report_no": "HRDEMO-02-REPORT", "rule_result": "FAIL"},
+        ]}}
+        model = {"message": {"content": json.dumps({"answer": "PASS", "references": [1]})}}
+        with patch("server.local_json", side_effect=[page, model]) as call:
+            result = handler.routes()
+        self.assertEqual([item["record"]["report_no"] for item in result["sources"]], ["HRDEMO-01-REPORT"])
+        self.assertNotIn("RETEST", str(call.call_args))
+        self.assertNotIn("HRDEMO-02-REPORT", str(call.call_args))
+
 if __name__ == "__main__":
     unittest.main()

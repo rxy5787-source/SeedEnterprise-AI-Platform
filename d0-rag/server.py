@@ -20,9 +20,10 @@ ASSISTANTS = {
     "quality": ("质量资料助手", "查询检测、留样及质量记录，不替代质量审批"),
     "operations": ("经营培训助手", "查询制度、产品资料及培训信息，不编造经营数据")
 }
-DATABASE = Path(__file__).resolve().parents[1] / "runtime" / (
-    "hr-demo-rag.sqlite" if os.getenv("SEED_MYSQL_DATABASE") == "seed_hr_demo" else "d0-rag.sqlite"
-)
+DATABASE = Path(__file__).resolve().parents[1] / "runtime" / {
+    "seed_hr_demo": "hr-demo-rag.sqlite",
+    "seed_hr_demo_verify": "hr-demo-verify-rag.sqlite",
+}.get(os.getenv("SEED_MYSQL_DATABASE"), "d0-rag.sqlite")
 AUTH = "http://127.0.0.1:48180/admin-api/system/auth/get-permission-info"
 CHAT = "qwen3:1.7b"
 EMBED = "qwen3-embedding:0.6b"
@@ -227,10 +228,25 @@ class Handler(BaseHTTPRequestHandler):
                     rows = page["items"][:20]
                 for row in rows:
                     if isinstance(row, dict):
-                        sources.append({"reference": len(sources)+1, "resource": resource,
+                        sources.append({"resource": resource,
                                         "record": {k: str(row[k])[:240] for k in fields[resource] if row.get(k) is not None}})
             if not sources:
                 return {"answer": "当前授权查询未获得可分析记录。", "sources": [], "unavailable": unavailable, "model": None}
+            if not target:
+                # If the question names a visible record, unrelated rows must not become citations.
+                identifiers = ("plan_no", "batch_no", "processing_batch_no", "report_no", "sample_no", "code")
+                matching = [
+                    source for source in sources
+                    if any(
+                        (number := source["record"].get(field))
+                        and re.search(r"(?<![A-Za-z0-9_-])" + re.escape(number) + r"(?![A-Za-z0-9_-])",
+                                      question, re.IGNORECASE)
+                        for field in identifiers
+                    )
+                ]
+                if matching:
+                    sources = matching
+            sources = [{"reference": index, **source} for index, source in enumerate(sources, 1)]
             trace_limited = False
             relations = []
             if target and target["resource"] in ("production-batches", "processing-batches"):
