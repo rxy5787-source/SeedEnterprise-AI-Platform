@@ -1,7 +1,7 @@
 import json
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from server import Handler, Problem
 
 class BusinessAnalysisTests(unittest.TestCase):
@@ -101,6 +101,33 @@ class BusinessAnalysisTests(unittest.TestCase):
             result = self.handler("research").routes()
         self.assertEqual(result["sources"][0]["resource"], "varieties")
         self.assertEqual(result["unavailable"], ["sites"])
+
+    def test_model_failure_preserves_authorized_records(self):
+        page = {"code": 0, "data": {"items": [{"report_no": "R1", "secret": "hidden"}]}}
+        failures = [URLError("connection refused"), TimeoutError("timeout"),
+                    HTTPError("http://localhost", 503, "unavailable", {}, None),
+                    {"message": {"content": "invalid json"}}, None,
+                    {"message": None}]
+        for failure in failures:
+            with self.subTest(failure=str(failure)):
+                with patch("server.local_json", side_effect=[page, failure]):
+                    result = self.handler().routes()
+                self.assertIsNone(result["model"])
+                self.assertEqual(result["sources"][0]["record"], {"report_no": "R1"})
+                self.assertIn("未生成AI分析", result["answer"])
+
+    def test_model_failure_preserves_trace(self):
+        detail = {"code": 0, "data": {"id": "123", "batch_no": "B123"}}
+        trace = {"code": 0, "data": {"nodes": [
+            {"resource": "reports", "id": "456", "data": {"id": "456", "report_no": "R456"}}
+        ], "edges": [
+            {"fromResource": "processing-batches", "fromId": "123", "toResource": "reports", "toId": "456", "relation": "inspection"}
+        ], "limited": False}}
+        with patch("server.local_json", side_effect=[detail, trace, TimeoutError()]):
+            result = self.targeted("production", "processing-batches", "123").routes()
+        self.assertIsNone(result["model"])
+        self.assertEqual(len(result["sources"]), 2)
+        self.assertEqual(result["trace"]["relations"], [{"from": 1, "to": 2, "relation": "inspection"}])
 
 if __name__ == "__main__":
     unittest.main()
