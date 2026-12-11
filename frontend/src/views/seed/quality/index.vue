@@ -25,8 +25,8 @@
    </el-table>
    <AnalysisPanel v-if="drawer&&tab==='reports'&&!detailLoading&&!detailError&&detail.id" :key="String(detail.id)" :report-id="String(detail.id)"/>
   </el-drawer>
-  <el-dialog v-model="visible" title="新增检验标准" width="min(850px,95%)" :close-on-click-modal="false">
-   <el-form label-position="top" @submit.prevent>
+  <el-dialog v-model="visible" title="新增检验标准" width="min(850px,95%)" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
+   <el-form label-position="top" :disabled="saving" @submit.prevent>
     <el-form-item label="标准编码" required><el-input v-model="form.code" maxlength="64"/></el-form-item>
     <el-form-item label="标准名称" required><el-input v-model="form.name" maxlength="128"/></el-form-item>
     <el-form-item label="适用作物" required><el-input v-model="form.crop" maxlength="64"/></el-form-item>
@@ -48,7 +48,7 @@
     <el-button :disabled="form.items.length>=100" @click="form.items.push(newItem())">添加指标</el-button>
    </el-form>
    <el-alert v-if="formError" :title="formError" type="warning" :closable="false"/>
-   <template #footer><el-button @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存草稿</el-button></template>
+   <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存草稿</el-button></template>
   </el-dialog>
  </ContentWrap>
 </template>
@@ -90,13 +90,13 @@ async function inspect(row:BusinessRow){
  catch{if(token===detailGeneration)detailError.value='详情读取失败'}
  finally{if(token===detailGeneration)detailLoading.value=false}
 }
-function openStandard(){form.value=blank();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
+function openStandard(){if(saving.value)return;form.value=blank();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
 async function save(){
  if(saving.value)return
  const f=form.value;formError.value=''
  const codes=new Set(f.items.map(i=>i.code.trim().toLowerCase()))
  const decimal=/^-?\d{1,12}(\.\d{1,6})?$/
- if(!f.code.trim()||!f.name.trim()||!f.crop.trim()||!f.sourceRef.trim()||!f.effectiveDate||(f.expiryDate&&f.expiryDate<f.effectiveDate)||!f.items.some(i=>i.required)||codes.size!==f.items.length||f.items.some(i=>!i.code.trim()||!i.name.trim()||!i.unit.trim()||(!i.min&&!i.max)||(i.min&&!decimal.test(i.min))||(i.max&&!decimal.test(i.max)))){
+ if(!f.code.trim()||!f.name.trim()||!f.crop.trim()||!f.sourceRef.trim()||!f.effectiveDate||(f.expiryDate&&f.expiryDate<f.effectiveDate)||f.items.length>100||!Number.isInteger(f.revision)||f.revision<1||!f.items.some(i=>i.required)||codes.size!==f.items.length||f.items.some(i=>!i.code.trim()||!i.name.trim()||!i.unit.trim()||(!i.min&&!i.max)||(i.min&&!decimal.test(i.min))||(i.max&&!decimal.test(i.max))||(i.min&&i.max&&Number(i.min)>Number(i.max)))){
   formError.value='请检查标准信息、日期、唯一指标编码、必检项及数值范围。';return
  }
  const data={...f,expiryDate:f.expiryDate||null,items:f.items.map(i=>({...i,min:i.min||null,max:i.max||null}))}
@@ -108,8 +108,9 @@ async function save(){
  finally{saving.value=false}
 }
 async function activate(row:BusinessRow){
- try{await ElMessageBox.confirm('确认启用该版本标准？','启用标准')}catch{return}
+ if(saving.value)return
  saving.value=true
+ try{await ElMessageBox.confirm('确认启用该版本标准？','启用标准')}catch{saving.value=false;return}
  try{await businessWrite('standards/'+row.id+'/activate',{expectedVersion:row.version},crypto.randomUUID());reload()}
  catch{ElMessage.error('启用失败，请刷新后重试')}
  finally{saving.value=false}
