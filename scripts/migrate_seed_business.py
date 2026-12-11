@@ -36,6 +36,7 @@ FILES = (
     "V026__seed_approval_notice.sql",
     "V027__seed_approval_notice_type.sql",
     "V028__seed_inventory_alert.sql",
+    "V029__seed_inventory_alert_notice.sql",
 )
 
 def main():
