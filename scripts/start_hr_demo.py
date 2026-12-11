@@ -1,5 +1,6 @@
 """Start a loopback-only, independently bootstrapped HR demonstration."""
 import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -8,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+from urllib.request import ProxyHandler, Request, build_opener
 
 from bootstrap_db import password_hash
 from seed_hr_demo import ROLES, SCHEMA, sql
@@ -157,9 +159,35 @@ def main():
     process = subprocess.Popen(cmd, cwd=ROOT)
     try:
         deadline = time.monotonic() + 180
-        while not all(reachable(port) for port in (48180, 48181, 48182, 45173)):
+        last_error = "Waiting for application ports"
+        while True:
             if process.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError("Demo application failed to start")
+                raise RuntimeError(f"Demo application failed to start: {last_error}; inspect runtime/launcher-*.log")
+            if all(reachable(port) for port in (48180, 48181, 48182, 45173)):
+                try:
+                    opener = build_opener(ProxyHandler({}))
+                    login = Request("http://127.0.0.1:48180/admin-api/system/auth/login",
+                                    data=json.dumps({"username": "b0demo", "password": DEMO_PASSWORD}).encode(),
+                                    headers={"tenant-id": "1", "Content-Type": "application/json"})
+                    with opener.open(login, timeout=5) as response:
+                        result = json.load(response)
+                    token = (result.get("data") or {}).get("accessToken")
+                    if result.get("code") != 0 or not token:
+                        raise ValueError("Demo account login not ready")
+                    headers = {"tenant-id": "1", "Authorization": "Bearer " + token}
+                    with opener.open(Request("http://127.0.0.1:48180/admin-api/system/auth/get-permission-info", headers=headers), timeout=5) as response:
+                        permissions = json.load(response)
+                    if permissions.get("code") != 0 or "seed_demo_viewer" not in (permissions.get("data") or {}).get("roles", []):
+                        raise ValueError("Demo account permissions not ready")
+                    with opener.open(Request("http://127.0.0.1:48181/d0-rag-api/libraries", headers=headers), timeout=5) as response:
+                        if not isinstance(json.load(response), list):
+                            raise ValueError("Knowledge service not ready")
+                    with opener.open("http://127.0.0.1:45173/", timeout=5) as response:
+                        if response.status != 200:
+                            raise ValueError("Frontend not ready")
+                    break
+                except (OSError, ValueError, TypeError, AttributeError) as exc:
+                    last_error = type(exc).__name__ + ": application readiness check failed"
             time.sleep(2)
         os.environ["SEED_HR_DEMO_PASSWORD"] = DEMO_PASSWORD
         command(sys.executable, "-B", "scripts/seed_hr_demo.py", "--backup", str(backup))
