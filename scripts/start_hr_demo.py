@@ -124,6 +124,36 @@ def prepare_artifacts():
         print("前端依赖锁文件未变化，跳过依赖安装。", flush=True)
 
 
+def upgrade_existing_database():
+    """Back up only a verified isolated demo schema before pending migrations."""
+    if sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
+        raise SystemExit("Unexpected database; migration stopped.")
+    if any(reachable(port) for port in (48180, 48181, 48182, 45173)):
+        raise SystemExit("Stop the application before database migration.")
+    cmd = [sys.executable, "-B", "scripts/migrate_seed_business.py"]
+    # Read-only plan validates checksums and incomplete history before backup.
+    plan = subprocess.check_output(cmd, cwd=ROOT, text=True, encoding="utf-8")
+    if not any(" PENDING " in line for line in plan.splitlines()):
+        command(*cmd, "--require-current")
+        return
+    dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
+    if not dump:
+        raise SystemExit("mysqldump is required before upgrading the demo database.")
+    RUNTIME.mkdir(exist_ok=True)
+    backup = RUNTIME / f"{SCHEMA}-before-migration-{time.time_ns()}.sql"
+    temporary = backup.with_suffix(".sql.tmp")
+    subprocess.run([dump, "--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-P", "43306",
+                    "-u", os.getenv("SEED_MYSQL_USER", "root"), "--single-transaction", "--no-tablespaces",
+                    "--set-gtid-purged=OFF", f"--result-file={temporary}", SCHEMA],
+                   env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
+    if not temporary.is_file() or not temporary.stat().st_size:
+        raise SystemExit("Database backup is empty; migration stopped.")
+    temporary.replace(backup)
+    print(f"数据库升级前备份：{backup}", flush=True)
+    command(*cmd, "--apply", text_input=(SCHEMA + "\n").encode())
+    command(*cmd, "--require-current")
+
+
 def prepare_database():
     # The admin connection never selects a development or production schema.
     mysql = [os.getenv("SEED_MYSQL_BIN", "mysql"), "--no-defaults", "--protocol=TCP",
@@ -146,6 +176,7 @@ def prepare_database():
     phase = sql("SELECT phase FROM seed_hr_demo_install WHERE id=1")
     if phase not in (["preparing"], ["ready"]):
         raise SystemExit("Unexpected HR schema marker; no fixture changes made.")
+    upgrade_existing_database()
     return phase == ["preparing"]
 
 
