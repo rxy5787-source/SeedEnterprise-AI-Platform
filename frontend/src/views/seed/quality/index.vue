@@ -8,7 +8,7 @@
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
-   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]])}}</template></el-table-column>
+   <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]]??row[relatedIds[c[0]]])}}</template></el-table-column>
    <el-table-column label="操作" width="160"><template #default="{row}">
     <el-button link type="primary" @click="inspect(row)">详情</el-button>
     <el-button v-if="tab==='standards'&&row.status==='DRAFT'" link type="primary" :disabled="saving" @click="activate(row)">启用</el-button>
@@ -62,11 +62,12 @@ import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
 import type {BusinessRow} from '@/api/seed/business'
 defineOptions({name:'SeedQualityManagement'})
 const tabs=[{key:'standards',label:'检验标准'},{key:'reports',label:'检验报告'},{key:'exceptions',label:'质量异常'},{key:'releases',label:'质量放行'}]
+const relatedIds:Record<string,string>={batch_no:'batch_id',warehouse_name:'warehouse_id',processing_batch_no:'processing_batch_id'}
 const columns:Record<string,string[][]>={
  standards:[['code','编码'],['name','标准名称'],['crop','作物'],['revision','版本'],['effective_date','生效日期'],['status','状态']],
- reports:[['report_no','报告编号'],['batch_id','加工批次ID'],['sample_no','样品编号'],['rule_result','规则判定'],['revision','版本'],['status','状态']],
- exceptions:[['batch_id','批次ID'],['reason','异常原因'],['disposition','处置方案'],['status','状态']],
- releases:[['batch_id','批次ID'],['released_qty','放行数量'],['unit','单位'],['released_at','放行时间'],['status','状态']]
+ reports:[['report_no','报告编号'],['batch_no','加工批次编号'],['sample_no','样品编号'],['rule_result','规则判定'],['revision','版本'],['status','状态']],
+ exceptions:[['batch_no','加工批次编号'],['reason','异常原因'],['disposition','处置方案'],['status','状态']],
+ releases:[['batch_no','加工批次编号'],['released_qty','放行数量'],['unit','单位'],['released_at','放行时间'],['status','状态']]
 }
 const tab=ref('standards'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null),loading=ref(false),error=ref('')
 const drawer=ref(false),detail=ref<BusinessRow>({}),detailLoading=ref(false),detailError=ref('')
