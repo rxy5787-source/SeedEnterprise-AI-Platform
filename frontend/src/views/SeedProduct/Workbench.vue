@@ -1,6 +1,24 @@
 <template>
   <SeedPage title="企业工作台" description="按岗位进入种业业务流程与AI辅助工作">
-    <SeedPanel title="开始工作" description="选择与你当前任务相关的功能">
+    <SeedPanel title="今日工作" description="根据当前岗位查看可办理的业务">
+      <p>当前岗位：{{ roleNames }}</p>
+      <template v-if="canTasks">
+        <el-alert v-if="taskError" :title="taskError" type="error" :closable="false" />
+        <el-button :loading="loading" @click="refreshTasks">刷新待办</el-button>
+        <div v-loading="loading" class="workspace mt-3">
+          <el-card v-for="group in taskGroups" :key="group.scope" shadow="never">
+            <h2>{{ group.title }}</h2>
+            <p v-if="!group.rows.length">{{ loading ? '正在读取' : taskError ? '暂无法确认任务' : '本页暂无任务' }}</p>
+            <p v-for="task in group.rows.slice(0,5)" :key="task.id">{{ actionNames[task.action] || task.action }} · 任务 {{ task.id }}</p>
+            <RouterLink to="/seed/tasks">进入业务待办 →</RouterLink>
+          </el-card>
+        </div>
+        <p class="muted">仅展示当前账号授权的首批任务，每组最多展示5条，不代表全部待办数量。</p>
+        <RouterLink to="/seed/assistant">使用 AI 工作助手 →</RouterLink>
+      </template>
+      <p v-else>请从下方已授权业务模块开始工作。</p>
+    </SeedPanel>
+    <SeedPanel title="知识与AI工具" description="按需使用知识检索及辅助分析">
       <div class="workspace">
         <el-card v-for="item in entries" :key="item.path" shadow="hover">
           <Icon :icon="item.icon" class="tile-icon" :size="28" />
@@ -9,9 +27,9 @@
         </el-card>
       </div>
     </SeedPanel>
-    <SeedPanel title="业务模块" description="未授权模块仅展示功能说明，不开放访问">
+    <SeedPanel title="业务模块" description="仅展示当前岗位可访问的业务模块">
       <div class="workspace">
-        <el-card v-for="item in businessEntries" :key="item.path" shadow="never">
+        <el-card v-for="item in authorizedEntries" :key="item.path" shadow="never">
           <Icon :icon="item.icon" class="tile-icon" :size="28" />
           <h2>{{ item.title }}</h2><p>{{ item.description }}</p>
           <RouterLink v-if="seedRouteAllowed(item.path,user.getRoles || [])" :to="item.path">进入模块 →</RouterLink>
@@ -31,6 +49,8 @@
   </SeedPage>
 </template>
 <script setup lang="ts">
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { taskPage, type SeedTask } from '@/api/seed/business'
 import SeedPage from './components/SeedPage.vue'
 import SeedPanel from './components/SeedPanel.vue'
 import { seedRouteAllowed } from '@/router/seedProduct'
@@ -45,6 +65,32 @@ const businessEntries = [
   {path:'/seed/warehouse',title:'仓储与库存',icon:'ep:box',description:'仓库管理、入库登记及库存查询。'},
   {path:'/seed/trace',title:'批次追溯',icon:'ep:connection',description:'查询批次关联的业务链路。'}
 ]
+const authorizedEntries = computed(() => businessEntries.filter(item => seedRouteAllowed(item.path,user.getRoles || [])))
+const canTasks = computed(() => seedRouteAllowed('/seed/tasks',user.getRoles || []))
+const names: Record<string,string> = {seed_rd_operator:'研发人员',seed_production_operator:'生产人员',seed_production_reviewer:'生产审核员',seed_processing_operator:'加工人员',seed_quality_operator:'质检人员',seed_quality_reviewer:'质量审核员',seed_warehouse_operator:'仓储人员',seed_warehouse_manager:'仓库管理员',seed_business_dispatcher:'业务调度员',seed_demo_viewer:'只读演示人员',seed_knowledge_admin:'知识管理员',seed_technical_admin:'技术管理员',seed_ai_product_manager:'AI产品经理',seed_department_lead:'部门负责人',seed_employee:'企业员工',super_admin:'系统管理员'}
+const roleNames = computed(() => (user.getRoles || []).map(role => names[role]).filter(Boolean).join('、') || '企业用户')
+const actionNames: Record<string,string> = {'plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记','report:submit':'质量检验','report:review':'质量审核','exception:handle':'异常处置','exception:decide':'处置决策','receipt:confirm':'仓储入库'}
+const mine = ref<SeedTask[]>([]), available = ref<SeedTask[]>([])
+const loading = ref(false), taskError = ref('')
+const taskGroups = computed(() => [{scope:'mine',title:'我的待办',rows:mine.value},{scope:'available',title:'可领取任务',rows:available.value}])
+let generation = 0
+async function refreshTasks(){
+  const token = ++generation
+  mine.value=[];available.value=[];taskError.value='';loading.value=false
+  if(!canTasks.value)return
+  loading.value=true
+  try {
+    const results=await Promise.allSettled([taskPage('mine'),taskPage('available')])
+    if(token!==generation)return
+    if(results[0].status==='fulfilled')mine.value=results[0].value.items
+    if(results[1].status==='fulfilled')available.value=results[1].value.items
+    if(results.some(result=>result.status==='rejected'))taskError.value='部分待办读取失败，请刷新重试。'
+  } catch { if(token===generation)taskError.value='待办读取失败，请刷新重试。' }
+  finally { if(token===generation)loading.value=false }
+}
+onMounted(refreshTasks)
+watch(()=>JSON.stringify(user.getRoles || []),refreshTasks)
+onBeforeUnmount(()=>{generation++})
 const entries = computed(() => [
   {path:'/d0-rag',title:'知识资产中心',icon:'ep:collection',description:'查看知识库与已索引文档；授权人员可上传资料。',action:'查看知识资产'},
   {path:'/ai-qa',title:'AI智能问答',icon:'ep:chat-dot-round',description:'基于已有知识库提问，核对回答原文。',action:'开始提问'},
