@@ -61,7 +61,8 @@ def prepare_artifacts():
         command(maven, "-B", "-ntp", *flags, "-f", "backend/pom.xml",
                 "-pl", "yudao-server", "-am", "-Dmaven.test.skip=true", "package")
         stamp.write_text(expected, encoding="ascii")
-    if not INSTALLED_LOCK.is_file() or INSTALLED_LOCK.read_bytes() != LOCK.read_bytes():
+    if (not INSTALLED_LOCK.is_file()
+            or INSTALLED_LOCK.read_text(encoding="utf-8") != LOCK.read_text(encoding="utf-8")):
         corepack = shutil.which("corepack.cmd") or shutil.which("corepack")
         if not corepack:
             raise SystemExit("Corepack is required for the first HR demo frontend install.")

@@ -99,6 +99,12 @@ python scripts/start_seed_platform.py
 
 Windows 上启动本机 MySQL（43306）、Redis（46379）和两个 Ollama 实例（11434、48134）后，双击 `start-hr-demo.bat`。首次运行使用仓库内初始化脚本创建独立的 `seed_hr_demo`，生成模拟业务和共享知识库，并自动启动 Vue、Java 和 Python。需要 JDK 17、Maven、Python 3、Node.js、Corepack 和 MySQL 客户端工具。模型和工具准备见上文。MySQL 的本地凭据通过 `SEED_MYSQL_USER`、`SEED_MYSQL_PASSWORD` 提供。
 
+Windows 首次克隆建议选较短的目录，并在克隆时启用仓库级长路径选项：
+
+```cmd
+git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterprise-AI-Platform.git SeedHR
+```
+
 打开 [业务智能助手](http://127.0.0.1:45173/business-assistants) 或 [登录页](http://127.0.0.1:45173/login)。租户填 **种业企业**，下列仅供隔离本机使用的演示账号统一密码为 **`SeedDemo!2026`**。
 
 | 演示账号 | 岗位与体验入口 |
