@@ -18,7 +18,7 @@
       <SeedPanel :title="current?.title" :description="profiles[active].purpose">
         <template #actions><el-button :disabled="busy || dataBusy || analysisBusy" @click="back">返回助手列表</el-button></template>
         <div class="specialty-actions">
-          <el-button v-for="task in profiles[active].tasks" :key="task.label" :disabled="analysisBusy" @click="businessQuestion=task.question; analyzeBusiness()">{{task.label}}</el-button>
+          <el-button v-for="task in profiles[active].tasks" :key="task.label" :disabled="analysisBusy" @click="runSpecialty(task.question)">{{task.label}}</el-button>
         </div>
         <p class="text-gray-500">专项分析使用实际授权记录，不执行写入或审批。</p>
       </SeedPanel>
@@ -38,20 +38,14 @@
         </template>
         <p class="text-gray-500">来源：业务数据库授权查询接口。以上为结构化查询与计算，不是模型推断。</p>
       </SeedPanel>
-      <SeedPanel title="相关知识资料（可选）" :description="current?.description">
-        <el-alert v-if="!libraries.length && !busy" title="暂无可访问知识库，仍可查询授权业务记录。" type="info" :closable="false"><RouterLink to="/d0-rag">前往知识资产中心</RouterLink></el-alert>
-        <el-form v-if="libraries.length" label-position="top" @submit.prevent="execute">
-          <el-form-item label="1. 选择知识来源" required><el-select v-model="library" :disabled="busy" placeholder="选择包含相关资料的知识库" @change="result = undefined"><el-option v-for="item in libraries" :key="item.id" :label="item.name" :value="item.id" /></el-select></el-form-item>
-          <el-form-item label="2. 描述业务任务" required><el-input v-model.trim="question" type="textarea" :autosize="{minRows:3,maxRows:6}" maxlength="500" show-word-limit :disabled="busy" :placeholder="current?.example" /></el-form-item>
-          <div class="task-actions"><el-button :disabled="busy" @click="question = current?.example || ''">填入示例问题</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="busy || !library || !question">执行查询</el-button></div>
-        </el-form>
-      </SeedPanel>
-      <SeedPanel title="AI 业务问答" description="独立于知识库，使用当前账号授权的业务记录；模型结论需人工核实">
+      <div ref="analysisAnchor" class="analysis-anchor"></div>
+      <SeedPanel title="AI 专项分析与业务问答" description="独立于知识库，使用当前账号授权的业务记录；模型结论需人工核实">
         <el-form label-position="top" @submit.prevent="analyzeBusiness">
           <el-form-item label="业务问题"><el-input v-model.trim="businessQuestion" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="analysisBusy" placeholder="例如：当前记录中有哪些需要关注的问题？" /></el-form-item>
           <el-button :disabled="analysisBusy" @click="businessQuestion = businessExamples[active] || ''">填入业务示例</el-button>
           <el-button type="primary" native-type="submit" :loading="analysisBusy" :disabled="analysisBusy || !businessQuestion">分析业务数据</el-button>
         </el-form>
+        <div v-if="analysisBusy" role="status"><el-skeleton :rows="3" animated/><p>正在读取授权记录并调用本地模型，请等待分析完成。</p></div>
         <el-alert v-if="analysisError" :title="analysisError" type="error" :closable="false" class="mt-3"/>
         <template v-if="analysisResult">
           <p class="text-gray-500">{{ analysisResult.model ? '本地模型：' + analysisResult.model : '未调用模型' }}；每类资源最多20条，不代表全量统计。</p>
@@ -63,6 +57,14 @@
             <p v-for="(value,key) in source.record" :key="key">{{ fieldLabel(source.resource, String(key)) }}：{{ value }}</p>
           </details>
         </template>
+      </SeedPanel>
+      <SeedPanel title="相关知识资料（可选）" :description="current?.description">
+        <el-alert v-if="!libraries.length && !busy" title="暂无可访问知识库，仍可查询授权业务记录。" type="info" :closable="false"><RouterLink to="/d0-rag">前往知识资产中心</RouterLink></el-alert>
+        <el-form v-if="libraries.length" label-position="top" @submit.prevent="execute">
+          <el-form-item label="1. 选择知识来源" required><el-select v-model="library" :disabled="busy" placeholder="选择包含相关资料的知识库" @change="result = undefined"><el-option v-for="item in libraries" :key="item.id" :label="item.name" :value="item.id" /></el-select></el-form-item>
+          <el-form-item label="2. 描述业务任务" required><el-input v-model.trim="question" type="textarea" :autosize="{minRows:3,maxRows:6}" maxlength="500" show-word-limit :disabled="busy" :placeholder="current?.example" /></el-form-item>
+          <div class="task-actions"><el-button :disabled="busy" @click="question = current?.example || ''">填入示例问题</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="busy || !library || !question">执行查询</el-button></div>
+        </el-form>
       </SeedPanel>
       <SeedPanel title="知识资料查询结果" description="核对回答与原始资料后再用于业务工作">
         <div v-if="busy" role="status"><el-skeleton :rows="4" animated /><p>正在读取知识库并生成回答…</p></div>
@@ -81,7 +83,7 @@
 <script setup lang="ts">
 import SeedPage from './components/SeedPage.vue'
 import SeedPanel from './components/SeedPanel.vue'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { businessPage, type BusinessRow } from '@/api/seed/business'
 import { useUserStore } from '@/store/modules/user'
 import { getAccessToken, getTenantId } from '@/utils/auth'
@@ -138,7 +140,16 @@ async function loadData(){
  for(const s of allowed){try{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
  }finally{dataBusy.value=false}
 }
+const analysisAnchor=ref<HTMLElement>()
 const businessQuestion = ref('')
+async function runSpecialty(prompt:string){
+ if(analysisBusy.value)return
+ businessQuestion.value=prompt
+ const pending=analyzeBusiness()
+ await nextTick()
+ analysisAnchor.value?.scrollIntoView({behavior:'smooth',block:'start'})
+ await pending
+}
 const analysisBusy = ref(false)
 const analysisError = ref('')
 type BusinessAnalysis = {answer:string;model:string|null;unavailable:string[];sources:{reference:number;resource:string;record:Record<string,string>}[]}
@@ -218,6 +229,7 @@ onMounted(() => run(async () => {
 }))
 </script>
 <style scoped>
+.analysis-anchor{scroll-margin-top:80px}
 .specialty-actions{display:flex;flex-wrap:wrap;gap:12px}.specialty-actions :deep(.el-button){margin:0}
 .assistant-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
 .assistant-icon { display:inline-flex; padding:12px; border-radius:10px; background:var(--el-color-primary-light-9); color:var(--el-color-primary); }
