@@ -1,5 +1,8 @@
 <template>
-  <doc-alert title="站内信配置" url="https://doc.iocoder.cn/notify/" />
+  <ContentWrap>
+    <h2 class="text-xl font-semibold">消息中心</h2>
+    <p class="text-gray-500">查看个人通知与消息，未读 {{ unreadCount }} 条</p>
+  </ContentWrap>
 
   <ContentWrap>
     <!-- 搜索工作栏 -->
@@ -125,6 +128,14 @@ defineOptions({ name: 'SystemMyNotify' })
 
 const message = useMessage() // 消息
 
+const unreadCount = ref(0)
+const refreshCount = async () => {
+  try { unreadCount.value = Number(await NotifyMessageApi.getUnreadNotifyMessageCount()) || 0 } catch { /* list remains usable */ }
+}
+const notifyRead = () => {
+  window.dispatchEvent(new Event('seed-notify-read'))
+  void refreshCount()
+}
 const loading = ref(true) // 列表的加载中
 const total = ref(0) // 列表的总页数
 const list = ref<NotifyMessageApi.NotifyMessageVO[]>([]) // 列表的数据
@@ -174,13 +185,15 @@ const openDetail = (data: NotifyMessageApi.NotifyMessageVO) => {
 
 /** 标记一条站内信已读 */
 const handleReadOne = async (id) => {
-  await NotifyMessageApi.updateNotifyMessageRead(id)
+  await NotifyMessageApi.updateNotifyMessageRead([id])
+  notifyRead()
   await getList()
 }
 
 /** 标记全部站内信已读 **/
 const handleUpdateAll = async () => {
   await NotifyMessageApi.updateAllNotifyMessageRead()
+  notifyRead()
   message.success('全部已读成功！')
   tableRef.value.clearSelection()
   await getList()
@@ -192,6 +205,7 @@ const handleUpdateList = async () => {
     return
   }
   await NotifyMessageApi.updateNotifyMessageRead(selectedIds.value)
+  notifyRead()
   message.success('批量已读成功！')
   tableRef.value.clearSelection()
   await getList()
@@ -214,5 +228,6 @@ const handleSelectionChange = (array: NotifyMessageApi.NotifyMessageVO[]) => {
 /** 初始化 **/
 onMounted(() => {
   getList()
+  void refreshCount()
 })
 </script>
