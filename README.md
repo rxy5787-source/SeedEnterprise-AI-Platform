@@ -2,7 +2,7 @@
 
 面向种业企业的本地化 AI 应用原型，将知识资产管理、跨部门业务协同与 AI 辅助填报结合，探索从知识检索到业务执行、反馈和评估的闭环。
 
-**当前版本：B10 集成验收阶段。默认分支 `main` 是唯一推荐运行入口。** 本项目使用合成业务数据，真实企业流程尚未核实，不是已验收的生产系统。
+**当前版本：B11 交付准备与 B10 回归验收阶段。默认分支 `main` 是唯一推荐运行入口。** 本项目使用合成业务数据，真实企业流程尚未核实，不是已验收的生产系统。
 
 ## 产品功能
 
@@ -96,6 +96,10 @@ python scripts/start_seed_platform.py
 先备份本地修改及数据库，停止应用；确认工作区干净后执行 `git switch main` 和 `git pull --ff-only origin main`。重新构建后端并按锁文件更新前端依赖。先运行 `python scripts/start_seed_platform.py --check`，再启动应用。已有业务数据不要重新 bootstrap；如迁移检查不通过，先审阅迁移计划，不自动执行写入。
 
 ## HR 本地演示
+
+已有演示环境：先关闭旧应用并备份本地代码和数据库，双击 `update-and-start-hr-demo.bat` 安全更新 main 后启动。首次获取该文件仍需手动拉取一次。只启动不更新时使用 `start-hr-demo.bat`。更新器拒绝非 main 分支、未提交修改及非快进更新；不会自动重置或迁移已有数据库。基础环境诊断可执行 `python scripts/start_hr_demo.py --check`（先加载本地环境配置）；仅检查基础工具及端口，不代表完整服务可用。Windows 新入口尚待实机验证。
+
+产品架构与技术说明见 [B11 交付说明](docs/business/B11-product-delivery.md)。
 
 Windows 上启动本机 MySQL（43306）、Redis（46379）和两个 Ollama 实例（11434、48134）后，双击 `start-hr-demo.bat`。首次运行使用仓库内初始化脚本创建独立的 `seed_hr_demo`，生成模拟业务和共享知识库，并自动启动 Vue、Java 和 Python。需要 JDK 17、Maven、Python 3、Node.js、Corepack 和 MySQL 客户端工具。模型和工具准备见上文。MySQL 的本地凭据通过 `SEED_MYSQL_USER`、`SEED_MYSQL_PASSWORD` 提供。
 
