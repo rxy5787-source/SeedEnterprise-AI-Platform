@@ -30,7 +30,7 @@
     <el-drawer v-model="drawer" title="业务详情" size="min(680px, 95%)">
       <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
       <el-descriptions v-loading="detailLoading" :column="1" border>
-        <el-descriptions-item v-for="(value, key) in detail" :key="key" :label="detailLabels[String(key)]||String(key)">
+        <el-descriptions-item v-for="(value, key) in displayDetail" :key="key" :label="detailLabels[String(key)]||String(key)">
           {{ formatValue(String(key),value) }}
         </el-descriptions-item>
       </el-descriptions>
@@ -69,8 +69,9 @@ const labels: Record<string,string> = {
   'report:submit':'质量检验','report:review':'质量审核','exception:handle':'异常处置',
   'exception:decide':'处置决策','receipt:confirm':'仓储入库'
 }
-const detailLabels:Record<string,string>={id:'业务ID',plan_no:'计划编号',variety_id:'品种ID',site_id:'基地ID',planned_qty:'计划产量',unit:'单位',start_date:'开始日期',end_date:'结束日期',status:'状态',revision:'修订次数',version:'版本',batch_no:'批次编号',harvest_qty:'收获数量',harvest_date:'收获日期'}
-function formatValue(k:string,v:unknown){if(v==null)return '—';if(k==='status')return ({APPROVED:'审批通过',DRAFT:'草稿',PENDING_REVIEW:'待审批',RETURNED:'已退回',ACTIVE:'已启用',OPEN:'待领取',CLAIMED:'处理中',DONE:'已完成'} as Record<string,string>)[String(v)]||String(v);if((k.endsWith('_date')||k.endsWith('_time'))&&/^\d{13}$/.test(String(v)))return new Date(Number(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});return typeof v==='object'?JSON.stringify(v):String(v)}
+const displayDetail=computed(()=>Object.fromEntries(Object.entries(detail.value).filter(([k])=>!(k==='variety_id'&&detail.value.variety_name)&&!(k==='site_id'&&detail.value.site_name))))
+const detailLabels:Record<string,string>={id:'业务ID',variety_name:'品种名称',site_name:'生产基地名称',plan_no:'计划编号',variety_id:'品种ID',site_id:'基地ID',planned_qty:'计划产量',unit:'单位',start_date:'开始日期',end_date:'结束日期',status:'状态',revision:'修订次数',version:'版本',batch_no:'批次编号',harvest_qty:'收获数量',harvest_date:'收获日期'}
+function formatValue(k:string,v:unknown){if(v==null)return '—';if(k==='status')return ({APPROVED:'审批通过',DRAFT:'草稿',PENDING_REVIEW:'待审批',RETURNED:'已退回',ACTIVE:'已启用',OPEN:'待领取',CLAIMED:'处理中',DONE:'已完成'} as Record<string,string>)[String(v)]||String(v);if((k.endsWith('_date')||k.endsWith('_time'))&&/^\d{13}$/.test(String(v)))return k.endsWith('_date')?new Date(Number(v)).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}):new Date(Number(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});return typeof v==='object'?JSON.stringify(v):String(v)}
 const states: Record<string,string> = { OPEN:'待领取', CLAIMED:'处理中', DONE:'已完成' }
 const resources: Record<string,string> = { plan:'plans', production_batch:'production-batches', processing_batch:'processing-batches', report:'reports', exception:'exceptions', release:'releases' }
 async function load(append = false) {
