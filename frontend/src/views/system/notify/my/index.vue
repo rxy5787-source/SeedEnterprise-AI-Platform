@@ -30,6 +30,7 @@
           <el-button v-if="taskLink(item) && activeLinks[item.id] !== 'done' && activeLinks[item.id] !== 'unavailable'" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
           <el-tag v-if="activeLinks[item.id] === 'done'" type="success">已完成</el-tag>
           <el-tag v-if="activeLinks[item.id] === 'unavailable'" type="info">当前不可办理</el-tag>
+          <el-button v-if="approvalReport(item)" :disabled="busy" type="primary" @click="openReport(item)">查看质量报告</el-button>
           <el-button v-if="approvalPlan(item)" :disabled="busy" type="primary" @click="openApproval(item)">查看生产计划</el-button>
           <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
         </div>
@@ -147,6 +148,20 @@ async function loadTasks(append = false) {
     cursor.value = result.nextCursor
   } catch { if (version === taskGeneration) taskError.value = '待办查询失败，请刷新重试。' }
   finally { if (version === taskGeneration) taskLoading.value = false }
+}
+function approvalReport(item: Notify.NotifyMessageVO): string | undefined {
+  if (item.templateCode !== 'seed_approval_notice' || !seedProductEnabled || !seedRouteAllowed('/seed/quality', user.getRoles)) return
+  let params: unknown = item.templateParams
+  if (typeof params === 'string') { try { params = JSON.parse(params) } catch { return } }
+  if (!params || typeof params !== 'object') return
+  const id = (params as Record<string, unknown>).reportId
+  return typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id) ? id : undefined
+}
+async function openReport(item: Notify.NotifyMessageVO) {
+  const reportId = approvalReport(item), version = session
+  if (!reportId || busy.value) return
+  if (!item.readStatus) await markOne(item.id)
+  if (version === session && approvalReport(item) === reportId) void router.push({ path: '/seed/quality', query: { reportId } })
 }
 function approvalPlan(item: Notify.NotifyMessageVO): string | undefined {
   if (item.templateCode !== 'seed_approval_notice' || !seedProductEnabled || !seedRouteAllowed('/seed/production', user.getRoles)) return

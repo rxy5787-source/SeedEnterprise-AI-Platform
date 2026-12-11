@@ -59,7 +59,9 @@ const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPer
 import {displayBusinessValue,businessFieldLabel} from '../businessDisplay'
 import AnalysisPanel from './AnalysisPanel.vue'
 import StatisticsPanel from '../StatisticsPanel.vue'
-import {ref,computed,onMounted,onBeforeUnmount} from 'vue'
+import {ref,computed,onMounted,onBeforeUnmount,watch} from 'vue'
+import {useRoute} from 'vue-router'
+const route=useRoute()
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {businessPage,businessDetail,businessWrite} from '@/api/seed/business'
 import type {BusinessRow} from '@/api/seed/business'
@@ -122,6 +124,12 @@ async function activate(row:BusinessRow){
  catch{ElMessage.error('启用失败，请刷新后重试')}
  finally{saving.value=false}
 }
-onMounted(reload)
+function locateReport(){
+ const id=route.query.reportId
+ if(typeof id!=='string'||!/^[1-9]\d{0,18}$/.test(id))return false
+ tab.value='reports';reload();void inspect({id});return true
+}
+watch(()=>route.query.reportId,()=>{detailGeneration++;drawer.value=false;detail.value={};locateReport()})
+onMounted(()=>{if(!locateReport())reload()})
 onBeforeUnmount(()=>{generation++;detailGeneration++})
 </script>
