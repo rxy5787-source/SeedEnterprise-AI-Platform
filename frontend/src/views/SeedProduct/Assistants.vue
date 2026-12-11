@@ -127,6 +127,7 @@ import SeedPanel from './components/SeedPanel.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { businessPage, taskPage, type SeedTask, type BusinessRow } from '@/api/seed/business'
 import { useUserStore } from '@/store/modules/user'
+import request from '@/config/axios'
 import { getAccessToken, getTenantId } from '@/utils/auth'
 const assistants = [
   { key: 'research', icon: 'ep:reading', title: '研发分析助手', description: '查询品种、批次和研发记录', example: '某品种的研发记录中有哪些明确事实？' },
@@ -171,7 +172,9 @@ const harvest=section('production-batches','收获批次',['harvest:complete','p
 const processing=section('processing-batches','加工批次',['processing:complete','report:submit'],{batch_no:'批次编号',input_qty:'投入量',output_qty:'产出量',loss_qty:'损耗量',loss_reason:'损耗原因',unit:'单位'})
 const reports=section('reports','质量报告',['report:submit','report:review'],{report_no:'报告编号',batch_no:'批次编号',sample_no:'样品编号',rule_result:'规则判定',status:'状态'})
 const inventory=section('inventory','库存',['inventory:read'],{warehouse_name:'仓库',processing_batch_no:'加工批次',on_hand:'现存量',reserved:'预留量',unit:'单位'})
-const sections:Record<string,Section[]>={research:[plans],production:[plans,harvest,processing],quality:[reports],operations:[processing,inventory]}
+const varieties=section('varieties','品种档案',['variety:write','plan:write'],{code:'品种编码',name:'品种名称',crop:'作物类别',status:'状态'})
+const sites=section('sites','基地档案',['site:write','plan:write'],{code:'基地编码',name:'基地名称',status:'状态'})
+const sections:Record<string,Section[]>={research:[varieties,sites,plans],production:[plans,harvest,processing],quality:[reports],operations:[processing,inventory]}
 const snapshots=ref<(Section&{rows:BusinessRow[];more:boolean})[]>([])
 function lossRate(rows:BusinessRow[]){
  if(!rows.length||new Set(rows.map(r=>r.unit)).size!==1||rows.some(r=>!String(r.unit??'').trim()))return '数据不足'
@@ -236,7 +239,7 @@ async function loadData(){
  try{
  const allowed=(sections[active.value]||[]).filter(s=>user.getPermissions.has('seed:demo:read')||s.actions.some(a=>user.getPermissions.has('seed:'+a)))
  if(!allowed.length){dataError.value='当前账号没有此场景的业务查询权限。';return}
- for(const s of allowed){try{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
+ for(const s of allowed){try{if(['varieties','sites'].includes(s.resource)){const rows=await request.get<BusinessRow[]>({url:'/seed/'+s.resource+'/page',params:{limit:20}});snapshots.value.push({...s,rows,more:rows.length===20})}else{const p=await businessPage(s.resource);snapshots.value.push({...s,rows:p.items,more:!!p.nextCursor})}}catch{dataError.value+=(dataError.value?'；':'')+s.label+'查询失败，请检查权限或服务状态'}}
  }finally{dataBusy.value=false}
 }
 const analysisAnchor=ref<HTMLElement>()
@@ -255,7 +258,7 @@ const analysisError = ref('')
 type Evidence = {reference:number;resource:string;record:Record<string,string>}
 type BusinessAnalysis = {answer:string;model:string|null;unavailable:string[];sources:Evidence[];trace?:{nodes:Evidence[];relations:{from:number;to:number;relation:string}[];limited:boolean}|null}
 const analysisResult = ref<BusinessAnalysis>()
-const businessExamples:Record<string,string> = {research:'当前生产计划涉及哪些品种和基地？',production:'当前生产和加工记录中有哪些需要关注的问题？',quality:'当前质量报告有哪些判定结果？',operations:'当前库存和加工记录中有哪些异常值得核对？'}
+const businessExamples:Record<string,string> = {research:'当前授权品种档案有哪些作物类别、品种和状态？基地与生产计划有哪些记录？',production:'当前生产和加工记录中有哪些需要关注的问题？',quality:'当前质量报告有哪些判定结果？',operations:'当前库存和加工记录中有哪些异常值得核对？'}
 const resourceLabels:Record<string,string> = Object.fromEntries(Object.values(sections).flat().map(s=>[s.resource,s.label]))
 Object.assign(resourceLabels,{exceptions:'质量异常',releases:'质量放行',receipts:'入库记录'})
 const relationLabels:Record<string,string>={harvest:'收获',processing:'加工',inspection:'质检',exception:'异常',release:'放行',receipt:'入库',stock:'库存'}
@@ -282,7 +285,7 @@ async function analyzeBusiness(target?:AnalysisTarget){
 }
 const active = ref('research')
 const profiles:Record<string,{dashboard:string;purpose:string;scope:string;tasks:{label:string;question:string}[]}> = {
- research:{dashboard:'品种与基地概况',purpose:'了解当前生产计划涉及的品种和基地，为研发资料核对提供线索。',scope:'当前仅有生产计划证据，不代表品种试验或育种效果。',tasks:[{label:'品种与基地梳理',question:'列出当前记录涉及的品种与基地及对应计划编号。'},{label:'研发资料缺口',question:'根据现有计划字段指出哪些研发结论缺乏证据。'}]},
+ research:{dashboard:'品种与基地概况',purpose:'核对品种档案、基地档案及生产计划，为研发资料管理提供线索。',scope:'当前依据授权品种、基地档案及生产计划；不代表品种试验或育种效果。',tasks:[{label:'品种档案状态核查',question:'按作物类别和档案状态列出已读取品种，区分草稿与启用状态，不推断育种效果。'},{label:'品种与基地梳理',question:'列出当前记录涉及的品种与基地及对应计划编号。'},{label:'研发资料缺口',question:'根据现有计划字段指出哪些研发结论缺乏证据。'}]},
  production:{dashboard:'生产执行与加工损耗',purpose:'查看生产进度、原料与加工损耗，发现需要人工核对的记录。',scope:'各指标仅覆盖已读取的每类最多20条记录，不代表全量完成率。',tasks:[{label:'检查待审批计划',question:'列出待审批计划及其编号；没有依据时说明。'},{label:'分析加工损耗',question:'列出有损耗的加工批次、投入量、损耗量和原因，指出缺失字段。'},{label:'生成生产工作摘要',question:'按计划、收获、加工分别总结已读取记录及待核对事项。'}]},
  quality:{dashboard:'质量报告判定概况',purpose:'核对质量报告规则判定、样品与报告状态。',scope:'规则判定不是最终放行结论；未接入的检测指标不作推断。',tasks:[{label:'汇总规则判定',question:'按报告规则判定归类，列出报告编号和状态。'},{label:'检查报告信息缺口',question:'指出报告编号、样品编号、判定或状态缺失的记录。'}]},
  operations:{dashboard:'库存与加工经营概况',purpose:'核对库存预留、现存量和加工损耗，辅助运营管理。',scope:'不包含财务、销售收入或全企业经营绩效。',tasks:[{label:'核对库存预留',question:'列出预留量超过现存量或数量缺失的库存记录。'},{label:'检查加工损耗原因',question:'列出有损耗但原因缺失的加工记录。'}]}
