@@ -58,8 +58,8 @@ public class SeedApprovalNotice {
         if(eligible) {
             Long templateId=jdbc.queryForObject("SELECT id FROM system_notify_template WHERE code='seed_approval_notice' AND status=0 AND deleted=0",Long.class);
             var template=new NotifyTemplateDO().setId(templateId).setCode("seed_approval_notice").setType(1).setNickname("审批结果");
-            String result=switch(String.valueOf(row.get("decision"))) {case "approve" -> report?"审核通过，批次放行":"审批通过";case "reject" -> "审核拒绝，批次隔离";case "retest" -> "审核决定：重新检验";case "terminate" -> "审核决定：终止批次";default -> report?"审核退回，需重新检验":"审批退回";};
-            messages.createNotifyMessage(recipient,UserTypeEnum.ADMIN.getValue(),template,"【"+(exception?"质量异常":report?"质量报告":"生产计划")+result+"】提交版本 "+row.get("revision")+"，请在"+((report||exception)?"质量管理":"生产管理")+"中查看审批记录。",Map.of(exception?"exceptionId":report?"reportId":"planId",String.valueOf(row.get("plan_id")),"revision",String.valueOf(row.get("revision")),"eventKey",Long.toString(event)));
+            String result=switch(String.valueOf(row.get("decision"))) {case "approve" -> report?"审核通过，批次放行":"审批通过";case "reject" -> report?"审核拒绝，批次隔离":"审批拒绝";case "retest" -> "审核决定：重新检验";case "terminate" -> "审核决定：终止批次";default -> report?"审核退回，需重新检验":"审批退回";};
+            messages.createNotifyMessage(recipient,UserTypeEnum.ADMIN.getValue(),template,"【"+(exception?"质量异常":report?"质量报告":"生产计划")+result+"】"+(exception?"":"提交版本 "+row.get("revision")+"，")+"请在"+((report||exception)?"质量管理":"生产管理")+"中查看审批记录。",Map.of(exception?"exceptionId":report?"reportId":"planId",String.valueOf(row.get("plan_id")),"revision",String.valueOf(row.get("revision")),"eventKey",Long.toString(event)));
         }
         jdbc.update("UPDATE seed_approval_notice_outbox SET status=?,attempts=attempts+1 WHERE tenant_id=? AND event_id=?",eligible?"SENT":"EXPIRED",tenant,event);
     }
