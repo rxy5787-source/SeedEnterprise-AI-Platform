@@ -27,7 +27,7 @@
      <el-form-item label="入库任务" required><el-select v-model="receipt.taskId"><el-option v-for="t in tasks" :key="t.id" :label="'任务 '+t.id" :value="t.id"/></el-select></el-form-item>
      <el-card shadow="never" class="mb-4">
       <h3>AI智能入库填表</h3>
-      <el-input v-model="aiText" type="textarea" :rows="3" maxlength="8000" placeholder="描述入库单号、实际数量及目标仓库名称或编码"/>
+      <el-input v-model="aiText" type="textarea" :rows="3" maxlength="8000" placeholder="当前放行批次已关联。请描述实际入库单号、数量及目标仓库名称或编码"/>
       <el-button :loading="aiLoading" :disabled="!aiText.trim()||!receipt.taskId||saving" @click="generateReceipt">生成入库草稿</el-button>
       <el-alert v-if="aiNotice" :title="aiNotice" type="info" :closable="false"/>
       <el-checkbox v-if="aiApplied" v-model="aiConfirmed">已核实AI生成的全部字段</el-checkbox>
@@ -85,7 +85,7 @@ async function recordUsage(decision:'CONFIRMED'|'DISCARDED'){
 }
 async function discardDraft(){try{await recordUsage('DISCARDED');assistantExecutionId.value='';assistantTaskId.value='';aiApplied.value=false;aiConfirmed.value=false;receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='已放弃草稿，请手动填写。'}catch{aiNotice.value='反馈记录失败，请重试。'}}
 watch(receipt,()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
-watch(()=>receipt.value.taskId,id=>{if(assistantTaskId.value&&id!==assistantTaskId.value){resetAI();receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='任务已切换，请重新填写或生成草稿。'}})
+watch(()=>receipt.value.taskId,()=>{if(visible.value&&mode.value==='receipt'&&(aiApplied.value||aiLoading.value||usageId.value||assistantExecutionId.value)){resetAI();receipt.value={...receipt.value,warehouseId:'',receiptNo:'',qty:''};aiNotice.value='任务已切换，请重新填写或生成草稿。'}})
 watch(visible,v=>{if(!v){aiToken++;aiLoading.value=false}})
 function resetAI(){assistantExecutionId.value='';assistantTaskId.value='';usageId.value='';applied={};aiToken++;aiText.value='';aiNotice.value='';aiLoading.value=false;aiApplied.value=false;aiConfirmed.value=false}
 async function generateReceipt(){
@@ -113,7 +113,7 @@ function applyDraft(draft:AssistantDraft){
   const q=grams(receipt.value.qty),remaining=grams(String(source.value?.remaining_qty))
   if(q===null||remaining===null||q<=BigInt(0)||q>remaining)notes.push('入库数量无效或超过剩余可入库量')
   if(Object.keys(applied).length){usedAI=true;assistantExecutionId.value=draft.draftExecutionId||'';assistantTaskId.value=receipt.value.taskId;}
-  aiApplied.value=true;aiConfirmed.value=false
+  aiApplied.value=Object.keys(applied).length>0;aiConfirmed.value=false
   const labels:Record<string,string>={receiptNo:'入库单号',qty:'入库数量',warehouseName:'仓库'}
   aiNotice.value=['请核实生成结果',...notes,...(draft.missing||[]).map(k=>'待补充：'+(labels[k]||k)),...(draft.issues||[])].join('；')
 }
