@@ -22,6 +22,12 @@
       </el-table-column>
     </el-table>
     <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
+    <el-dialog v-model="detailVisible" title="生产计划详情" width="min(650px,95%)">
+      <el-descriptions v-if="detail" :column="1" border>
+        <el-descriptions-item v-for="c in columns.plans" :key="c.key" :label="c.label">{{ displayValue(c.key,detail[c.key] ?? "—") }}</el-descriptions-item>
+      </el-descriptions>
+      <template #footer><el-button @click="detailVisible=false">关闭</el-button><el-button v-if="detail && canCreate && ['DRAFT','RETURNED'].includes(String(detail.status))" type="primary" @click="editDetail">编辑计划</el-button></template>
+    </el-dialog>
     <el-dialog v-model="submitVisible" title="提交生产计划审批" width="min(500px,95%)" :close-on-click-modal="false">
  <DepartmentSelect v-if="submitVisible" v-model="reviewDept" initiating-action="plan:submit" target-action="plan:review"/>
  <template #footer><el-button :disabled="submitting" @click="submitVisible=false">取消</el-button><el-button type="primary" :loading="submitting" :disabled="!reviewDept" @click="confirmSubmit">确认提交</el-button></template>
@@ -62,7 +68,7 @@ const user=useUserStore()
 const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
 import { ElMessage, ElMessageBox } from 'element-plus'
 import request from '@/config/axios'
-import { businessPage, businessWrite } from '@/api/seed/business'
+import { businessDetail, businessPage, businessWrite } from '@/api/seed/business'
 import type { BusinessRow } from '@/api/seed/business'
 defineOptions({name:'SeedProductionManagement'})
 type Resource = 'varieties'|'sites'|'plans'
@@ -191,6 +197,21 @@ async function confirmSubmit(){
  catch{ElMessage.error('提交失败，请检查部门规则及计划状态')}
  finally{submitting.value=false}
 }
-onMounted(async()=>{if(!tabs.value.some(t=>t.key===resource.value))resource.value=tabs.value[0]?.key||'plans';reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft&&resource.value==='plans'){await open();if(visible.value)applyDraft(draft)}}})
-onBeforeUnmount(()=>{generation++;aiToken++})
+const detailVisible=ref(false),detail=ref<BusinessRow|null>(null)
+let detailGeneration=0
+async function locatePlan(){
+ const token=++detailGeneration,id=route.query.planId
+ detailVisible.value=false;detail.value=null
+ if(typeof id!=='string'||!/^[1-9]\d{0,18}$/.test(id))return
+ resource.value='plans';reload()
+ try{
+  const result=await businessDetail('plans',id)
+  if(token!==detailGeneration||route.query.planId!==id)return
+  detail.value=result;detailVisible.value=true
+ }catch{if(token===detailGeneration)ElMessage.warning('计划不可查看，请确认当前业务权限。')}
+}
+function editDetail(){const row=detail.value;if(!row||!canCreate.value)return;detailVisible.value=false;void open(row)}
+watch(()=>route.query.planId,()=>void locatePlan())
+onMounted(async()=>{if(route.query.planId){await locatePlan();return;}if(!tabs.value.some(t=>t.key===resource.value))resource.value=tabs.value[0]?.key||'plans';reload();if(route.query.assistant==='1'){const draft=takeDraft('production');if(draft&&resource.value==='plans'){await open();if(visible.value)applyDraft(draft)}}})
+onBeforeUnmount(()=>{generation++;aiToken++;detailGeneration++})
 </script>
