@@ -30,6 +30,10 @@ public class SeedBusinessQueryService {
     private Resource resolve(String name){var r=RESOURCES.get(name);if(r==null)throw new IllegalArgumentException("INVALID_INPUT");return r;}
     private record Scope(String sql,List<Object> args){}
     private Scope scope(Resource r,SeedAccess.Actor a){
+        if(access.allows(a,"demo:read")) {
+            if("stock_transaction".equals(r.type())) return new Scope("(b.dept_id=? AND EXISTS (SELECT 1 FROM seed_inventory_lot l WHERE l.tenant_id=b.tenant_id AND l.id=b.lot_id AND l.dept_id=?))",List.of(a.deptId(),a.deptId()));
+            return new Scope("(b.dept_id=?)",List.of(a.deptId()));
+        }
         if("stock_transaction".equals(r.type())){
             if(!access.allows(a,"inventory:read"))throw new AccessDeniedException("Resource unavailable");
             return new Scope("(b.dept_id=? AND EXISTS (SELECT 1 FROM seed_inventory_lot l WHERE l.tenant_id=b.tenant_id AND l.id=b.lot_id AND l.dept_id=?))",List.of(a.deptId(),a.deptId()));
