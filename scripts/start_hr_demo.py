@@ -106,7 +106,7 @@ def prepare_database():
             "INSERT INTO seed_hr_demo_install VALUES (1,'preparing');")
     elif sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() "
              "AND table_name='seed_hr_demo_install'") != ["1"]:
-        raise SystemExit("Existing HR schema has no ownership marker. It was left intact.")
+        raise SystemExit(f"数据库 {SCHEMA} 已存在，但缺少演示环境归属标记。已保留全部数据；请联系维护者检查初始化记录，不要直接删除数据库。")
     command(sys.executable, "-B", "scripts/migrate_seed_business.py", "--require-current")
     phase = sql("SELECT phase FROM seed_hr_demo_install WHERE id=1")
     if phase not in (["preparing"], ["ready"]):
@@ -145,13 +145,15 @@ def main():
     configure_environment()
     if any(reachable(port) for port in (48180, 48181, 48182, 45173)):
         raise SystemExit("Stop the already running application before launching the isolated HR demo.")
-    for port in (43306, 46379, 11434, 48134):
+    for name, port in (("MySQL", 43306), ("Redis", 46379), ("Ollama 对话模型", 11434), ("Ollama 向量模型", 48134)):
         if not reachable(port):
-            raise SystemExit(f"Required local service is unavailable on port {port}.")
+            raise SystemExit(f"{name} 未启动或端口 {port} 不可访问，请先启动对应本地服务。")
     RUNTIME.mkdir(exist_ok=True)
+    print("[1/4] 检查并准备应用构建产物，首次构建可能需要较长时间。", flush=True)
     prepare_artifacts()
+    print(f"[2/4] 检查独立演示数据库 {SCHEMA}。", flush=True)
     preparing = prepare_database()
-    backup = RUNTIME / "hr-demo-before-fixtures.sql"
+    backup = RUNTIME / f"{SCHEMA}-before-fixtures.sql"
     if preparing:
         prepare_staff()
         dump = os.getenv("SEED_MYSQLDUMP_BIN") or shutil.which("mysqldump")
@@ -166,6 +168,7 @@ def main():
             if not temporary_backup.is_file() or not temporary_backup.stat().st_size:
                 raise SystemExit("HR demo backup is empty; fixture initialization stopped.")
             temporary_backup.replace(backup)
+    print("[3/4] 检查运行环境并启动应用。", flush=True)
     command(sys.executable, "-B", "scripts/start_seed_platform.py", "--check")
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
     if not preparing:
@@ -204,6 +207,7 @@ def main():
                 except (OSError, ValueError, TypeError, AttributeError) as exc:
                     last_error = type(exc).__name__ + ": application readiness check failed"
             time.sleep(2)
+        print("[4/4] 初始化模拟业务数据与共享知识库，请勿关闭窗口。", flush=True)
         os.environ["SEED_HR_DEMO_PASSWORD"] = DEMO_PASSWORD
         command(sys.executable, "-B", "scripts/seed_hr_demo.py", "--backup", str(backup))
         sql("UPDATE seed_hr_demo_install SET phase='ready' WHERE id=1 AND phase='preparing';")
