@@ -1,12 +1,13 @@
 <template>
   <ContentWrap>
-    <StatisticsPanel :allowed-kinds="['processing']" class="mb-4"/>
+    <StatisticsPanel v-if="canReadProcessed" :allowed-kinds="['processing']" class="mb-4"/>
     <h2>加工管理</h2>
     <el-tabs v-model="tab" @tab-change="reload">
-      <el-tab-pane label="原料批次" name="production-batches"/>
-      <el-tab-pane label="加工批次" name="processing-batches"/>
+      <el-tab-pane v-if="canReadRaw" label="原料批次" name="production-batches"/>
+      <el-tab-pane v-if="canReadProcessed" label="加工批次" name="processing-batches"/>
     </el-tabs>
-    <el-button @click="reload">刷新</el-button>
+    <el-alert v-if="!canReadProcessed && canReadRaw" title="当前岗位可查看原料批次；加工批次由加工或质检岗位查看。" type="info" :closable="false"/>
+    <el-button v-if="canReadRaw || canReadProcessed" @click="reload">刷新</el-button>
     <el-alert v-if="error" :title="error" :type="denied ? 'warning' : 'error'" :closable="false"/>
     <el-table v-if="!denied" v-loading="loading" :data="rows" row-key="id">
       <el-table-column prop="batch_no" label="批次编号" min-width="140"/>
@@ -68,12 +69,15 @@ import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import {useRoute} from 'vue-router'
 import StatisticsPanel from '../StatisticsPanel.vue'
 import request from '@/config/axios'
-import { ref,onMounted,onBeforeUnmount,watch } from 'vue'
+import { ref,computed,onMounted,onBeforeUnmount,watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { businessPage,businessDetail,businessWrite,taskPage } from '@/api/seed/business'
 import type { BusinessRow,SeedTask } from '@/api/seed/business'
 defineOptions({name:'SeedProcessingManagement'})
-const tab=ref('production-batches'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null)
+const demoRead=computed(()=>can('seed_demo_viewer','demo:read'))
+const canReadRaw=computed(()=>demoRead.value||can('seed_production_operator','harvest:complete')||can('seed_processing_operator','processing:complete'))
+const canReadProcessed=computed(()=>demoRead.value||can('seed_processing_operator','processing:complete')||can('seed_quality_operator','report:submit'))
+const tab=ref(canReadRaw.value?'production-batches':'processing-batches'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null)
 const denied=ref(false)
 const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),formError=ref('')
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
@@ -115,6 +119,9 @@ let generation=0,opening=0
 let pendingKey='',pendingPayload=''
 async function load(append=false){
  const token=++generation
+ if(!(tab.value==='production-batches'?canReadRaw.value:canReadProcessed.value)){
+  rows.value=[];cursor.value=null;loading.value=false;denied.value=true;error.value='当前岗位没有此类批次查询权限。';return
+ }
  loading.value=true;error.value='';denied.value=false
  try{
   const result=await businessPage(tab.value,append?cursor.value||undefined:undefined)
@@ -124,6 +131,7 @@ async function load(append=false){
  finally{if(token===generation)loading.value=false}
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
+watch([canReadRaw,canReadProcessed],()=>{if(tab.value==='production-batches'&&!canReadRaw.value&&canReadProcessed.value)tab.value='processing-batches';else if(tab.value==='processing-batches'&&!canReadProcessed.value&&canReadRaw.value)tab.value='production-batches';reload()})
 async function open(row:BusinessRow){
  if(!can('seed_processing_operator','processing:complete'))return
  if(saving.value)return
