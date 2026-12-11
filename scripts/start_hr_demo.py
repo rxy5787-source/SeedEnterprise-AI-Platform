@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from bootstrap_db import password_hash
 from seed_hr_demo import ROLES, SCHEMA, sql
@@ -47,8 +47,11 @@ def prepare_artifacts():
     # Reuse an existing build for the same revision after confirming it contains the HR route fix.
     valid = False
     if JAR.is_file():
-        with ZipFile(JAR) as build:
-            valid = b"DataPermissionUtils" in build.read("BOOT-INF/classes/cn/iocoder/yudao/server/seed/SeedAccess.class")
+        try:
+            with ZipFile(JAR) as build:
+                valid = b"DataPermissionUtils" in build.read("BOOT-INF/classes/cn/iocoder/yudao/server/seed/SeedAccess.class")
+        except (OSError, KeyError, BadZipFile):
+            print("Existing backend JAR is invalid; rebuilding it.", flush=True)
     if not valid or not stamp.is_file() or stamp.read_text(encoding="ascii") != expected:
         maven = os.getenv("SEED_MAVEN_BIN") or shutil.which("mvn.cmd") or shutil.which("mvn")
         if not maven:
@@ -138,10 +141,14 @@ def main():
         if not dump:
             raise SystemExit("mysqldump is required for the first HR demo startup.")
         if not backup.is_file() or not backup.stat().st_size:
+            temporary_backup = backup.with_suffix(".sql.tmp")
             subprocess.run([dump, "--no-defaults", "--protocol=TCP", "-h", "127.0.0.1", "-P", "43306",
                             "-u", os.getenv("SEED_MYSQL_USER", "root"), "--single-transaction", "--no-tablespaces",
-                            "--set-gtid-purged=OFF", f"--result-file={backup}", SCHEMA],
+                            "--set-gtid-purged=OFF", f"--result-file={temporary_backup}", SCHEMA],
                            env=dict(os.environ, MYSQL_PWD=os.getenv("SEED_MYSQL_PASSWORD", "")), check=True)
+            if not temporary_backup.is_file() or not temporary_backup.stat().st_size:
+                raise SystemExit("HR demo backup is empty; fixture initialization stopped.")
+            temporary_backup.replace(backup)
     command(sys.executable, "-B", "scripts/start_seed_platform.py", "--check")
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
     if not preparing:
