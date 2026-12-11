@@ -17,7 +17,7 @@
   </section>
   <section v-if="taskResultsVisible" class="work-result">
    <h3>真实业务待办</h3>
-   <p>以下为当前账号可访问的待办任务，每类最多展示20条，不代表全部任务。</p>
+   <p>以下为当前账号可访问的待办任务；本人待办与可领取任务各最多读取5页，每页20条。</p>
    <el-alert v-if="taskQueryError" :title="taskQueryError" type="warning" :closable="false"/>
    <el-table :data="taskResults" v-loading="busy" empty-text="本次未读取到待办记录">
     <el-table-column prop="id" label="任务编号"/>
@@ -36,7 +36,7 @@
     <el-button v-if="pendingTask?.status==='CLAIMED'" :disabled="pendingDetailBusy" @click="router.push({path:'/seed/tasks',query:{taskId:pendingTask?.id}})">前往办理该任务</el-button>
     <el-button v-else :disabled="pendingDetailBusy" @click="router.push('/seed/tasks')">前往待办领取</el-button>
    </el-dialog>
-   <p v-if="taskResultsMore">还有更多记录，请前往业务待办分页查看。</p>
+   <p v-if="taskResultsMore">查询可能尚未覆盖全部记录，请前往业务待办继续分页查看。</p>
    <el-button :disabled="busy" @click="router.push('/seed/tasks')">前往业务待办办理</el-button>
   </section>
   <section v-if="knowledge" class="work-result">
@@ -478,21 +478,41 @@ const taskResultsVisible=ref(false),taskResults=ref<SeedTask[]>([]),taskQueryErr
 function isTaskQuery(text:string){return /查询|查看|列出|整理|有哪些/.test(text)&&/待办|待处理|任务状态|任务/.test(text)&&!/生成.*草稿|办理.*草稿/.test(text)}
 async function queryTasks(token:number){
  taskResultsVisible.value=true;taskResults.value=[];taskQueryError.value='';taskResultsMore.value=false
- budget('planning');const mine=await Promise.allSettled([taskPage('mine')])
- budget('planning');const available=await Promise.allSettled([taskPage('available')])
- if(token!==epoch)return
  const rows=new Map<string,SeedTask>()
- for(const result of [...mine,...available]){
-  if(result.status==='rejected'){taskQueryError.value='部分任务接口未能读取，请核对权限或前往业务待办重试。';continue}
-  taskResultsMore.value ||= !!result.value.nextCursor
-  for(const row of result.value.items)if(row.status==='OPEN'||row.status==='CLAIMED')rows.set(row.id,row)
+ // Alternate scopes so a long queue cannot consume the entire request budget.
+ const scopes=['mine','available'] as const
+ const cursors:Record<string,string|undefined>={mine:undefined,available:undefined}
+ const finished=new Set<string>()
+ const seen:Record<string,Set<string>>={mine:new Set(),available:new Set()}
+ for(let round=0;round<5;round++){
+  for(const scope of scopes){
+   if(token!==epoch)return
+   if(finished.has(scope))continue
+   if(calls.value>=20){taskResultsMore.value=true;continue}
+   try{
+    budget('planning')
+    const page=await taskPage(scope,cursors[scope])
+    if(token!==epoch)return
+    for(const row of page.items)if(row.status==='OPEN'||row.status==='CLAIMED')rows.set(row.id,row)
+    const next=page.nextCursor
+    if(!next){finished.add(scope);continue}
+    if(seen[scope].has(next)){finished.add(scope);taskResultsMore.value=true;taskQueryError.value='分页游标重复，已停止该范围查询。';continue}
+    seen[scope].add(next);cursors[scope]=next
+   }catch{
+    if(token!==epoch)return
+    finished.add(scope);taskResultsMore.value=true
+    taskQueryError.value='部分任务接口未能读取，请核对权限或前往业务待办重试。'
+   }
+  }
+  if(finished.size===scopes.length||calls.value>=20)break
  }
+ taskResultsMore.value ||= finished.size<scopes.length
  const groups:Record<string,string[]>={production:['plan:review','harvest:complete'],processing:['processing:complete'],quality:['report:submit','report:review','exception:handle','exception:decide'],warehouse:['receipt:confirm']}
  const query=question.value
  const selectedGroups=[...(/生产|收获/.test(query)?['production']:[]),...(/加工/.test(query)?['processing']:[]),...(/质量|质检|检测/.test(query)?['quality']:[]),...(/仓储|入库|库存/.test(query)?['warehouse']:[])]
  const actions=new Set(selectedGroups.flatMap(k=>groups[k]))
  taskResults.value=[...rows.values()].filter(row=>!actions.size||actions.has(row.action))
- notice.value=taskQueryError.value?'任务查询存在失败，请核对下方提示。':selectedGroups.length?'已按业务关键词筛选首批授权待办，未覆盖后续分页。':'已查询各业务类型的首批授权待办。'
+ notice.value=taskQueryError.value?'任务查询存在失败，请核对下方提示。':selectedGroups.length?'已按业务关键词筛选本次读取的授权待办。':'已查询本次读取范围内的授权待办。'
 }
 function clarificationNotice(p:Plan){
  const text=question.value
