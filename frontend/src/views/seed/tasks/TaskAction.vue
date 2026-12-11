@@ -38,7 +38,7 @@ import {ref,computed,watch,onBeforeUnmount,onMounted} from 'vue'
 import {businessWrite} from '@/api/seed/business'
 import type {SeedTask,BusinessRow} from '@/api/seed/business'
 const props=defineProps<{task:SeedTask;detail:BusinessRow;assistantDraft?:AssistantDraft}>()
-const emit=defineEmits<{(e:'completed'):void}>()
+const emit=defineEmits<{(e:'completed',result:{nextAction:string;departmentId:string}):void}>()
 const decision=ref(''),reason=ref(''),dept=ref(''),batchNo=ref(''),quantity=ref(''),harvestDate=ref(''),disposition=ref('')
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
 const futureDate=(d:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(d)>today()
@@ -118,8 +118,9 @@ async function save(){
  }
  if(deptField.value)data[deptField.value]=dept.value
  const payload=JSON.stringify([path,data]);if(payload!==previous){previous=payload;key=crypto.randomUUID()}
+ const nextAction=routeTarget.value,departmentId=dept.value
  saving.value=true
- try{const final=finalFields();const recordId=await businessWrite(path,data,key);completedTask=t.id;if(t.action==='harvest:complete'){await recordTiming(recordId)}try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed')}catch{error.value='提交失败，请检查权限及版本；相同内容重试沿用请求编号。'}finally{saving.value=false}
+ try{const final=finalFields();const recordId=await businessWrite(path,data,key);completedTask=t.id;if(t.action==='harvest:complete'){await recordTiming(recordId)}try{await usage.report('CONFIRMED',final)}catch{console.warn('AI usage feedback unavailable')}emit('completed',{nextAction,departmentId})}catch{error.value='提交失败，请检查权限及版本；相同内容重试沿用请求编号。'}finally{saving.value=false}
 }
 async function recordTiming(recordId:string){
  const elapsedMs=Math.round(performance.now()-openedAt)
