@@ -10,7 +10,7 @@
             <h2>{{ group.title }}</h2>
             <p v-if="!group.rows.length">{{ loading ? '正在读取' : taskError ? '暂无法确认任务' : '本页暂无任务' }}</p>
             <div v-for="task in group.rows.slice(0,5)" :key="task.id" class="task-row">
-              <span>{{ actionNames[task.action] || task.action }} · 任务 {{ task.id }}</span>
+              <span>{{ actionNames[task.action] || task.action }} · {{ task.business_no || ('关联记录 ' + task.biz_id) }}</span>
               <RouterLink :to="{path:'/seed/tasks',query:{taskId:task.id,scope:group.scope}}">{{ group.scope==='available'?'查看并领取':'继续办理' }} →</RouterLink>
             </div>
             <RouterLink :to="{path:'/seed/tasks',query:{scope:group.scope}}">查看全部 →</RouterLink>
