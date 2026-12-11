@@ -1,6 +1,6 @@
 import request from '@/config/axios'
 export type TaskScope = 'mine' | 'available' | 'done'
-export interface SeedTask {
+export interface SeedTask {business_no?:string|null;
   id: string
   biz_id: string
   biz_type: string
