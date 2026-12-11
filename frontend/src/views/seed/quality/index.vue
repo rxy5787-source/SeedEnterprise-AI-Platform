@@ -4,14 +4,14 @@
   <h2>质量管理</h2>
   <el-tabs v-model="tab" @tab-change="reload"><el-tab-pane v-for="t in tabs" :key="t.key" :name="t.key" :label="t.label"/></el-tabs>
   <el-button @click="reload">刷新</el-button>
-  <el-button v-if="tab==='standards'" type="primary" @click="openStandard">新增检验标准</el-button>
+  <el-button v-if="tab==='standards'&&can('seed_quality_reviewer','standard:write')" type="primary" @click="openStandard">新增检验标准</el-button>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/>
   <el-table v-loading="loading" :data="rows" row-key="id">
    <el-table-column prop="id" label="ID" width="100"/>
    <el-table-column v-for="c in columns[tab]" :key="c[0]" :prop="c[0]" :label="c[1]" min-width="120"><template #default="{row}">{{displayBusinessValue(c[0],row[c[0]]??row[relatedIds[c[0]]])}}</template></el-table-column>
    <el-table-column label="操作" width="160"><template #default="{row}">
     <el-button link type="primary" @click="inspect(row)">详情</el-button>
-    <el-button v-if="tab==='standards'&&row.status==='DRAFT'" link type="primary" :disabled="saving" @click="activate(row)">启用</el-button>
+    <el-button v-if="tab==='standards'&&row.status==='DRAFT'&&can('seed_quality_reviewer','standard:activate')" link type="primary" :disabled="saving" @click="activate(row)">启用</el-button>
    </template></el-table-column>
   </el-table>
   <el-button v-if="cursor" :loading="loading" @click="load(true)">加载更多</el-button>
@@ -53,6 +53,9 @@
  </ContentWrap>
 </template>
 <script setup lang="ts">
+import {useUserStore} from '@/store/modules/user'
+const user=useUserStore()
+const can=(role:string,action:string)=>user.getRoles.includes(role)&&user.getPermissions.has('seed:'+action)
 import {displayBusinessValue} from '../businessDisplay'
 import AnalysisPanel from './AnalysisPanel.vue'
 import StatisticsPanel from '../StatisticsPanel.vue'
@@ -92,8 +95,9 @@ async function inspect(row:BusinessRow){
  catch{if(token===detailGeneration)detailError.value='详情读取失败'}
  finally{if(token===detailGeneration)detailLoading.value=false}
 }
-function openStandard(){if(saving.value)return;form.value=blank();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
+function openStandard(){if(!can('seed_quality_reviewer','standard:write'))return;if(saving.value)return;form.value=blank();formError.value='';pendingPayload='';pendingKey='';visible.value=true}
 async function save(){
+ if(!can('seed_quality_reviewer','standard:write'))return
  if(saving.value)return
  const f=form.value;formError.value=''
  const codes=new Set(f.items.map(i=>i.code.trim().toLowerCase()))
@@ -110,6 +114,7 @@ async function save(){
  finally{saving.value=false}
 }
 async function activate(row:BusinessRow){
+ if(!can('seed_quality_reviewer','standard:activate'))return
  if(saving.value)return
  saving.value=true
  try{await ElMessageBox.confirm('确认启用该版本标准？','启用标准')}catch{saving.value=false;return}
