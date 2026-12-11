@@ -7,8 +7,8 @@
       <el-tab-pane label="加工批次" name="processing-batches"/>
     </el-tabs>
     <el-button @click="reload">刷新</el-button>
-    <el-alert v-if="error" :title="error" type="error" :closable="false"/>
-    <el-table v-loading="loading" :data="rows" row-key="id">
+    <el-alert v-if="error" :title="error" :type="denied ? 'warning' : 'error'" :closable="false"/>
+    <el-table v-if="!denied" v-loading="loading" :data="rows" row-key="id">
       <el-table-column prop="batch_no" label="批次编号" min-width="140"/>
       <template v-if="tab==='production-batches'">
         <el-table-column prop="harvest_qty" label="收获量（kg）"/>
@@ -74,6 +74,7 @@ import { businessPage,businessDetail,businessWrite,taskPage } from '@/api/seed/b
 import type { BusinessRow,SeedTask } from '@/api/seed/business'
 defineOptions({name:'SeedProcessingManagement'})
 const tab=ref('production-batches'),rows=ref<BusinessRow[]>([]),cursor=ref<string|null>(null)
+const denied=ref(false)
 const loading=ref(false),error=ref(''),visible=ref(false),saving=ref(false),formError=ref('')
 const source=ref<BusinessRow|null>(null),tasks=ref<SeedTask[]>([]),taskId=ref('')
 const blank=()=>({batchNo:'',input:'',output:'',loss:'',lossReason:'',packageSpec:'',qualityDeptId:''})
@@ -114,12 +115,12 @@ let generation=0,opening=0
 let pendingKey='',pendingPayload=''
 async function load(append=false){
  const token=++generation
- loading.value=true;error.value=''
+ loading.value=true;error.value='';denied.value=false
  try{
   const result=await businessPage(tab.value,append?cursor.value||undefined:undefined)
   if(token!==generation)return
   rows.value=append?[...rows.value,...result.items]:result.items;cursor.value=result.nextCursor
- }catch{if(token===generation)error.value='查询失败，请检查业务权限。'}
+ }catch(e){if(token===generation){const message=typeof e==='string'?e:e instanceof Error?e.message:String((e as {msg?:string})?.msg||'');denied.value=/权限|403|Forbidden/i.test(message);error.value=denied.value?'当前账号没有此批次的查询权限，请联系管理员核对加工岗位授权。':'批次查询失败，请检查服务状态后刷新。';if(!append){rows.value=[];cursor.value=null}}}
  finally{if(token===generation)loading.value=false}
 }
 function reload(){rows.value=[];cursor.value=null;void load()}
