@@ -18,7 +18,7 @@
   <h3>智能填表Skill使用统计</h3>
   <el-button :loading="skillBusy" @click="loadSkills">刷新Skill统计</el-button>
   <el-alert v-if="skillError" :title="skillError" type="warning" :closable="false"/>
-  <el-table :data="skills" empty-text="暂无已记录执行">
+  <el-table :data="skills" :empty-text="skillError ? '统计读取失败或部分不可用' : '暂无已记录执行'">
    <el-table-column label="业务场景"><template #default="{row}">{{names[row.skill]||row.skill}}</template></el-table-column>
    <el-table-column prop="attempts" label="执行次数"/>
    <el-table-column prop="succeeded" label="成功"/>
@@ -37,7 +37,7 @@
   <h3>业务操作耗时对照</h3>
   <el-button :loading="timingBusy" @click="loadTiming">刷新耗时样本</el-button>
   <el-alert v-if="timingError" :title="timingError" type="warning" :closable="false"/>
-  <el-table :data="timings" empty-text="暂无成功登记的耗时样本">
+  <el-table :data="timings" :empty-text="timingError ? '统计读取失败或部分不可用' : '暂无成功登记的耗时样本'">
    <el-table-column label="业务场景"><template #default="{row}">{{timingNames[row.scene]||row.scene}}</template></el-table-column>
    <el-table-column label="操作方式"><template #default="{row}">{{row.mode==='MANUAL'?'纯人工':'AI辅助'}}</template></el-table-column>
    <el-table-column prop="samples" label="样本数"/>
@@ -47,7 +47,7 @@
   <h3>统一助手运行与模型反馈（最近7天）</h3>
   <el-button :loading="assistantBusy" @click="loadAssistant">刷新助手统计</el-button>
   <el-alert v-if="assistantError" :title="assistantError" type="warning" :closable="false"/>
-  <el-table :data="runtimeRows" empty-text="暂无执行记录">
+  <el-table :data="runtimeRows" :empty-text="assistantError ? '统计读取失败或部分不可用' : '暂无执行记录'">
    <el-table-column prop="operation" label="操作"/>
    <el-table-column prop="total" label="调用次数"/>
    <el-table-column prop="returned_count" label="正常返回"/>
@@ -56,7 +56,7 @@
    <el-table-column prop="running_count" label="执行中"/>
   </el-table>
   <p v-if="routeSummary">意图反馈 {{routeSummary.feedbackCount}} 条；一致 {{routeSummary.matchedCount}} 条；纠正 {{routeSummary.correctedCount}} 条；澄清 {{routeSummary.clarifiedCount}} 条。</p>
-  <el-table :data="knowledgeRows" empty-text="暂无知识评价">
+  <el-table :data="knowledgeRows" :empty-text="assistantError ? '统计读取失败或部分不可用' : '暂无知识评价'">
    <el-table-column prop="verdict" label="回答评价"/>
    <el-table-column prop="citation_verdict" label="引用评价"/>
    <el-table-column prop="sample_count" label="样本数"/>
@@ -65,7 +65,7 @@
   <h3>统一助手字段提取评价（最近7天）</h3>
   <el-button :loading="fieldBusy" @click="loadFields">刷新字段评价</el-button>
   <el-alert v-if="fieldError" :title="fieldError" type="warning" :closable="false"/>
-  <el-table :data="fieldRows" empty-text="暂无真实字段评价">
+  <el-table :data="fieldRows" :empty-text="fieldError ? '统计读取失败或部分不可用' : '暂无真实字段评价'">
    <el-table-column label="业务场景"><template #default="{row}">{{names[row.skill]||row.skill}}</template></el-table-column>
    <el-table-column prop="field" label="字段"/>
    <el-table-column prop="correct" label="正确"/>
