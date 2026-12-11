@@ -30,21 +30,30 @@ public class SeedTaskNotice {
     public void afterCommit(long tenant, long taskId) {
         if (!TransactionSynchronizationManager.isSynchronizationActive())
             throw new IllegalStateException("Task notification requires transaction");
+        Integer version = jdbc.queryForObject("SELECT version FROM seed_task WHERE tenant_id=? AND id=?", Integer.class, tenant, taskId);
+        jdbc.update("INSERT INTO seed_task_notice_outbox (tenant_id,task_id,task_version) VALUES (?,?,?) ON DUPLICATE KEY UPDATE task_version=task_version", tenant, taskId, version);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override public void afterCommit() {
-                try { transaction.executeWithoutResult(status -> deliver(tenant, taskId)); }
+                try { transaction.executeWithoutResult(status -> sendPending(tenant, taskId, version)); }
                 catch (RuntimeException ex) { log.warn("Task notification failed for task {}", taskId, ex); }
             }
         });
     }
-    private void deliver(long tenant, long taskId) {
+    private void sendPending(long tenant, long taskId, int version) {
+        var rows = jdbc.queryForList("SELECT status FROM seed_task_notice_outbox WHERE tenant_id=? AND task_id=? AND task_version=? FOR UPDATE", tenant, taskId, version);
+        if (rows.isEmpty() || !"PENDING".equals(rows.get(0).get("status"))) return;
+        deliver(tenant, taskId, version);
+        jdbc.update("UPDATE seed_task_notice_outbox SET status='SENT',sent_at=CURRENT_TIMESTAMP(3),attempts=attempts+1 WHERE tenant_id=? AND task_id=? AND task_version=?", tenant, taskId, version);
+    }
+    private void deliver(long tenant, long taskId, int version) {
         var task = jdbc.queryForMap("SELECT candidate_dept_id,candidate_role,action,status,assignee_id,version FROM seed_task WHERE tenant_id=? AND id=? FOR UPDATE", tenant, taskId);
+        if (((Number) task.get("version")).intValue() != version) return;
         if (!(task.get("candidate_dept_id") instanceof Number dept)) return;
         String state = (String) task.get("status");
         if (!"OPEN".equals(state) && !"CLAIMED".equals(state)) return;
         String scope = "OPEN".equals(state) ? "available" : "mine";
         var templateIds = jdbc.queryForList("SELECT id FROM system_notify_template WHERE code=? AND status=0 AND deleted=0", Long.class, "seed_task_notice");
-        if (templateIds.size() != 1) { log.warn("Task notification template unavailable"); return; }
+        if (templateIds.size() != 1) throw new IllegalStateException("Task notification template unavailable");
         var template = new NotifyTemplateDO().setId(templateIds.get(0)).setCode("seed_task_notice").setType(1).setNickname("业务待办");
         var recipients = jdbc.queryForList("SELECT id FROM system_users WHERE tenant_id=? AND dept_id=? AND status=0 AND deleted=0 AND (? IS NULL OR id=?)", Long.class,
             tenant, dept.longValue(), task.get("assignee_id"), task.get("assignee_id"));
