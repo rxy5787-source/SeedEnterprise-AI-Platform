@@ -51,6 +51,8 @@ export const seedNavigation = [
 export function seedRouteAllowed(path: string, roles: string[]) {
   if (/^\/system\/menu\/?$/.test(path)) return roles.includes('super_admin')
   const entry = seedNavigation.find((item) => item.path === path.replace(/\/+$/, ''))
+  // An authenticated account awaiting role assignment can use the workbench and profile only.
+  if (entry && entry.path !== '/index' && roles.length === 0) return false
   return !entry || !('access' in entry) || seedAccess(roles)[entry.access]
 }
 
