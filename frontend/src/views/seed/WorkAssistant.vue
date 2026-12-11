@@ -39,7 +39,7 @@
     </el-descriptions>
     <p v-if="!pendingDetailBusy&&!pendingDetailError&&!Object.keys(pendingDetail).length">未返回可展示的业务字段。</p>
     <el-button v-if="pendingTask?.status==='CLAIMED'" :disabled="pendingDetailBusy" @click="router.push({path:'/seed/tasks',query:{taskId:pendingTask?.id}})">前往办理该任务</el-button>
-    <el-button v-else :disabled="pendingDetailBusy" @click="router.push('/seed/tasks')">前往待办领取</el-button>
+    <el-button v-else :disabled="pendingDetailBusy" @click="router.push({path:'/seed/tasks',query:{taskId:pendingTask?.id,scope:'available'}})">前往待办领取</el-button>
    </el-dialog>
    <p v-if="taskResultsMore">查询可能尚未覆盖全部记录，请前往业务待办继续分页查看。</p>
    <el-button :disabled="busy" @click="router.push('/seed/tasks')">前往业务待办办理</el-button>
