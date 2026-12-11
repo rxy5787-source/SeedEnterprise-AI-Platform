@@ -36,6 +36,30 @@ class PreflightTests(unittest.TestCase):
         self.which = patch.object(hr.shutil, "which", return_value="/mock/tool").start()
         self.ports = patch.object(hr, "reachable", side_effect=lambda p: p in (43306,46379,11434,48134)).start()
 
+    def test_registration_isolated(self):
+        with patch.object(hr, "sql", side_effect=[["seed_hr_demo\t43306"], ["1"], [], ["true"]]) as sql:
+            hr.configure_registration()
+            self.assertEqual(sql.call_count, 4)
+            self.assertIn("UPDATE infra_config", sql.call_args_list[2].args[0])
+
+    def test_registration_wrong_database(self):
+        with patch.object(hr, "sql", return_value=["seed_d0\t43306"]) as sql:
+            with self.assertRaises(SystemExit):
+                hr.configure_registration()
+            sql.assert_called_once()
+
+    def test_registration_other_schema(self):
+        with patch.object(hr, "SCHEMA", "seed_d0"), patch.object(hr, "sql") as sql:
+            hr.configure_registration()
+            sql.assert_not_called()
+
+    def test_registration_missing_or_duplicate_config(self):
+        for count in ("0", "2"):
+            with patch.object(hr, "sql", side_effect=[["seed_hr_demo\t43306"], [count]]) as sql:
+                with self.assertRaises(SystemExit):
+                    hr.configure_registration()
+                self.assertEqual(sql.call_count, 2)
+
     def test_healthy(self):
         hr.check_environment()
 
