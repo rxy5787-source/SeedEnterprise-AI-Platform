@@ -25,10 +25,13 @@
         </el-form>
       </SeedPanel>
       <SeedPanel title="业务数据分析" description="按当前账号权限读取最近20条记录，不代表全企业统计">
-        <el-button :loading="dataBusy" :disabled="dataBusy" @click="loadData">读取业务数据</el-button>
+        <el-alert v-if="dataBusy" title="正在读取授权业务记录…" type="info" :closable="false"/>
+        <el-button :loading="dataBusy" :disabled="dataBusy" @click="loadData">刷新业务数据</el-button>
         <el-alert v-if="dataError" :title="dataError" type="warning" :closable="false" class="mt-3"/>
         <template v-for="section in snapshots" :key="section.resource">
           <h3>{{section.label}}（本页 {{section.rows.length}} 条{{section.more ? "，还有更多" : ""}}）</h3>
+          <div v-if="section.rows.length" class="metric-grid"><div v-for="m in metrics(section.resource,section.rows)" :key="m.label" class="metric"><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div>
+          <el-alert v-for="note in observations(section.resource,section.rows)" :key="note" :title="note" type="warning" :closable="false" class="mb-2"/>
           <el-table :data="section.rows" empty-text="授权范围内暂无记录"><el-table-column v-for="field in section.fields" :key="field.key" :label="field.label" min-width="120"><template #default="{row}">{{row[field.key] ?? "—"}}</template></el-table-column></el-table>
           <p v-if="section.resource==='processing-batches'">本页加工损耗率：{{lossRate(section.rows)}}</p>
         </template>
@@ -65,10 +68,10 @@ const user=useUserStore()
 const dataBusy=ref(false),dataError=ref('')
 type Section={resource:string;label:string;actions:string[];fields:{key:string;label:string}[]}
 const section=(resource:string,label:string,actions:string[],fields:Record<string,string>):Section=>({resource,label,actions,fields:Object.entries(fields).map(([key,label])=>({key,label}))})
-const plans=section('plans','生产计划',['plan:write','plan:review','harvest:complete'],{plan_no:'计划编号',variety_name:'品种',site_name:'基地',planned_qty:'计划产量',unit:'单位'})
+const plans=section('plans','生产计划',['plan:write','plan:review','harvest:complete'],{plan_no:'计划编号',variety_name:'品种',site_name:'基地',planned_qty:'计划产量',unit:'单位',status:'状态'})
 const harvest=section('production-batches','收获批次',['harvest:complete','processing:complete'],{batch_no:'批次编号',harvest_qty:'收获量',remaining_qty:'剩余量',unit:'单位'})
-const processing=section('processing-batches','加工批次',['processing:complete','report:submit'],{batch_no:'批次编号',input_qty:'投入量',output_qty:'产出量',loss_qty:'损耗量',unit:'单位'})
-const reports=section('reports','质量报告',['report:submit','report:review'],{report_no:'报告编号',batch_no:'批次编号',sample_no:'样品编号',rule_result:'规则判定'})
+const processing=section('processing-batches','加工批次',['processing:complete','report:submit'],{batch_no:'批次编号',input_qty:'投入量',output_qty:'产出量',loss_qty:'损耗量',loss_reason:'损耗原因',unit:'单位'})
+const reports=section('reports','质量报告',['report:submit','report:review'],{report_no:'报告编号',batch_no:'批次编号',sample_no:'样品编号',rule_result:'规则判定',status:'状态'})
 const inventory=section('inventory','库存',['inventory:read'],{warehouse_name:'仓库',processing_batch_no:'加工批次',on_hand:'现存量',reserved:'预留量',unit:'单位'})
 const sections:Record<string,Section[]>={research:[plans],production:[plans,harvest,processing],quality:[reports],operations:[processing,inventory]}
 const snapshots=ref<(Section&{rows:BusinessRow[];more:boolean})[]>([])
@@ -76,6 +79,26 @@ function lossRate(rows:BusinessRow[]){
  if(!rows.length||new Set(rows.map(r=>r.unit)).size!==1||rows.some(r=>r.input_qty==null||r.loss_qty==null))return '数据不足'
  const input=rows.reduce((s,r)=>s+Number(r.input_qty),0),loss=rows.reduce((s,r)=>s+Number(r.loss_qty),0)
  return Number.isFinite(input)&&Number.isFinite(loss)&&input>0?(100*loss/input).toFixed(2)+'%':'数据不足'
+}
+function metrics(resource:string,rows:BusinessRow[]){
+ const count=(key:string,value:string)=>rows.filter(r=>r[key]===value).length
+ const result=[{label:'本页记录数',value:String(rows.length)}]
+ if(resource==='plans')result.push({label:'审批通过',value:String(count('status','APPROVED'))},{label:'待审批',value:String(count('status','PENDING_REVIEW'))})
+ if(resource==='processing-batches')result.push({label:'本页加工损耗率',value:lossRate(rows)})
+ if(resource==='inventory')result.push({label:'现存量为零的记录',value:String(rows.filter(r=>r.on_hand!=null&&Number(r.on_hand)===0).length)})
+ if(resource==='reports'){
+  const groups=new Map<string,number>()
+  for(const r of rows){const k=String(r.rule_result??'未记录');groups.set(k,(groups.get(k)||0)+1)}
+  for(const [k,v] of groups)result.push({label:'规则判定：'+k,value:String(v)})
+ }
+ return result
+}
+function observations(resource:string,rows:BusinessRow[]){
+ const notes:string[]=[]
+ if(resource==='plans'&&rows.some(r=>r.status==='PENDING_REVIEW'))notes.push('本页存在待审批计划，请关注审批进度。')
+ if(resource==='processing-batches'&&rows.some(r=>r.loss_qty!=null&&Number(r.loss_qty)>0&&!String(r.loss_reason??'').trim()))notes.push('本页存在有加工损耗但未记录原因的批次，请核对原始记录。')
+ if(resource==='inventory'&&rows.some(r=>r.on_hand!=null&&r.reserved!=null&&Number(r.reserved)>Number(r.on_hand)))notes.push('本页存在预留量大于现存量的记录，请核对库存。')
+ return notes
 }
 async function loadData(){
  if(dataBusy.value)return
@@ -96,7 +119,7 @@ const busy = ref(false)
 const error = ref('')
 type Result = {session_id: number; answer: string; elapsed_ms: number; sources: {reference: number; name: string; number: number; excerpt: string}[]}
 const result = ref<Result>()
-function choose(key: string) { snapshots.value=[];dataError.value='';active.value = key; selectedAssistant.value = true; result.value = undefined; question.value = ''; error.value = '' }
+function choose(key: string) { snapshots.value=[];dataError.value='';active.value = key; selectedAssistant.value = true; result.value = undefined; question.value = ''; error.value = ''; void loadData() }
 function back() { selectedAssistant.value = false; result.value = undefined; question.value = ''; error.value = '' }
 async function request<T>(path: string, body?: string): Promise<T> {
   const token = getAccessToken(), tenant = getTenantId()
@@ -138,4 +161,5 @@ onMounted(() => run(async () => {
 .answer { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; }
 details { padding:12px; margin:8px 0; border:1px solid var(--el-border-color-light); border-radius:8px; }
 .result-footer { margin-top:20px; color:var(--el-text-color-secondary); font-size:13px; }
+.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:12px 0}.metric{padding:12px;border:1px solid var(--el-border-color-light);border-radius:8px;display:flex;flex-direction:column;gap:8px}.metric span{color:var(--el-text-color-secondary);font-size:13px}.metric strong{font-size:22px}
 </style>
