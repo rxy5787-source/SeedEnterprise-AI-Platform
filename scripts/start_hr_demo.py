@@ -179,6 +179,10 @@ def main():
             if not temporary_backup.is_file() or not temporary_backup.stat().st_size:
                 raise SystemExit("HR demo backup is empty; fixture initialization stopped.")
             temporary_backup.replace(backup)
+    # Configure storage only for a verified isolated HR schema, never the development database.
+    if sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
+        raise SystemExit("Unexpected database; storage configuration stopped.")
+    command(sys.executable, "-B", "scripts/start_backend.py", "--configure-storage-only")
     print("[3/4] 检查运行环境并启动应用。", flush=True)
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]
     if not preparing and not args.extend:
