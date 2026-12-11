@@ -78,7 +78,9 @@ public class YudaoWebAutoConfiguration {
                 }
                 pathPrefixes.put(api.getPrefix(), // api 前缀
                         clazz -> clazz.isAnnotationPresent(RestController.class)
-                                && matcher.match(api.getController(), clazz.getPackage().getName()));
+                                && (matcher.match(api.getController(), clazz.getPackage().getName())
+                                || ("/admin-api".equals(api.getPrefix())
+                                    && "cn.iocoder.yudao.server.seed".equals(clazz.getPackage().getName()))));
             }
 
         };
