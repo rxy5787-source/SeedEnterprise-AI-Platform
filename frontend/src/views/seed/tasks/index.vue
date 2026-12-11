@@ -14,7 +14,7 @@
         <template #default="{ row }">{{ labels[row.action] || row.action }}</template>
       </el-table-column>
       <el-table-column prop="biz_id" label="业务编号" min-width="130" />
-      <el-table-column prop="create_time" label="创建时间" min-width="160" />
+      <el-table-column label="创建时间" min-width="160"><template #default="{row}">{{formatValue("create_time",row.create_time)}}</template></el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">{{ states[row.status] || row.status }}</template>
       </el-table-column>
@@ -26,12 +26,12 @@
       </el-table-column>
     </el-table>
     <el-button v-if="cursor" class="mt-3" :loading="loading" @click="load(true)">加载更多</el-button>
-    <el-collapse class="mt-4"><el-collapse-item title="部门任务调度（仅授权调度员）"><DispatchPanel/></el-collapse-item><el-collapse-item title="部门流转配置（仅授权调度员）"><RoutePanel/></el-collapse-item></el-collapse>
+    <el-collapse v-if="canDispatch" class="mt-4"><el-collapse-item title="部门任务调度（仅授权调度员）"><DispatchPanel/></el-collapse-item><el-collapse-item title="部门流转配置（仅授权调度员）"><RoutePanel/></el-collapse-item></el-collapse>
     <el-drawer v-model="drawer" title="业务详情" size="min(680px, 95%)">
       <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" />
       <el-descriptions v-loading="detailLoading" :column="1" border>
-        <el-descriptions-item v-for="(value, key) in detail" :key="key" :label="String(key)">
-          {{ typeof value === 'object' ? JSON.stringify(value) : value }}
+        <el-descriptions-item v-for="(value, key) in detail" :key="key" :label="detailLabels[String(key)]||String(key)">
+          {{ formatValue(String(key),value) }}
         </el-descriptions-item>
       </el-descriptions>
       <InspectionForm v-if="activeTask && activeTask.action==='report:submit' && activeTask.status==='CLAIMED' && !detailLoading && !detailError" :key="activeTask.id" :task="activeTask" :detail="detail" :assistant-draft="assistantDraft" @completed="completed"/>
@@ -40,7 +40,10 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useUserStore } from '@/store/modules/user'
+const user=useUserStore()
+const canDispatch=computed(()=>user.getRoles.includes('seed_business_dispatcher')&&user.getPermissions.has('seed:task:assign'))
 import { useRoute } from 'vue-router'
 import {takeDraft,type AssistantDraft} from '../assistantHandoff'
 import InspectionForm from './InspectionForm.vue'
@@ -66,6 +69,8 @@ const labels: Record<string,string> = {
   'report:submit':'质量检验','report:review':'质量审核','exception:handle':'异常处置',
   'exception:decide':'处置决策','receipt:confirm':'仓储入库'
 }
+const detailLabels:Record<string,string>={id:'业务ID',plan_no:'计划编号',variety_id:'品种ID',site_id:'基地ID',planned_qty:'计划产量',unit:'单位',start_date:'开始日期',end_date:'结束日期',status:'状态',revision:'修订次数',version:'版本',batch_no:'批次编号',harvest_qty:'收获数量',harvest_date:'收获日期'}
+function formatValue(k:string,v:unknown){if(v==null)return '—';if(k==='status')return ({APPROVED:'审批通过',DRAFT:'草稿',PENDING_REVIEW:'待审批',RETURNED:'已退回',ACTIVE:'已启用',OPEN:'待领取',CLAIMED:'处理中',DONE:'已完成'} as Record<string,string>)[String(v)]||String(v);if((k.endsWith('_date')||k.endsWith('_time'))&&/^\d{13}$/.test(String(v)))return new Date(Number(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});return typeof v==='object'?JSON.stringify(v):String(v)}
 const states: Record<string,string> = { OPEN:'待领取', CLAIMED:'处理中', DONE:'已完成' }
 const resources: Record<string,string> = { plan:'plans', production_batch:'production-batches', processing_batch:'processing-batches', report:'reports', exception:'exceptions', release:'releases' }
 async function load(append = false) {
