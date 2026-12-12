@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.mq.producer.user.AdminUserProducer;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import cn.iocoder.yudao.module.system.service.dept.PostService;
+import cn.iocoder.yudao.module.system.service.dept.SeedDeptPostService;
 import cn.iocoder.yudao.module.system.service.oauth2.OAuth2TokenService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
@@ -78,6 +79,8 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     private DeptService deptService;
     @MockitoBean
     private PostService postService;
+    @MockitoBean
+    private SeedDeptPostService seedDeptPostService;
     @MockitoBean
     private PermissionService permissionService;
     @MockitoBean
@@ -133,6 +136,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
         // 调用
         Long userId = userService.createUser(reqVO);
+        verify(seedDeptPostService).validateAssignment(reqVO.getDeptId(), reqVO.getPostIds());
         // 断言
         AdminUserDO user = userMapper.selectById(userId);
         assertPojoEquals(reqVO, user, "password", "id");
@@ -169,6 +173,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         // 准备参数
         UserSaveReqVO reqVO = randomPojo(UserSaveReqVO.class, o -> {
             o.setId(dbUser.getId());
+            o.setDeptId(dbUser.getDeptId());
             o.setSex(RandomUtil.randomEle(SexEnum.values()).getSex());
             o.setMobile(randomString());
             o.setPostIds(asSet(2L, 3L));
@@ -189,6 +194,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
         // 调用
         userService.updateUser(reqVO);
+        verify(seedDeptPostService).validateAssignment(reqVO.getDeptId(), singleton(3L));
         // 断言
         AdminUserDO user = userMapper.selectById(reqVO.getId());
         assertPojoEquals(reqVO, user, "password");
