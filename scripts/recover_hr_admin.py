@@ -29,7 +29,7 @@ def main():
                 raise RuntimeError("Unexpected database")
             cur.execute("""SELECT id, password FROM system_users
                 WHERE username=%s AND tenant_id=1 AND deleted=0 AND status=0
-                FOR UPDATE""", ("admin",))
+                """ + (" FOR UPDATE" if args.apply else ""), ("admin",))
             rows = cur.fetchall()
             if len(rows) != 1:
                 raise RuntimeError("Expected exactly one enabled admin")
@@ -52,6 +52,8 @@ def main():
             raw = password.encode("utf-8")
             if not 12 <= len(raw) <= 72:
                 raise RuntimeError("Password must be 12–72 UTF-8 bytes")
+            if bcrypt.checkpw(raw, old_hash.removeprefix("{initial}").encode("ascii")):
+                raise RuntimeError("Choose a different password")
             new_hash = "{initial}" + bcrypt.hashpw(raw, bcrypt.gensalt(rounds=10)).decode("ascii")
             cur.execute("""UPDATE system_users SET password=%s
                 WHERE id=%s AND tenant_id=1 AND username='admin'
