@@ -3,6 +3,9 @@ on:
   push:
     branches: [feature/b0-business-foundation]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -18,10 +21,21 @@ jobs:
         with:
           node-version: '22.22.1'
       - run: corepack enable
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(corepack pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node22-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node22-pnpm-
       - run: corepack pnpm install --frozen-lockfile
       # Vite generates auto-import declarations required by vue-tsc on a clean checkout.
       - run: corepack pnpm build:local
-      - run: corepack pnpm ts:check
+      - name: Full TypeScript check
+        timeout-minutes: 15
+        run: time corepack pnpm ts:check
   python:
     runs-on: ubuntu-latest
     steps:
