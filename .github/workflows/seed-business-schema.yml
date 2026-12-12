@@ -3,6 +3,9 @@ on:
   push:
     branches: [feature/b0-business-foundation]
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
