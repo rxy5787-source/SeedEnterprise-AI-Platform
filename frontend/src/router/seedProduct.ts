@@ -9,6 +9,9 @@ export function seedSystemMenus(menus: AppCustomRouteRecordRaw[], roles: string[
   if (!seedAccess(roles).system) return []
   return menus.flatMap((menu) => {
     if (menu.path.replace(/\/+$/, '') !== '/system') return []
+    // Super administrators retain every server-authorized System Management child.
+    // Technical administrators keep the existing restricted product menu.
+    if (roles.includes('super_admin')) return [menu]
     const section = (path: string) => path.replace(/^\/system\//, '').replace(/^\/+|\/+$/g, '')
     const children = (menu.children || []).filter((child) => seedSystemSections.includes(section(child.path)) && (section(child.path) !== 'menu' || roles.includes('super_admin')))
       .map((child) => section(child.path) === 'log'
