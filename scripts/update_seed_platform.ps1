@@ -15,6 +15,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $branch -ne 'feature/b0-business-foundation') { throw 'Wrong branch.' }
     $dirty = & git status --porcelain
     if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Working tree is not clean. Save changes first.' }
+    $verifiedRunning = $false
     if (-not $Since -and -not $Full -and (Test-Path runtime/launcher-state.json)) {
         try {
             $state = Get-Content runtime/launcher-state.json -Raw | ConvertFrom-Json
@@ -23,6 +24,7 @@ try {
             if ($launcher -and $launcher.CommandLine -match 'start_seed_platform\.py' -and
                 @($frontend | Where-Object { $_.OwningProcess -eq $state.services.frontend }).Count -gt 0 -and
                 $state.revision -match '^[0-9a-f]{40}$') {
+                $verifiedRunning = $true
                 $Since = $state.revision
                 Write-Host "Detected running revision: $Since"
             }
@@ -34,7 +36,7 @@ try {
         $changed = @(& git diff --name-only --no-renames $Since HEAD)
         if ($LASTEXITCODE -ne 0) { throw 'Cannot determine changed files.' }
         $unsafe = @($changed | Where-Object { $_ -notmatch '^(frontend/src/|frontend/public/|docs/|README\.md$|database/business/manual/)' })
-        if ($unsafe.Count -eq 0 -and (Get-NetTCPConnection -State Listen -LocalPort 45173 -ErrorAction SilentlyContinue)) {
+        if ($verifiedRunning -and $unsafe.Count -eq 0 -and (Get-NetTCPConnection -State Listen -LocalPort 45173 -ErrorAction SilentlyContinue)) {
             Write-Host 'Only frontend source or documentation changed. Existing Vite server may hot reload; refresh and sign in again. No database writes or rebuild.'
             return
         }
@@ -51,7 +53,7 @@ try {
     }
     $build = $true
     if ($Since -and -not $Full -and (Test-Path backend/yudao-server/target/yudao-server.jar)) {
-        $build = @($changed | Where-Object { $_ -match '^backend/' }).Count -gt 0
+        $build = @($changed | Where-Object { $_ -notmatch '^(frontend/|docs/|README\.md$|database/business/manual/)' }).Count -gt 0
     }
     $tools = @('python','java','node')
     if ($build) { $tools += 'mvn' }
@@ -84,8 +86,9 @@ try {
         try { Invoke-Checked corepack @('pnpm','install','--frozen-lockfile') }
         finally { Pop-Location }
     }
-    $env:SEED_LAUNCH_REVISION = (& git rev-parse HEAD).Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot record launch revision.' }
+    $revision = & git rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or -not $revision) { throw 'Cannot record launch revision.' }
+    $env:SEED_LAUNCH_REVISION = $revision.Trim()
     Invoke-Checked python @('scripts/start_seed_platform.py')
 }
 finally { Pop-Location }
