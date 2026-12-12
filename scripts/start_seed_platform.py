@@ -7,6 +7,7 @@ import shutil
 import secrets
 import time
 import signal
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,7 @@ def main():
         ("agent",[sys.executable,str(ROOT/"d0-rag/seed_quality_adapter.py")],ROOT,48182),
         ("frontend",[node,str(vite),"--mode","env.local","--host","127.0.0.1","--port","45173","--strictPort"],ROOT/"frontend",45173),
     ]
+    state = RUNTIME / 'launcher-state.json'
     processes=[]
     try:
         for name,cmd,cwd,port in services:
@@ -66,6 +68,11 @@ def main():
                     raise RuntimeError(f"{name} startup failed; inspect launcher-{name}.log")
                 time.sleep(1)
             print(f"{name}: TCP port {port} listening",flush=True)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        if env.get("SEED_LAUNCH_REVISION") == revision:
+            temporary = state.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"revision": revision, "launcher_pid": os.getpid(), "services": {name: p.pid for name,p in processes}}), encoding="utf-8")
+            temporary.replace(state)
         print("Application listening at http://127.0.0.1:45173/index; functional readiness not verified.")
         while True:
             for name,p in processes:
@@ -75,6 +82,12 @@ def main():
     except KeyboardInterrupt:
         print("Stopping launched services")
     finally:
+        if state.exists():
+            try:
+                if json.loads(state.read_text(encoding="utf-8")).get("launcher_pid") == os.getpid():
+                    state.unlink()
+            except (OSError, ValueError):
+                pass
         for name,p in reversed(processes):
             if os.name=="nt":
                 if p.poll() is None:
