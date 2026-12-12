@@ -22,6 +22,7 @@
               check-strictly
               node-key="id"
               placeholder="请选择归属部门"
+              empty-text="暂无启用部门，请先在系统管理中维护部门"
             />
           </el-form-item>
         </el-col>
@@ -70,7 +71,7 @@
         </el-col>
         <el-col :span="12">
           <el-form-item label="岗位">
-            <el-select v-model="formData.postIds" multiple placeholder="请选择">
+            <el-select v-model="formData.postIds" multiple filterable placeholder="请选择岗位" no-data-text="暂无启用岗位，请先在系统管理 → 岗位管理中新增">
               <el-option
                 v-for="item in postList"
                 :key="item.id"
@@ -176,7 +177,7 @@ defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
 const submitForm = async () => {
   // 校验表单
-  if (!formRef) return
+  if (!formRef.value) return
   const valid = await formRef.value.validate()
   if (!valid) return
   // 提交请求
