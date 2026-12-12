@@ -31,6 +31,7 @@ import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.mq.producer.user.AdminUserProducer;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import cn.iocoder.yudao.module.system.service.dept.PostService;
+import cn.iocoder.yudao.module.system.service.dept.SeedDeptPostService;
 import cn.iocoder.yudao.module.system.service.oauth2.OAuth2TokenService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
@@ -80,6 +81,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Resource
     private PostService postService;
     @Resource
+    private SeedDeptPostService seedDeptPostService;
+    @Resource
     private PermissionService permissionService;
     @Resource
     private RoleService roleService;
@@ -113,6 +116,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         // 1.2 校验正确性
         validateUserForCreateOrUpdate(null, createReqVO.getUsername(),
                 createReqVO.getMobile(), createReqVO.getEmail(), createReqVO.getDeptId(), createReqVO.getPostIds());
+        seedDeptPostService.validateAssignment(createReqVO.getDeptId(), createReqVO.getPostIds());
         // 2.1 插入用户
         AdminUserDO user = BeanUtils.toBean(createReqVO, AdminUserDO.class);
         user.setStatus(CommonStatusEnum.ENABLE.getStatus()); // 默认开启
@@ -163,6 +167,11 @@ public class AdminUserServiceImpl implements AdminUserService {
         AdminUserDO oldUser = validateUserForCreateOrUpdate(updateReqVO.getId(), updateReqVO.getUsername(),
                 updateReqVO.getMobile(), updateReqVO.getEmail(), updateReqVO.getDeptId(), updateReqVO.getPostIds());
 
+        Set<Long> requestedPosts = new HashSet<>(CollUtil.emptyIfNull(updateReqVO.getPostIds()));
+        if (Objects.equals(oldUser.getDeptId(), updateReqVO.getDeptId())) {
+            requestedPosts.removeAll(CollUtil.emptyIfNull(oldUser.getPostIds()));
+        }
+        seedDeptPostService.validateAssignment(updateReqVO.getDeptId(), requestedPosts);
         // 2.1 更新用户
         AdminUserDO updateObj = BeanUtils.toBean(updateReqVO, AdminUserDO.class);
         userMapper.updateById(updateObj);
