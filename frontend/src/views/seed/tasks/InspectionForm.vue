@@ -42,7 +42,6 @@ const loading=ref(false),saving=ref(false),error=ref('')
 let generation=0,previous='',key='',aiToken=0
 let openedAt=performance.now(),usedAI=false
 const usage=useDraftUsage()
-const usageId=usage.executionId
 const assistantExecutionId=ref('')
 const aiText=ref(''),aiNotice=ref(''),aiLoading=ref(false),aiApplied=ref(false),aiConfirmed=ref(false)
 watch([metrics,reportNo,sampleNo,testedAt],()=>{if(aiApplied.value)aiConfirmed.value=false},{deep:true})
