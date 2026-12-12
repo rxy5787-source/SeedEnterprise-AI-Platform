@@ -245,8 +245,10 @@ const initializeOrganization = async () => {
     for (const [index, [name, code, prefix]] of templates.entries()) {
       const existingDept = departments.find(d => d.parentId === root.id && d.name === name)
       if (existingDept && existingDept.status !== 0) inactive.push(name)
+      let deptId = existingDept?.id
+      const templatePostIds: number[] = []
       if (!existingDept) {
-        await DeptApi.createDept({ name, parentId: root.id, sort: (index + 1) * 10, status: 0 } as DeptApi.DeptVO)
+        deptId = await DeptApi.createDept({ name, parentId: root.id, sort: (index + 1) * 10, status: 0 } as DeptApi.DeptVO)
         created++
       }
       for (const [suffix, label] of [['STAFF', '专员'], ['LEAD', '主管']]) {
@@ -255,9 +257,16 @@ const initializeOrganization = async () => {
         const existingPost = posts.find(p => p.code === postCode || p.name === postName)
         if (existingPost && existingPost.status !== 0) inactive.push(postName)
         if (!existingPost) {
-          await PostApi.createPost({ code: postCode, name: postName, sort: (index + 1) * 10, status: 0, remark: '演示岗位' })
+          const postId = await PostApi.createPost({ code: postCode, name: postName, sort: (index + 1) * 10, status: 0, remark: '演示岗位' })
+          if (typeof postId === 'number') templatePostIds.push(postId)
           created++
+        } else if (existingPost.status === 0 && existingPost.code === postCode && existingPost.id !== undefined) {
+          templatePostIds.push(existingPost.id)
         }
+      }
+      if (typeof deptId === 'number' && (!existingDept || existingDept.status === 0) && templatePostIds.length) {
+        const current = await DeptApi.getDeptPostIds(deptId)
+        if (current.length === 0) await DeptApi.replaceDeptPosts(deptId, templatePostIds)
       }
     }
     if (inactive.length) {
