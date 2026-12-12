@@ -35,8 +35,15 @@ def configure_environment():
                       SEED_MYSQL_DATABASE=SCHEMA, SEED_REDIS_PORT="46379",
                       SEED_SERVER_PORT="48180", SEED_REDIS_DATABASE="11" if SCHEMA == "seed_hr_demo" else "12",
                       SEED_LOCAL_STORAGE="0")
-    if os.getenv("SEED_NODE_BIN"):
-        os.environ["PATH"] = str(Path(os.environ["SEED_NODE_BIN"]).parent) + os.pathsep + os.environ["PATH"]
+    configured_node = os.getenv("SEED_NODE_BIN")
+    node = shutil.which(configured_node) if configured_node else None
+    if not node:
+        node = shutil.which("node")
+        if configured_node and node:
+            print(f"Configured Node.js unavailable; using PATH: {node}", flush=True)
+    if node:
+        os.environ["SEED_NODE_BIN"] = node
+        os.environ["PATH"] = str(Path(node).parent) + os.pathsep + os.environ["PATH"]
 
 
 def configure_console():
