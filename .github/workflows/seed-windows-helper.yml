@@ -31,3 +31,4 @@ jobs:
           catch { if ($_.Exception.Message -match 'exit 7') { $rejected = $true } else { throw } }
           if (-not $rejected) { throw 'Failed command was not rejected' }
           Write-Host 'Syntax and command failure guard passed.'
+          exit 0
