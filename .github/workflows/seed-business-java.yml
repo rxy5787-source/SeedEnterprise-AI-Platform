@@ -27,7 +27,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: mvn -B -f backend/pom.xml -pl yudao-server -am -Dmaven.test.skip=true package
+          cache: maven
+          cache-dependency-path: 'backend/**/pom.xml'
+      - run: |
+          mvn -B -U -Dmaven.wagon.http.retryHandler.count=3 -f backend/pom.xml -pl yudao-server -am -Dmaven.test.skip=true package
   user-role-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -37,7 +40,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: mvn -B -f backend/pom.xml -pl yudao-module-system -am -Dmaven.test.skip=false -DskipTests=false -Dtest=UserRoleBatchTest -Dsurefire.failIfNoSpecifiedTests=false test
+          cache: maven
+          cache-dependency-path: 'backend/**/pom.xml'
+      - run: |
+          mvn -B -U -Dmaven.wagon.http.retryHandler.count=3 -f backend/pom.xml -pl yudao-module-system -am -Dmaven.test.skip=false -DskipTests=false -Dtest=UserRoleBatchTest -Dsurefire.failIfNoSpecifiedTests=false test
       - name: Verify targeted tests actually executed
         run: |
           python3 - <<'PY'
