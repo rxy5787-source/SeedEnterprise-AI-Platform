@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.system.service.dept;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import jakarta.annotation.Resource;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,7 +51,7 @@ public class SeedDeptPostService {
     }
 
     /** Validate newly assigned posts, retaining unchanged legacy assignments. */
-    @Transactional
+    @Transactional(noRollbackFor = ServiceException.class)
     public void validateAssignment(Long deptId, Set<Long> postIds) {
         if (postIds == null || postIds.isEmpty()) return;
         if (deptId == null) throw exception(BAD_REQUEST);
