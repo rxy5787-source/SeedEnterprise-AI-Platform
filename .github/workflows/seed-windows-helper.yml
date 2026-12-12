@@ -1,0 +1,33 @@
+name: Seed Windows helper checks
+on:
+  push:
+    branches: [feature/b0-business-foundation]
+    paths:
+      - 'scripts/update_seed_platform.ps1'
+      - '.github/workflows/seed-windows-helper.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell helper
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'scripts/update_seed_platform.ps1'), [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Out-String | Write-Error; exit 1 }
+          $fn = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-Checked'}, $true)
+          if (-not $fn) { throw 'Missing checked command wrapper' }
+          . ([scriptblock]::Create($fn.Extent.Text))
+          Invoke-Checked cmd.exe @('/c','exit','0')
+          $rejected = $false
+          try { Invoke-Checked cmd.exe @('/c','exit','7') }
+          catch { if ($_.Exception.Message -match 'exit 7') { $rejected = $true } else { throw } }
+          if (-not $rejected) { throw 'Failed command was not rejected' }
+          Write-Host 'Syntax and command failure guard passed.'
