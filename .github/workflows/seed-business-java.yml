@@ -46,16 +46,16 @@ jobs:
           cache: maven
           cache-dependency-path: 'backend/**/pom.xml'
       - run: |
-          mvn -B -U -Dmaven.wagon.http.retryHandler.count=3 -f backend/pom.xml -pl yudao-module-system -am -Dmaven.test.skip=false -DskipTests=false -Dtest=UserRoleBatchTest,SeedDeptPostServiceTest -Dsurefire.failIfNoSpecifiedTests=false test
+          mvn -B -U -Dmaven.wagon.http.retryHandler.count=3 -f backend/pom.xml -pl yudao-module-system -am -Dmaven.test.skip=false -DskipTests=false -Dtest=UserRoleBatchTest,SeedDeptPostServiceTest,AdminUserServiceImplTest#testCreatUser_success+testUpdateUser_success+testSeedDepartmentTransferRejected+testSeedImportTransferRejected -Dsurefire.failIfNoSpecifiedTests=false test
       - name: Verify targeted tests actually executed
         run: |
           python3 - <<'PY'
           import pathlib
           import xml.etree.ElementTree as ET
-          for name in ('UserRoleBatchTest', 'SeedDeptPostServiceTest'):
+          for name, minimum in [('UserRoleBatchTest', 2), ('SeedDeptPostServiceTest', 6), ('AdminUserServiceImplTest', 4)]:
               reports = list(pathlib.Path('backend/yudao-module-system/target/surefire-reports').glob(f'TEST-*{name}.xml'))
               assert reports, f'Missing targeted test report: {name}'
               suites = [ET.parse(p).getroot() for p in reports]
-              assert sum(int(s.get('tests', '0')) - int(s.get('skipped', '0')) for s in suites) >= 2
+              assert sum(int(s.get('tests', '0')) - int(s.get('skipped', '0')) for s in suites) >= minimum
               assert all(int(s.get('failures', '0')) == 0 and int(s.get('errors', '0')) == 0 for s in suites)
           PY
