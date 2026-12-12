@@ -105,7 +105,6 @@ import { defaultProps, handleTree } from '@/utils/tree'
 import * as PostApi from '@/api/system/post'
 import * as DeptApi from '@/api/system/dept'
 import * as UserApi from '@/api/system/user'
-import { useUserStore } from '@/store/modules/user'
 import { FormRules } from 'element-plus'
 
 defineOptions({ name: 'SystemUserForm' })
@@ -156,12 +155,7 @@ const deptList = ref<Tree[]>([]) // 树形结构
 const postList = ref([] as PostApi.PostVO[]) // 岗位列表
 
 const allPosts = ref<PostApi.PostVO[]>([])
-const isSuperAdmin = computed(() => useUserStore().getRoles.includes('super_admin'))
 const loadDepartmentPosts = async (preserve: boolean) => {
-  if (!isSuperAdmin.value) {
-    postList.value = allPosts.value
-    return
-  }
   const deptId = Number(formData.value.deptId)
   const ids = deptId ? await DeptApi.getDeptPostIds(deptId) : []
   const selected = preserve ? formData.value.postIds || [] : []
@@ -169,7 +163,7 @@ const loadDepartmentPosts = async (preserve: boolean) => {
   if (!preserve) formData.value.postIds = []
 }
 const handleDepartmentChange = async () => {
-  if (!isSuperAdmin.value || formLoading.value) return
+  if (formLoading.value) return
   optionsReady.value = false
   formLoading.value = true
   postList.value = []
