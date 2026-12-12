@@ -47,6 +47,9 @@ public class AuthPermissionInfoRespVO {
         @Schema(description = "部门编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "2048")
         private Long deptId;
 
+        @Schema(description = "员工岗位编号集合（岗位不等同于授权角色）")
+        private Set<Long> postIds;
+
         @Schema(description = "用户账号", requiredMode = Schema.RequiredMode.REQUIRED, example = "yudao")
         private String username;
 
