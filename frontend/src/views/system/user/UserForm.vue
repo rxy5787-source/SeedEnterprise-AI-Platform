@@ -81,6 +81,15 @@
           </el-form-item>
         </el-col>
       </el-row>
+      <el-row v-if="formType === 'create' && canAssignRoles">
+        <el-col :span="24">
+          <el-form-item label="角色">
+            <el-select v-model="formData.roleIds" multiple placeholder="选择已获授权的角色">
+              <el-option v-for="item in availableRoles" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+      </el-row>
       <el-row>
         <el-col :span="24">
           <el-form-item label="备注">
@@ -102,6 +111,8 @@ import { defaultProps, handleTree } from '@/utils/tree'
 import * as PostApi from '@/api/system/post'
 import * as DeptApi from '@/api/system/dept'
 import * as UserApi from '@/api/system/user'
+import * as RoleApi from '@/api/system/role'
+import { useUserStore } from '@/store/modules/user'
 import { FormRules } from 'element-plus'
 
 defineOptions({ name: 'SystemUserForm' })
@@ -112,7 +123,11 @@ const message = useMessage() // 消息弹窗
 const dialogVisible = ref(false) // 弹窗的是否展示
 const dialogTitle = ref('') // 弹窗的标题
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
-const formType = ref('') // 表单的类型：create - 新增；update - 修改
+const formType = ref('')
+const actor = useUserStore()
+const canAssignRoles = computed(() => actor.getRoles.includes('super_admin') ||
+  actor.getPermissions.has('system:permission:assign-user-role'))
+const availableRoles = ref<RoleApi.RoleVO[]>([]) // 表单的类型：create - 新增；update - 修改
 const formData = ref({
   nickname: '',
   deptId: '',
@@ -125,7 +140,7 @@ const formData = ref({
   postIds: [],
   remark: '',
   status: CommonStatusEnum.ENABLE,
-  roleIds: []
+  roleIds: [] as number[]
 })
 const formRules = reactive<FormRules>({
   username: [{ required: true, message: '登录账号不能为空', trigger: 'blur' }],
@@ -169,6 +184,10 @@ const open = async (type: string, id?: number) => {
   deptList.value = handleTree(await DeptApi.getSimpleDeptList())
   // 加载岗位列表
   postList.value = await PostApi.getSimplePostList()
+  if (type === 'create' && canAssignRoles.value) {
+    availableRoles.value = (await RoleApi.getSimpleRoleList())
+      .filter(role => actor.getRoles.includes('super_admin') || actor.getRoles.includes(role.code))
+  }
 }
 defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 

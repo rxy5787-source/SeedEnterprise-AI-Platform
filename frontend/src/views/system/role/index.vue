@@ -128,7 +128,7 @@
             编辑
           </el-button>
           <el-button
-            v-hasPermi="['system:permission:assign-role-menu']"
+            v-hasPermi="['system:permission:assign-role-menu']" v-hasRole="['super_admin']"
             link
             preIcon="ep:basketball"
             title="菜单权限"
@@ -138,7 +138,7 @@
             菜单权限
           </el-button>
           <el-button
-            v-hasPermi="['system:permission:assign-role-data-scope']"
+            v-hasPermi="['system:permission:assign-role-data-scope']" v-hasRole="['super_admin']"
             link
             preIcon="ep:coin"
             title="数据权限"

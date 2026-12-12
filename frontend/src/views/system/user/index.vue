@@ -77,7 +77,7 @@
               type="warning"
               plain
               @click="handleImport"
-              v-hasPermi="['system:user:import']"
+              v-hasPermi="['system:user:import']" v-hasRole="['super_admin']"
             >
               <Icon icon="ep:upload" /> 导入
             </el-button>

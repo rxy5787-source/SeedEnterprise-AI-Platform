@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.system.service.user;
 
 import cn.hutool.core.collection.CollUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.hutool.core.collection.CollectionUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
@@ -68,7 +69,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     static final String USER_INIT_PASSWORD_KEY = "system.user.init-password";
 
-    static final String USER_REGISTER_ENABLED_KEY = "system.user.register-enabled";
+    private static final String INITIAL_PASSWORD_PREFIX = "{initial}";
 
     @Resource
     private AdminUserMapper userMapper;
@@ -130,27 +131,58 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     @Override
-    public AdminUserDO registerUser(AuthRegisterReqVO registerReqVO) {
-        // 1.1 校验是否开启注册
-        if (ObjUtil.notEqual(configApi.getConfigValueByKey(USER_REGISTER_ENABLED_KEY), "true")) {
-            throw exception(USER_REGISTER_DISABLED);
+    @Transactional(rollbackFor = Exception.class)
+    @LogRecord(type = SYSTEM_USER_TYPE, subType = SYSTEM_USER_CREATE_SUB_TYPE, bizNo = "{{#user.id}}",
+            success = SYSTEM_USER_CREATE_SUCCESS)
+    public Long createEmployee(UserSaveReqVO reqVO, Long operatorId) {
+        validateEmployeeScope(operatorId, null, reqVO.getDeptId(), reqVO.getRoleIds());
+        Long id = createUser(reqVO);
+        AdminUserDO user = userMapper.selectById(id);
+        userMapper.updateById(new AdminUserDO().setId(id).setPassword(INITIAL_PASSWORD_PREFIX + user.getPassword()));
+        if (CollUtil.isNotEmpty(reqVO.getRoleIds())) {
+            permissionService.assignUserRole(id, reqVO.getRoleIds());
         }
-        // 1.2 校验账户额度
-        tenantService.handleTenantInfo(tenant -> {
-            long count = userMapper.selectCount();
-            if (count >= tenant.getAccountCount()) {
-                throw exception(USER_COUNT_MAX, tenant.getAccountCount());
-            }
-        });
-        // 1.3 校验正确性
-        validateUserForCreateOrUpdate(null, registerReqVO.getUsername(), null, null, null, null);
+        return id;
+    }
 
-        // 2. 插入用户
-        AdminUserDO user = BeanUtils.toBean(registerReqVO, AdminUserDO.class);
-        user.setStatus(CommonStatusEnum.ENABLE.getStatus()); // 默认开启
-        user.setPassword(encodePassword(registerReqVO.getPassword())); // 加密密码
-        userMapper.insert(user);
-        return user;
+    @Override
+    public void validateEmployeeScope(Long operatorId, Long targetId, Long deptId, Set<Long> roles) {
+        Set<Long> assigned = CollUtil.emptyIfNull(roles);
+        if (roleService.getRoleList(assigned).size() != assigned.size()) {
+            throw exception(USER_MANAGEMENT_SCOPE_DENIED);
+        }
+        AdminUserDO target = targetId == null ? null : validateUserExists(targetId);
+        Set<Long> actorRoles = convertSet(roleService.getRoleList(permissionService.getUserRoleIdListByUserId(operatorId))
+                .stream().filter(role -> CommonStatusEnum.isEnable(role.getStatus())).toList(), RoleDO::getId);
+        if (roleService.hasAnySuperAdmin(actorRoles)) {
+            return;
+        }
+        if (Objects.equals(operatorId, targetId) || !actorRoles.containsAll(assigned)
+                || (target != null && !actorRoles.containsAll(permissionService.getUserRoleIdListByUserId(targetId)))) {
+            throw exception(USER_MANAGEMENT_SCOPE_DENIED);
+        }
+        var scope = permissionService.getDeptDataPermission(operatorId);
+        if (!Boolean.TRUE.equals(scope.getAll()) && ((deptId != null && !scope.getDeptIds().contains(deptId))
+                || (target != null && !scope.getDeptIds().contains(target.getDeptId()))
+                || (target == null && deptId == null))) {
+            throw exception(USER_MANAGEMENT_SCOPE_DENIED);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    @LogRecord(type = SYSTEM_USER_TYPE, subType = SYSTEM_USER_UPDATE_PASSWORD_SUB_TYPE, bizNo = "{{#id}}",
+            success = SYSTEM_USER_UPDATE_PASSWORD_SUCCESS)
+    public void resetEmployeePassword(Long id, String password) {
+        AdminUserDO user = validateUserExists(id);
+        LogRecordContext.putVariable("nickname", user.getNickname());
+        userMapper.updateById(new AdminUserDO().setId(id).setPassword(INITIAL_PASSWORD_PREFIX + encodePassword(password)));
+        oauth2TokenService.removeAdminUserTokens(Collections.singletonList(id));
+    }
+
+    @Override
+    public AdminUserDO registerUser(AuthRegisterReqVO registerReqVO) {
+        throw exception(USER_REGISTER_DISABLED);
     }
 
     @Override
@@ -168,6 +200,9 @@ public class AdminUserServiceImpl implements AdminUserService {
         userMapper.updateById(updateObj);
         // 2.2 更新岗位
         updateUserPost(updateReqVO, updateObj);
+        if (updateObj.getDeptId() != null && !Objects.equals(oldUser.getDeptId(), updateObj.getDeptId())) {
+            oauth2TokenService.removeAdminUserTokens(Collections.singletonList(oldUser.getId()));
+        }
         // 2.3 昵称 / 头像变化时，发送消息供下游订阅（如 IM 模块推 FRIEND_INFO_UPDATED）
         publishUserProfileUpdatedIfChanged(oldUser, updateReqVO.getNickname(), updateReqVO.getAvatar());
 
@@ -255,7 +290,8 @@ public class AdminUserServiceImpl implements AdminUserService {
         // 2. 更新密码
         AdminUserDO updateObj = new AdminUserDO();
         updateObj.setId(id);
-        updateObj.setPassword(encodePassword(password)); // 加密密码
+        String hash = encodePassword(password);
+        updateObj.setPassword(requiresPasswordChange(user.getPassword()) ? INITIAL_PASSWORD_PREFIX + hash : hash);
         userMapper.updateById(updateObj);
 
         // 3. 记录操作日志上下文
@@ -622,7 +658,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             AdminUserDO existUser = userMapper.selectByUsername(importUser.getUsername());
             if (existUser == null) {
                 userMapper.insert(BeanUtils.toBean(importUser, AdminUserDO.class)
-                        .setPassword(encodePassword(initPassword)).setPostIds(new HashSet<>())); // 设置默认密码及空岗位编号数组
+                        .setPassword(INITIAL_PASSWORD_PREFIX + encodePassword(initPassword)).setPostIds(new HashSet<>())); // 设置默认密码及空岗位编号数组
                 respVO.getCreateUsernames().add(importUser.getUsername());
                 return;
             }
@@ -665,8 +701,30 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     @Override
+    public boolean requiresPasswordChange(String encodedPassword) {
+        return encodedPassword != null && encodedPassword.startsWith(INITIAL_PASSWORD_PREFIX);
+    }
+
+    @Override
+    public void changeInitialPassword(AdminUserDO user, String newPassword) {
+        if (!requiresPasswordChange(user.getPassword()) || isPasswordMatch(newPassword, user.getPassword())) {
+            throw exception(USER_INITIAL_PASSWORD_CHANGE_REQUIRED);
+        }
+        int changed = userMapper.update(null, new LambdaUpdateWrapper<AdminUserDO>()
+                .eq(AdminUserDO::getId, user.getId())
+                .eq(AdminUserDO::getPassword, user.getPassword())
+                .eq(AdminUserDO::getStatus, CommonStatusEnum.ENABLE.getStatus())
+                .set(AdminUserDO::getPassword, encodePassword(newPassword)));
+        if (changed != 1) {
+            throw exception(USER_INITIAL_PASSWORD_CHANGE_REQUIRED);
+        }
+    }
+
+    @Override
     public boolean isPasswordMatch(String rawPassword, String encodedPassword) {
-        return passwordEncoder.matches(rawPassword, encodedPassword);
+        String hash = requiresPasswordChange(encodedPassword)
+                ? encodedPassword.substring(INITIAL_PASSWORD_PREFIX.length()) : encodedPassword;
+        return passwordEncoder.matches(rawPassword, hash);
     }
 
     /**

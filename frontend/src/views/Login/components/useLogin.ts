@@ -3,7 +3,6 @@ import { getTenantIdByName } from '@/api/login'
 
 export enum LoginStateEnum {
   LOGIN,
-  REGISTER,
   RESET_PASSWORD,
   MOBILE,
   QR_CODE,

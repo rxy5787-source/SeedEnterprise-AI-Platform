@@ -1,5 +1,5 @@
 import request from '@/config/axios'
-import type { RegisterVO, TokenType, UserLoginVO } from './types'
+import type { PasswordLoginResult, TokenType, UserLoginVO } from './types'
 
 export enum AuthQrcodeStatusEnum {
   WAITING = 0,
@@ -30,7 +30,7 @@ export interface SmsLoginVO {
 
 // 登录
 export const login = (data: UserLoginVO, tenantId?: number) => {
-  return request.post<TokenType>({
+  return request.post<PasswordLoginResult>({
     url: '/system/auth/login',
     data,
     headers: {
@@ -54,15 +54,6 @@ export const pollQrcode = (data: { qrcodeId: string; secret: string }) => {
     url: '/system/auth/qrcode-login',
     data,
     headers: { isToken: false }
-  })
-}
-
-// 注册
-export const register = (data: RegisterVO, tenantId?: number) => {
-  return request.post<TokenType>({
-    url: '/system/auth/register',
-    data,
-    headers: { isToken: false, ...(tenantId === undefined ? {} : { 'tenant-id': tenantId }) }
   })
 }
 

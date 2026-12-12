@@ -211,39 +211,6 @@ def prepare_staff():
             "AND x.role_id=r.id AND x.deleted=0);")
 
 
-def configure_registration():
-    if SCHEMA != "seed_hr_demo":
-        return
-    if sql("SELECT DATABASE(),@@port") != ["seed_hr_demo\t43306"]:
-        raise SystemExit("Unexpected database; registration configuration stopped.")
-    predicate = "config_key='system.user.register-enabled' AND deleted=b'0'"
-    # Include the id so an empty value is distinguishable from an absent row.
-    read = f"SELECT id,value FROM infra_config WHERE {predicate} ORDER BY id"
-    rows = sql(read)
-    if len(rows) > 1:
-        raise SystemExit(f"Found {len(rows)} active registration configurations; no rows changed.")
-    if rows:
-        value = rows[0].partition("\t")[2]
-        if value not in ("true", "false"):
-            raise SystemExit("Invalid registration configuration; no rows changed.")
-        print(f"保留现有普通用户注册设置：{value}", flush=True)
-        return
-    backup_database(RUNTIME / f"{SCHEMA}-before-registration-{time.time_ns()}.sql", "adding the registration default")
-    sql(f"""
-SET @registration_lock=GET_LOCK('seed-hr-demo:registration-config',5);
-INSERT INTO infra_config(category,type,name,config_key,value,visible,remark,creator)
-SELECT 'system',1,'普通用户自主注册','system.user.register-enabled','true',b'0',
-       'Local HR demo ordinary account registration','seed-hr-demo'
-WHERE DATABASE()='seed_hr_demo' AND @registration_lock=1
-  AND NOT EXISTS (SELECT 1 FROM infra_config WHERE {predicate});
-DO RELEASE_LOCK('seed-hr-demo:registration-config');
-""")
-    result = sql(read)
-    if len(result) != 1 or result[0].partition("\t")[2] not in ("true", "false"):
-        raise SystemExit("HR registration configuration verification failed.")
-    print("普通用户注册开关已就绪。", flush=True)
-
-
 def configure_demo_storage():
     path = str((RUNTIME / "uploads").resolve()).encode().hex().upper()
     domain = "http://127.0.0.1:48180".encode().hex().upper()
@@ -281,7 +248,6 @@ def main():
     # Configure storage only for a verified isolated HR schema, never the development database.
     if sql("SELECT DATABASE(),@@port") != [f"{SCHEMA}\t43306"]:
         raise SystemExit("Unexpected database; storage configuration stopped.")
-    configure_registration()
     configure_demo_storage()
     print("[3/4] 检查运行环境并启动应用。", flush=True)
     cmd = [sys.executable, "-B", "scripts/start_seed_platform.py"]

@@ -46,8 +46,6 @@
         <MobileForm class="w-full" />
         <!-- 二维码登录 -->
         <QrCodeForm class="w-full" />
-        <!-- 注册 -->
-        <RegisterForm class="w-full" />
         <!-- 三方登录 -->
         <SSOLoginVue class="w-full" />
         <!-- 忘记密码 -->
@@ -68,7 +66,6 @@ import {
   LoginForm,
   MobileForm,
   QrCodeForm,
-  RegisterForm,
   SSOLoginVue,
   ForgetPasswordForm
 } from './components'

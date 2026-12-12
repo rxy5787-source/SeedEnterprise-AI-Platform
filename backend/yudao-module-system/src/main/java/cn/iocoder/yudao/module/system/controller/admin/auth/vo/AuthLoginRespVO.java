@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 @Builder
 public class AuthLoginRespVO {
 
+    private Boolean passwordChangeRequired;
+
     @Schema(description = "用户编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long userId;
 

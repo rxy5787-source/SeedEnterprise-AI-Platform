@@ -37,6 +37,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 
@@ -53,9 +54,10 @@ public class UserController {
 
     @PostMapping("/create")
     @Operation(summary = "新增用户")
-    @PreAuthorize("@ss.hasPermission('system:user:create')")
+    @PreAuthorize("@ss.hasPermission('system:user:create') and "
+            + "(#reqVO.roleIds == null or #reqVO.roleIds.isEmpty() or @ss.hasPermission('system:permission:assign-user-role'))")
     public CommonResult<Long> createUser(@Valid @RequestBody UserSaveReqVO reqVO) {
-        Long id = userService.createUser(reqVO);
+        Long id = userService.createEmployee(reqVO, getLoginUserId());
         return success(id);
     }
 
@@ -63,6 +65,7 @@ public class UserController {
     @Operation(summary = "修改用户")
     @PreAuthorize("@ss.hasPermission('system:user:update')")
     public CommonResult<Boolean> updateUser(@Valid @RequestBody UserSaveReqVO reqVO) {
+        userService.validateEmployeeScope(getLoginUserId(), reqVO.getId(), reqVO.getDeptId(), null);
         userService.updateUser(reqVO);
         return success(true);
     }
@@ -72,6 +75,7 @@ public class UserController {
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
     @PreAuthorize("@ss.hasPermission('system:user:delete')")
     public CommonResult<Boolean> deleteUser(@RequestParam("id") Long id) {
+        userService.validateEmployeeScope(getLoginUserId(), id, null, null);
         userService.deleteUser(id);
         return success(true);
     }
@@ -81,6 +85,7 @@ public class UserController {
     @Operation(summary = "批量删除用户")
     @PreAuthorize("@ss.hasPermission('system:user:delete')")
     public CommonResult<Boolean> deleteUserList(@RequestParam("ids") List<Long> ids) {
+        ids.forEach(id -> userService.validateEmployeeScope(getLoginUserId(), id, null, null));
         userService.deleteUserList(ids);
         return success(true);
     }
@@ -89,7 +94,8 @@ public class UserController {
     @Operation(summary = "重置用户密码")
     @PreAuthorize("@ss.hasPermission('system:user:update-password')")
     public CommonResult<Boolean> updateUserPassword(@Valid @RequestBody UserUpdatePasswordReqVO reqVO) {
-        userService.updateUserPassword(reqVO.getId(), reqVO.getPassword());
+        userService.validateEmployeeScope(getLoginUserId(), reqVO.getId(), null, null);
+        userService.resetEmployeePassword(reqVO.getId(), reqVO.getPassword());
         return success(true);
     }
 
@@ -97,6 +103,7 @@ public class UserController {
     @Operation(summary = "修改用户状态")
     @PreAuthorize("@ss.hasPermission('system:user:update')")
     public CommonResult<Boolean> updateUserStatus(@Valid @RequestBody UserUpdateStatusReqVO reqVO) {
+        userService.validateEmployeeScope(getLoginUserId(), reqVO.getId(), null, null);
         userService.updateUserStatus(reqVO.getId(), reqVO.getStatus());
         return success(true);
     }
@@ -193,7 +200,7 @@ public class UserController {
             @Parameter(name = "file", description = "Excel 文件", required = true),
             @Parameter(name = "updateSupport", description = "是否支持更新，默认为 false", example = "true")
     })
-    @PreAuthorize("@ss.hasPermission('system:user:import')")
+    @PreAuthorize("@ss.hasPermission('system:user:import') and @ss.hasRole('super_admin')")
     public CommonResult<UserImportRespVO> importExcel(@RequestParam("file") MultipartFile file,
                                                       @RequestParam(value = "updateSupport", required = false, defaultValue = "false") Boolean updateSupport) throws Exception {
         List<UserImportExcelVO> list = ExcelUtils.read(file, UserImportExcelVO.class);

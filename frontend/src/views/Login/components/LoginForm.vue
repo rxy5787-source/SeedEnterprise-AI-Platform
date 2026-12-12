@@ -62,6 +62,12 @@
           />
         </el-form-item>
       </el-col>
+      <el-col v-if="passwordChangeRequired" :span="24" class="px-10px">
+        <el-form-item label="首次登录新密码">
+          <el-input v-model="newPassword" type="password" show-password autocomplete="new-password"
+            placeholder="输入 8–16 位新密码" @keyup.enter.stop="getCode()" />
+        </el-form-item>
+      </el-col>
       <el-col v-if="!hrExperience" :span="24" class="px-10px">
         <el-form-item>
           <el-row justify="space-between" style="width: 100%">
@@ -85,7 +91,7 @@
       <el-col :span="24" class="px-10px">
         <el-form-item>
           <el-button :loading="loginLoading" class="w-full seed-submit" type="primary" @click="getCode()">
-            {{ hrExperience ? '登录演示账号' : t('login.login') }}
+            {{ passwordChangeRequired ? '更换初始密码并登录' : (hrExperience ? '登录演示账号' : t('login.login')) }}
           </el-button>
         </el-form-item>
       </el-col>
@@ -110,11 +116,6 @@
                 {{ t('login.btnQRCode') }}
               </el-button>
             </el-col>
-            <el-col :span="8">
-              <el-button class="w-full" @click="setLoginState(LoginStateEnum.REGISTER)">
-                {{ t('login.btnRegister') }}
-              </el-button>
-            </el-col>
           </el-row>
         </el-form-item>
       </el-col>
@@ -123,7 +124,6 @@
           <el-button v-if="hrExperience" class="w-full" :disabled="loginLoading" @click="switchEntry(false)">返回员工登录</el-button>
           <div v-else class="w-full flex flex-wrap gap-2">
             <el-button :disabled="loginLoading" @click="switchEntry(true)">HR 体验入口</el-button>
-            <el-button :disabled="loginLoading" @click="setLoginState(LoginStateEnum.REGISTER)">注册普通账号</el-button>
           </div>
         </el-form-item>
       </el-col>
@@ -184,6 +184,8 @@ const { setLoginState, getLoginState } = useLoginState()
 const { currentRoute, push, resolve } = useRouter()
 const redirect = ref<string>('')
 const loginLoading = ref(false)
+const passwordChangeRequired = ref(false)
+const newPassword = ref('')
 const verify = ref()
 const captchaType = ref('blockPuzzle') // blockPuzzle 滑块 clickWord 点击文字 pictureWord 文字验证码
 
@@ -331,12 +333,21 @@ const handleLogin = async (params: any) => {
       message.error('请完成验证码后重试')
       return
     }
+    if (passwordChangeRequired.value && (newPassword.value.length < 8 || newPassword.value.length > 16)) {
+      message.error('新密码长度须为 8–16 位')
+      return
+    }
     const res = await LoginApi.login({
       username: loginDataLoginForm.username,
       password: loginDataLoginForm.password,
-      captchaVerification: params.captchaVerification
+      captchaVerification: params.captchaVerification,
+      newPassword: passwordChangeRequired.value ? newPassword.value : undefined
     }, tenant)
     if (demo !== hrExperience.value) return
+    if (res && 'passwordChangeRequired' in res && res.passwordChangeRequired) {
+      passwordChangeRequired.value = true
+      return
+    }
     if (!authUtil.hasSessionTokens(res)) {
       message.error('登录服务未返回有效会话，请重试')
       return
@@ -423,6 +434,10 @@ watch(
     immediate: true
   }
 )
+watch(() => loginData.loginForm.username, () => {
+  passwordChangeRequired.value = false
+  newPassword.value = ''
+})
 watch(hrExperience, (demo) => {
   loginData.loginForm.username = ''
   loginData.loginForm.password = ''

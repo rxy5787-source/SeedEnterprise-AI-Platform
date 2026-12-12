@@ -108,6 +108,15 @@ public class AdminAuthServiceImpl implements AdminAuthService {
         // 使用账号密码，进行登录
         AdminUserDO user = authenticate(reqVO.getUsername(), reqVO.getPassword());
 
+        if (userService.requiresPasswordChange(user.getPassword())) {
+            if (reqVO.getNewPassword() == null) {
+                return new AuthLoginRespVO().setPasswordChangeRequired(true);
+            }
+            userService.changeInitialPassword(user, reqVO.getNewPassword());
+        } else if (reqVO.getNewPassword() != null) {
+            throw exception(USER_INITIAL_PASSWORD_CHANGE_REQUIRED);
+        }
+
         // 如果 socialType 非空，说明需要绑定社交用户
         if (reqVO.getSocialType() != null) {
             socialUserService.bindSocialUser(new SocialUserBindReqDTO(user.getId(), getUserType().getValue(),
@@ -337,14 +346,7 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AuthLoginRespVO register(AuthRegisterReqVO registerReqVO) {
-        // 1. 校验验证码
-        validateCaptcha(registerReqVO);
-
-        // 2. 校验用户名是否已存在
-        AdminUserDO user = userService.registerUser(registerReqVO);
-
-        // 3. 创建 Token 令牌，记录登录日志
-        return createTokenAfterLoginSuccess(user, registerReqVO.getUsername(), LoginLogTypeEnum.LOGIN_USERNAME);
+        throw exception(USER_REGISTER_DISABLED);
     }
 
     @VisibleForTesting

@@ -32,6 +32,9 @@ public class AuthLoginReqVO extends CaptchaVerificationReqVO {
     @Length(max = 72, message = "登录密码长度不能超过 72 位")
     private String password;
 
+    @Length(min = 8, max = 16, message = "新密码长度为 8-16 位")
+    private String newPassword;
+
     // ========== 绑定社交登录时，需要传递如下参数 ==========
 
     @Schema(description = "社交平台的类型，参见 SocialTypeEnum 枚举值", requiredMode = Schema.RequiredMode.REQUIRED, example = "10")

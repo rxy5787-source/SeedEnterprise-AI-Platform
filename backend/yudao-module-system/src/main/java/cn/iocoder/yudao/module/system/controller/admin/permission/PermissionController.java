@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.system.controller.admin.permission.vo.permission.
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.permission.PermissionAssignUserRoleReqVO;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
+import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,11 +20,15 @@ import jakarta.validation.Valid;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
 @Tag(name = "管理后台 - 权限")
 @RestController
 @RequestMapping("/system/permission")
 public class PermissionController {
+
+    @Resource
+    private AdminUserService userService;
 
     @Resource
     private PermissionService permissionService;
@@ -40,7 +45,7 @@ public class PermissionController {
 
     @PostMapping("/assign-role-menu")
     @Operation(summary = "赋予角色菜单")
-    @PreAuthorize("@ss.hasPermission('system:permission:assign-role-menu')")
+    @PreAuthorize("@ss.hasPermission('system:permission:assign-role-menu') and @ss.hasRole('super_admin')")
     public CommonResult<Boolean> assignRoleMenu(@Validated @RequestBody PermissionAssignRoleMenuReqVO reqVO) {
         // 开启多租户的情况下，需要过滤掉未开通的菜单
         tenantService.handleTenantMenu(menuIds -> reqVO.getMenuIds().removeIf(menuId -> !CollUtil.contains(menuIds, menuId)));
@@ -52,7 +57,7 @@ public class PermissionController {
 
     @PostMapping("/assign-role-data-scope")
     @Operation(summary = "赋予角色数据权限")
-    @PreAuthorize("@ss.hasPermission('system:permission:assign-role-data-scope')")
+    @PreAuthorize("@ss.hasPermission('system:permission:assign-role-data-scope') and @ss.hasRole('super_admin')")
     public CommonResult<Boolean> assignRoleDataScope(@Valid @RequestBody PermissionAssignRoleDataScopeReqVO reqVO) {
         permissionService.assignRoleDataScope(reqVO.getRoleId(), reqVO.getDataScope(), reqVO.getDataScopeDeptIds());
         return success(true);
@@ -63,6 +68,7 @@ public class PermissionController {
     @GetMapping("/list-user-roles")
     @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
     public CommonResult<Set<Long>> getUserRoleIdListByUserId(@RequestParam("userId") Long userId) {
+        userService.validateEmployeeScope(getLoginUserId(), userId, null, null);
         return success(permissionService.getUserRoleIdListByUserId(userId));
     }
 
@@ -70,6 +76,7 @@ public class PermissionController {
     @PostMapping("/assign-user-role")
     @PreAuthorize("@ss.hasPermission('system:permission:assign-user-role')")
     public CommonResult<Boolean> assignUserRole(@Validated @RequestBody PermissionAssignUserRoleReqVO reqVO) {
+        userService.validateEmployeeScope(getLoginUserId(), reqVO.getUserId(), null, reqVO.getRoleIds());
         permissionService.assignUserRole(reqVO.getUserId(), reqVO.getRoleIds());
         return success(true);
     }

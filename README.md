@@ -131,9 +131,9 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 
 演示环境独立使用 Redis DB 11 和 `runtime/hr-demo-rag.sqlite`。已有开发实例占用应用端口时，先停止旧应用。演示账号不得用于对外服务。用例、岗位操作和验收范围见 [HR 体验指南](docs/business/HR-demo.md)。
 
-旧版 `seed_hr_demo` 即使已通过 V001–V029，也可能缺少 `system.user.register-enabled`。启动器会先生成 `runtime/seed_hr_demo-before-registration-*.sql`，再补全本机演示库的普通注册默认值。已有启停配置保留，重复或无效配置会停止启动并提示检查。普通注册账号无业务或管理角色。
+企业平台关闭公开注册，旧版 `system.user.register-enabled` 配置不再生效。管理员在系统管理的用户页面创建员工账号，选择授权范围内的部门、岗位和角色。账号初始密码及管理员重置密码须在首次登录时更换。
 
-企业员工在 `/login` 输入账号和密码，默认企业由 `VITE_SEED_DEFAULT_TENANT` 配置，种业平台默认值为「种业企业」。在前端构建或启动前将该变量设置为实际企业名，多租户部署可设为空值以显示租户输入框。后端按账号所属租户、部门及角色检查权限。普通注册账号可打开基础工作台，业务岗位权限由授权管理员分配。已初始化的本机实例可用 `SEED_CAPTCHA_ENABLED=true` 同步开启前端和 Java 的滑块验证码。详细结果见 [认证与权限验收](docs/business/auth-acceptance.md)。
+企业员工在 `/login` 输入账号和密码，默认企业由 `VITE_SEED_DEFAULT_TENANT` 配置，种业平台默认值为「种业企业」。在前端构建或启动前将该变量设置为实际企业名，多租户部署可设为空值以显示租户输入框。后端按账号所属租户、部门及角色检查权限。已有普通账号可以继续登录，业务岗位权限由授权管理员分配。已初始化的本机实例可用 `SEED_CAPTCHA_ENABLED=true` 同步开启前端和 Java 的滑块验证码。详细结果见 [认证与权限验收](docs/business/auth-acceptance.md)。
 
 
 ## 验收与限制

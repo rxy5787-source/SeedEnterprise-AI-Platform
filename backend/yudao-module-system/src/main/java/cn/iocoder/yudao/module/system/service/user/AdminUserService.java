@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 后台用户 Service 接口
@@ -33,6 +34,16 @@ public interface AdminUserService {
      * @return 用户编号
      */
     Long createUser(@Valid UserSaveReqVO createReqVO);
+
+    boolean requiresPasswordChange(String encodedPassword);
+
+    void changeInitialPassword(AdminUserDO user, String newPassword);
+
+    Long createEmployee(@Valid UserSaveReqVO reqVO, Long operatorId);
+
+    void validateEmployeeScope(Long operatorId, Long targetId, Long deptId, Set<Long> roles);
+
+    void resetEmployeePassword(Long id, String password);
 
     /**
      * 注册用户

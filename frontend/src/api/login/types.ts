@@ -2,6 +2,7 @@ export type UserLoginVO = {
   username: string
   password: string
   captchaVerification?: string
+  newPassword?: string
   socialType?: string
   socialCode?: string
   socialState?: string
@@ -30,9 +31,4 @@ export type UserVO = {
   loginDate: string
 }
 
-export type RegisterVO = {
-  nickname: string
-  username: string
-  password: string
-  captchaVerification?: string
-}
+export type PasswordLoginResult = TokenType | { passwordChangeRequired: true }

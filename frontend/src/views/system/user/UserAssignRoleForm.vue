@@ -23,11 +23,13 @@
 import * as PermissionApi from '@/api/system/permission'
 import * as UserApi from '@/api/system/user'
 import * as RoleApi from '@/api/system/role'
+import { useUserStore } from '@/store/modules/user'
 
 defineOptions({ name: 'SystemUserAssignRoleForm' })
 
 const { t } = useI18n() // 国际化
 const message = useMessage() // 消息弹窗
+const actor = useUserStore()
 
 const dialogVisible = ref(false) // 弹窗的是否展示
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
@@ -56,7 +58,8 @@ const open = async (row: UserApi.UserVO) => {
     formLoading.value = false
   }
   // 获得角色列表
-  roleList.value = await RoleApi.getSimpleRoleList()
+  roleList.value = (await RoleApi.getSimpleRoleList())
+    .filter(role => actor.getRoles.includes('super_admin') || actor.getRoles.includes(role.code))
 }
 defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 

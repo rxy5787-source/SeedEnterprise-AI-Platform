@@ -192,7 +192,7 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
         // 准备参数
         AuthLoginReqVO reqVO = randomPojo(AuthLoginReqVO.class, o ->
                 o.setUsername("test_username").setPassword("test_password")
-                        .setSocialType(randomEle(SocialTypeEnum.values()).getType()));
+                        .setSocialType(randomEle(SocialTypeEnum.values()).getType()).setNewPassword(null));
         // mock 验证码正确
         authService.setCaptchaEnable(false);
         // mock user 数据
@@ -342,22 +342,25 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testRegister_success() {
-        // 准备参数
-        AuthRegisterReqVO reqVO = randomPojo(AuthRegisterReqVO.class);
-        authService.setCaptchaEnable(false);
-        AdminUserDO user = randomPojo(AdminUserDO.class, o -> o.setId(1L)
-                .setUsername(reqVO.getUsername()).setStatus(CommonStatusEnum.ENABLE.getStatus()));
-        when(userService.registerUser(reqVO)).thenReturn(user);
-        OAuth2AccessTokenDO accessTokenDO = randomPojo(OAuth2AccessTokenDO.class, o -> o.setUserId(user.getId())
-                .setUserType(UserTypeEnum.ADMIN.getValue()));
-        when(oauth2TokenService.createAccessToken(eq(user.getId()), eq(UserTypeEnum.ADMIN.getValue()),
-                eq("default"), isNull())).thenReturn(accessTokenDO);
+    public void testRegister_isDisabled() {
+        assertServiceException(() -> authService.register(new AuthRegisterReqVO()), USER_REGISTER_DISABLED);
+        verifyNoInteractions(userService, oauth2TokenService);
+    }
 
-        // 调用，并断言
-        AuthLoginRespVO loginRespVO = authService.register(reqVO);
-        assertPojoEquals(accessTokenDO, loginRespVO);
-        verify(userService, never()).getUser(anyLong());
+    @Test
+    public void testInitialPasswordDoesNotIssueToken() {
+        AuthLoginReqVO request = new AuthLoginReqVO().setUsername("starter").setPassword("Initial123");
+        AdminUserDO user = new AdminUserDO().setId(1L).setUsername("starter")
+                .setStatus(CommonStatusEnum.ENABLE.getStatus()).setPassword("{initial}hash");
+        authService.setCaptchaEnable(false);
+        when(userService.getUserByUsername("starter")).thenReturn(user);
+        when(userService.isPasswordMatch("Initial123", "{initial}hash")).thenReturn(true);
+        when(userService.requiresPasswordChange("{initial}hash")).thenReturn(true);
+
+        AuthLoginRespVO result = authService.login(request);
+        assertTrue(result.getPasswordChangeRequired());
+        assertNull(result.getAccessToken());
+        verifyNoInteractions(oauth2TokenService);
     }
 
     @Test

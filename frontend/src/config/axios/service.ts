@@ -46,7 +46,7 @@ let refreshTask: { epoch: number; refresh: string; promise: Promise<void> } | un
 function isStaleRequest(config?: SessionRequest) {
   return config?.authEpoch !== undefined && !isCurrentSession(config.authEpoch)
 }
-const publicAuthPaths = new Set(['/system/auth/login', '/system/auth/register', '/system/auth/refresh-token'])
+const publicAuthPaths = new Set(['/system/auth/login', '/system/auth/refresh-token'])
 
 function isPublicAuth(config: InternalAxiosRequestConfig) {
   return config.headers.get('isToken') === false || publicAuthPaths.has(config.url?.split('?')[0] || '')
