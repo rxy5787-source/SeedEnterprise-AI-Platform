@@ -27,7 +27,22 @@ try {
         }
         Write-Host 'Full restart required or frontend not running. No services will be killed automatically.'
     }
-    foreach ($tool in @('python','mvn','corepack','java','node')) {
+    # Resolve Maven only from explicit, conventional installation locations.
+    if (-not (Get-Command mvn -ErrorAction SilentlyContinue)) {
+        foreach ($homePath in @($env:MAVEN_HOME,$env:M2_HOME)) {
+            if ($homePath -and (Test-Path (Join-Path $homePath 'bin\mvn.cmd'))) {
+                $env:Path = (Join-Path $homePath 'bin') + ';' + $env:Path
+                break
+            }
+        }
+    }
+    $build = $true
+    if ($Since -and -not $Full -and (Test-Path backend/yudao-server/target/yudao-server.jar)) {
+        $build = @($changed | Where-Object { $_ -match '^backend/' }).Count -gt 0
+    }
+    $tools = @('python','java','node')
+    if ($build) { $tools += 'mvn' }
+    foreach ($tool in $tools) {
         Get-Command $tool -ErrorAction Stop | Out-Null
     }
     foreach ($port in @(48180,48181,48182,45173)) {
@@ -44,12 +59,14 @@ try {
         Invoke-Checked python @('scripts/migrate_seed_business.py','--apply')
     }
     Invoke-Checked python @('scripts/migrate_seed_business.py','--require-current')
-    Invoke-Checked mvn @('-f','backend/pom.xml','-pl','yudao-server','-am','-Dmaven.test.skip=true','package')
+    if ($build) { Invoke-Checked mvn @('-f','backend/pom.xml','-pl','yudao-server','-am','-Dmaven.test.skip=true','package') }
+    else { Write-Host 'Reusing existing backend jar; no backend source changes since supplied baseline.' }
     $install = $true
     if ($Since -and -not $Full -and (Test-Path frontend/node_modules/vite/bin/vite.js)) {
         $install = @($changed | Where-Object { $_ -match '^frontend/(package\.json|pnpm-lock\.yaml|\.npmrc|pnpm-workspace\.yaml|patches/)' }).Count -gt 0
     }
     if ($install) {
+        Get-Command corepack -ErrorAction Stop | Out-Null
         Push-Location frontend
         try { Invoke-Checked corepack @('pnpm','install','--frozen-lockfile') }
         finally { Pop-Location }
