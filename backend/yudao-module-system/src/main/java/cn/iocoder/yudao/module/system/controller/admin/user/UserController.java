@@ -23,7 +23,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import java.util.Collections;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -34,6 +33,12 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashMap;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import jakarta.validation.constraints.Size;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -50,6 +55,25 @@ public class UserController {
     private AdminUserService userService;
     @Resource
     private DeptService deptService;
+
+    @Resource
+    private UserRoleMapper userRoleMapper;
+
+    @GetMapping("/role-ids")
+    @Operation(summary = "批量查询可见用户的角色编号")
+    @PreAuthorize("@ss.hasPermission('system:user:query') and @ss.hasPermission('system:permission:assign-user-role')")
+    public CommonResult<Map<Long, Set<Long>>> getVisibleUserRoleIds(
+            @RequestParam("ids") @Size(min = 1, max = 100) List<Long> ids) {
+        Set<Long> visibleIds = convertSet(userService.getUserList(ids), AdminUserDO::getId);
+        Map<Long, Set<Long>> result = new HashMap<>();
+        visibleIds.forEach(id -> result.put(id, new java.util.HashSet<>()));
+        if (!visibleIds.isEmpty()) {
+            userRoleMapper.selectList(new LambdaQueryWrapper<UserRoleDO>()
+                    .in(UserRoleDO::getUserId, visibleIds))
+                    .forEach(row -> result.get(row.getUserId()).add(row.getRoleId()));
+        }
+        return success(result);
+    }
 
     @PostMapping("/create")
     @Operation(summary = "新增用户")
