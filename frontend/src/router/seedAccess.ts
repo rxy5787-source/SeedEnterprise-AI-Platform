@@ -29,5 +29,5 @@ export function seedAccess(roles: readonly string[]) {
   }
 }
 
-export const seedSystemSections = ['user', 'dept', 'role', 'menu', 'log']
+export const seedSystemSections = ['user', 'dept', 'post', 'role', 'menu', 'log']
 export const seedLogSections = ['operate-log', 'login-log', 'operateLog', 'loginLog']
