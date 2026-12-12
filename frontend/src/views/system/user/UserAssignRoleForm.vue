@@ -14,7 +14,7 @@
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button :disabled="formLoading" type="primary" @click="submitForm">确 定</el-button>
+      <el-button :disabled="formLoading || !rolesReady" type="primary" @click="submitForm">确 定</el-button>
       <el-button @click="dialogVisible = false">取 消</el-button>
     </template>
   </Dialog>
@@ -30,6 +30,7 @@ const { t } = useI18n() // 国际化
 const message = useMessage() // 消息弹窗
 
 const dialogVisible = ref(false) // 弹窗的是否展示
+const rolesReady = ref(false)
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
 const formData = ref({
   id: -1,
@@ -48,15 +49,23 @@ const open = async (row: UserApi.UserVO) => {
   formData.value.id = row.id
   formData.value.username = row.username
   formData.value.nickname = row.nickname
-  // 获得角色拥有的菜单集合
+  rolesReady.value = false
+  roleList.value = []
+  // 加载当前角色及可选角色
   formLoading.value = true
   try {
-    formData.value.roleIds = await PermissionApi.getUserRoleList(row.id)
+    const [assigned, available] = await Promise.all([
+      PermissionApi.getUserRoleList(row.id),
+      RoleApi.getSimpleRoleList()
+    ])
+    formData.value.roleIds = assigned
+    roleList.value = available
+    rolesReady.value = true
+  } catch {
+    message.error('角色数据加载失败，请关闭后重新打开')
   } finally {
     formLoading.value = false
   }
-  // 获得角色列表
-  roleList.value = await RoleApi.getSimpleRoleList()
 }
 defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 
@@ -64,7 +73,7 @@ defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
 const submitForm = async () => {
   // 校验表单
-  if (!formRef) return
+  if (!formRef.value || formLoading.value || !rolesReady.value) return
   const valid = await formRef.value.validate()
   if (!valid) return
   // 提交请求
