@@ -8,9 +8,10 @@ export function seedSystemMenus(menus: AppCustomRouteRecordRaw[], roles: string[
   if (!seedProductEnabled) return menus
   if (!seedAccess(roles).system) return []
   return menus.flatMap((menu) => {
-    if (menu.path !== '/system') return []
-    const children = (menu.children || []).filter((child) => seedSystemSections.includes(child.path) && (child.path !== 'menu' || roles.includes('super_admin')))
-      .map((child) => child.path === 'log'
+    if (menu.path.replace(/\/+$/, '') !== '/system') return []
+    const section = (path: string) => path.replace(/^\/system\//, '').replace(/^\/+|\/+$/g, '')
+    const children = (menu.children || []).filter((child) => seedSystemSections.includes(section(child.path)) && (section(child.path) !== 'menu' || roles.includes('super_admin')))
+      .map((child) => section(child.path) === 'log'
         ? { ...child, children: (child.children || []).filter((item) => seedLogSections.includes(item.path)) }
         : child
       )
