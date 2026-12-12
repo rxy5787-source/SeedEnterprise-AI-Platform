@@ -12,12 +12,15 @@
     <el-row class="mx-[-10px]">
       <el-col :span="24" class="px-10px">
         <el-form-item>
-          <div v-if="seedMode" class="seed-login-heading"><span>企业账号 · ACCOUNT ACCESS</span><h2>欢迎登录</h2><p>使用企业授权账号进入业务工作台</p></div>
+          <div v-if="seedMode" class="seed-login-heading">
+            <h2>{{ hrExperience ? 'HR 演示体验' : '企业员工登录' }}</h2>
+            <p v-if="hrExperience">选择体验岗位，使用对应的本地演示账号登录。</p>
+          </div>
           <LoginFormTitle v-else class="w-full" />
         </el-form-item>
       </el-col>
-      <el-col :span="24" class="px-10px">
-        <el-form-item v-if="loginData.tenantEnable === 'true'" prop="tenantName">
+      <el-col v-if="loginData.tenantEnable === 'true' && !fixedEnterprise" :span="24" class="px-10px">
+        <el-form-item prop="tenantName">
           <el-input
             v-model="loginData.loginForm.tenantName"
             :placeholder="t('login.tenantNamePlaceholder')"
@@ -27,15 +30,16 @@
           />
         </el-form-item>
       </el-col>
-      <el-col v-if="hrDemo" :span="24" class="px-10px">
-        <el-form-item class="demo-picker" label="本地演示 · 选择体验岗位">
-          <el-select :model-value="selectedDemoAccount" class="w-full" :disabled="loginLoading" placeholder="选择岗位，自动填写账号" @change="selectDemoAccount">
+      <el-col v-if="hrExperience" :span="24" class="px-10px">
+        <el-form-item class="demo-picker" prop="username" label="体验岗位">
+          <el-select v-model="loginData.loginForm.username" class="w-full" :disabled="loginLoading" placeholder="选择体验岗位" @change="clearDemoPassword">
             <el-option v-for="item in demoAccounts" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
-          <p class="text-12px text-gray-500">仅用于本地演示，切换账号后请重新输入演示密码。</p>
+          <p v-if="loginData.loginForm.username">演示账号 {{ loginData.loginForm.username }}</p>
+          <p>请输入项目 README 中的本机演示密码。</p>
         </el-form-item>
       </el-col>
-      <el-col :span="24" class="px-10px">
+      <el-col v-else :span="24" class="px-10px">
         <el-form-item prop="username" :label="seedMode ? '用户账号' : undefined">
           <el-input
             v-model="loginData.loginForm.username"
@@ -50,7 +54,7 @@
           <el-input
             v-model="loginData.loginForm.password"
             :placeholder="t('login.passwordPlaceholder')"
-            autocomplete="current-password"
+            :autocomplete="hrExperience ? 'off' : 'current-password'"
             :prefix-icon="iconLock"
             show-password
             type="password"
@@ -58,7 +62,7 @@
           />
         </el-form-item>
       </el-col>
-      <el-col :span="24" class="px-10px">
+      <el-col v-if="!hrExperience" :span="24" class="px-10px">
         <el-form-item>
           <el-row justify="space-between" style="width: 100%">
             <el-col :span="6">
@@ -81,7 +85,7 @@
       <el-col :span="24" class="px-10px">
         <el-form-item>
           <el-button :loading="loginLoading" class="w-full seed-submit" type="primary" @click="getCode()">
-            {{ t('login.login') }}
+            {{ hrExperience ? '登录演示账号' : t('login.login') }}
           </el-button>
         </el-form-item>
       </el-col>
@@ -114,9 +118,13 @@
           </el-row>
         </el-form-item>
       </el-col>
-      <el-col v-if="hrDemo" :span="24" class="px-10px">
+      <el-col v-if="hrDemoAvailable" :span="24" class="px-10px">
         <el-form-item>
-          <el-button class="w-full" @click="setLoginState(LoginStateEnum.REGISTER)">注册普通账号</el-button>
+          <el-button v-if="hrExperience" class="w-full" :disabled="loginLoading" @click="switchEntry(false)">返回员工登录</el-button>
+          <div v-else class="w-full flex flex-wrap gap-2">
+            <el-button :disabled="loginLoading" @click="switchEntry(true)">HR 体验入口</el-button>
+            <el-button :disabled="loginLoading" @click="setLoginState(LoginStateEnum.REGISTER)">注册普通账号</el-button>
+          </div>
         </el-form-item>
       </el-col>
       <el-divider v-if="!seedMode" content-position="center">{{ t('login.otherLogin') }}</el-divider>
@@ -150,7 +158,18 @@ import * as authUtil from '@/utils/auth'
 import { buildSocialRedirectUri } from '@/utils/social'
 import * as LoginApi from '@/api/login'
 import { useUserStoreWithOut } from '@/store/modules/user'
-import { LoginStateEnum, resolveLoginRedirect, resolvePasswordTenant, useFormValid, useLoginState } from './useLogin'
+import {
+  defaultEnterprise,
+  hrDemoAvailable,
+  hrDemoEnterprise,
+  LoginStateEnum,
+  resolveLoginRedirect,
+  resolvePasswordTenant,
+  seedProduct as seedMode,
+  tenantResolutionError,
+  useFormValid,
+  useLoginState
+} from './useLogin'
 
 defineOptions({ name: 'LoginForm' })
 
@@ -168,9 +187,21 @@ const loginLoading = ref(false)
 const verify = ref()
 const captchaType = ref('blockPuzzle') // blockPuzzle 滑块 clickWord 点击文字 pictureWord 文字验证码
 
-const seedMode = import.meta.env.VITE_SEED_PRODUCT !== 'false'
-const hrDemo = seedMode && import.meta.env.VITE_SEED_HR_DEMO === 'true' && ['localhost','127.0.0.1'].includes(location.hostname)
-const demoAccounts = [{label:'只读演示',value:'b0demo'},{label:'研发人员',value:'b0qard'},{label:'生产人员',value:'b0qaprod'},{label:'生产审核员',value:'b0qaprodrev'},{label:'加工人员',value:'b0qaprocess'},{label:'质检人员',value:'b0qaquality'},{label:'质量审核员',value:'b0qaqualityrev'},{label:'仓储人员',value:'b0qawh'},{label:'仓库管理员',value:'b0qawhmgr'},{label:'业务调度员',value:'b0qadispatch'},{label:'知识管理员',value:'hrknowledge'}]
+const hrExperience = computed(() => hrDemoAvailable && currentRoute.value.query.entry === 'hr-demo')
+const fixedEnterprise = computed(() => hrExperience.value ? hrDemoEnterprise : defaultEnterprise)
+const demoAccounts = [
+  { label: '只读演示', value: 'b0demo' },
+  { label: '研发人员', value: 'b0qard' },
+  { label: '生产人员', value: 'b0qaprod' },
+  { label: '生产审核员', value: 'b0qaprodrev' },
+  { label: '加工人员', value: 'b0qaprocess' },
+  { label: '质检人员', value: 'b0qaquality' },
+  { label: '质量审核员', value: 'b0qaqualityrev' },
+  { label: '仓储人员', value: 'b0qawh' },
+  { label: '仓库管理员', value: 'b0qawhmgr' },
+  { label: '业务调度员', value: 'b0qadispatch' },
+  { label: '知识管理员', value: 'hrknowledge' }
+]
 const getShow = computed(() => unref(getLoginState) === LoginStateEnum.LOGIN)
 
 const LoginRules = {
@@ -183,7 +214,7 @@ const loginData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   loginForm: {
-    tenantName: hrDemo ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
+    tenantName: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
     username: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_USERNAME || ''),
     password: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_PASSWORD || ''),
     captchaVerification: '',
@@ -191,19 +222,16 @@ const loginData = reactive({
   }
 })
 
-function selectDemoAccount(value: string) {
-  if (!hrDemo || loginLoading.value || !demoAccounts.some(item => item.value === value)) return
-  if (loginData.loginForm.username === value) return
-  loginData.loginForm.username = value
+function clearDemoPassword() {
   loginData.loginForm.password = ''
-  loginData.loginForm.tenantName = '种业企业'
-  loginData.loginForm.rememberMe = false
 }
 
-const selectedDemoAccount = computed(() =>
-  demoAccounts.some(item => item.value === loginData.loginForm.username)
-    ? loginData.loginForm.username : ''
-)
+function switchEntry(demo: boolean) {
+  return push({
+    path: '/login',
+    query: { ...currentRoute.value.query, entry: demo ? 'hr-demo' : undefined }
+  })
+}
 
 const socialList = [
   { icon: 'ant-design:wechat-filled', type: 30 },
@@ -256,7 +284,7 @@ const getLoginFormCache = () => {
       ...loginData.loginForm,
       username: loginForm.username ? loginForm.username : loginData.loginForm.username,
       rememberMe: loginForm.rememberMe,
-      tenantName: hrDemo ? loginData.loginForm.tenantName : (loginForm.tenantName || loginData.loginForm.tenantName)
+      tenantName: fixedEnterprise.value ? '' : (loginForm.tenantName || loginData.loginForm.tenantName)
     }
   }
 }
@@ -284,10 +312,19 @@ const handleLogin = async (params: any) => {
     if (!data) {
       return
     }
+    const demo = hrExperience.value
+    const enterprise = fixedEnterprise.value
     const loginDataLoginForm = { ...loginData.loginForm, username: loginData.loginForm.username.trim() }
-    const tenant = await resolvePasswordTenant(loginData.tenantEnable === 'true', loginDataLoginForm.tenantName)
+    if (demo && !demoAccounts.some(({ value }) => value === loginDataLoginForm.username)) {
+      message.error('请选择体验岗位')
+      return
+    }
+    const tenant = await resolvePasswordTenant(
+      loginData.tenantEnable === 'true',
+      enterprise || loginDataLoginForm.tenantName
+    )
     if (tenant === null) {
-      message.error('未找到该企业，请核对企业名称后重试')
+      message.error(tenantResolutionError(enterprise))
       return
     }
     if (loginData.captchaEnable === 'true' && !params.captchaVerification) {
@@ -299,6 +336,7 @@ const handleLogin = async (params: any) => {
       password: loginDataLoginForm.password,
       captchaVerification: params.captchaVerification
     }, tenant)
+    if (demo !== hrExperience.value) return
     if (!authUtil.hasSessionTokens(res)) {
       message.error('登录服务未返回有效会话，请重试')
       return
@@ -308,10 +346,12 @@ const handleLogin = async (params: any) => {
       text: '正在加载系统中...',
       background: 'rgba(0, 0, 0, 0.7)'
     })
-    if (loginDataLoginForm.rememberMe) {
-      authUtil.setLoginForm(loginDataLoginForm)
-    } else {
-      authUtil.removeLoginForm()
+    if (!demo) {
+      if (loginDataLoginForm.rememberMe) {
+        authUtil.setLoginForm(loginDataLoginForm)
+      } else {
+        authUtil.removeLoginForm()
+      }
     }
     useUserStoreWithOut().startSession(res, tenant)
     await push(resolveLoginRedirect(redirect.value))
@@ -383,8 +423,15 @@ watch(
     immediate: true
   }
 )
+watch(hrExperience, (demo) => {
+  loginData.loginForm.username = ''
+  loginData.loginForm.password = ''
+  loginData.loginForm.captchaVerification = ''
+  formLogin.value?.clearValidate()
+  if (!demo) getLoginFormCache()
+})
 onMounted(() => {
-  getLoginFormCache()
+  if (!hrExperience.value) getLoginFormCache()
   if (!seedMode) void getTenantByWebsite()
 })
 </script>

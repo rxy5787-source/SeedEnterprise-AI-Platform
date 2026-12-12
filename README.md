@@ -94,7 +94,7 @@ python scripts/start_seed_platform.py --check
 python scripts/start_seed_platform.py
 ```
 
-打开 [企业工作台](http://127.0.0.1:45173/index)。地址仅在运行项目的电脑上可用。使用初始化时设置的管理员密码和实际租户名称登录；由授权调度员配置部门流转规则。日志位于 runtime/launcher-*.log，Ctrl+C 停止本次启动的应用。启动器不自动安装依赖、下载模型或迁移数据库。需要本地文件存储时，审核后执行 `python scripts/start_backend.py --configure-storage-only`。
+打开 [企业工作台](http://127.0.0.1:45173/index)。地址仅在运行项目的电脑上可用。使用初始化时设置的管理员账号和密码登录。单企业部署会自动识别企业，部门流转规则由授权调度员配置。日志位于 runtime/launcher-*.log，Ctrl+C 停止本次启动的应用。启动器不自动安装依赖、下载模型或迁移数据库。需要本地文件存储时，审核后执行 `python scripts/start_backend.py --configure-storage-only`。
 
 ## 已有环境更新
 
@@ -114,7 +114,7 @@ Windows 首次克隆建议选较短的目录，并在克隆时启用仓库级长
 git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterprise-AI-Platform.git SeedHR
 ```
 
-打开 [业务智能助手](http://127.0.0.1:45173/business-assistants) 或 [登录页](http://127.0.0.1:45173/login)。租户填 **种业企业**，下列仅供隔离本机使用的演示账号统一密码为 **`SeedDemo!2026`**。
+打开 [员工登录页](http://127.0.0.1:45173/login)，点击「HR 体验入口」，也可直接打开 [HR 演示体验](http://127.0.0.1:45173/login?entry=hr-demo)。选择体验岗位后，输入本机演示密码 **`SeedDemo!2026`**。入口仅在本机 HR 演示环境可见。
 
 | 演示账号 | 岗位与体验入口 |
 |---|---|
@@ -131,7 +131,7 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 
 旧版 `seed_hr_demo` 即使已通过 V001–V029，也可能缺少 `system.user.register-enabled`。启动器会先生成 `runtime/seed_hr_demo-before-registration-*.sql`，再补全本机演示库的普通注册默认值。已有启停配置保留，重复或无效配置会停止启动并提示检查。普通注册账号无业务或管理角色。
 
-账号登录和普通注册共用租户识别。请输入完整租户名称，登录使用用户名，注册另填昵称。普通注册完成后可进入工作台，业务岗位权限由授权管理员分配。演示账号和管理账号均从统一登录页进入，所见模块由账号角色决定。已初始化的本机实例可用 `SEED_CAPTCHA_ENABLED=true` 同步开启前端和 Java 的滑块验证码。详细结果见 [认证与权限验收](docs/business/auth-acceptance.md)。
+企业员工在 `/login` 输入账号和密码，默认企业由 `VITE_SEED_DEFAULT_TENANT` 配置，种业平台默认值为「种业企业」。在前端构建或启动前将该变量设置为实际企业名，多租户部署可设为空值以显示租户输入框。后端按账号所属租户、部门及角色检查权限。普通注册账号可打开基础工作台，业务岗位权限由授权管理员分配。已初始化的本机实例可用 `SEED_CAPTCHA_ENABLED=true` 同步开启前端和 Java 的滑块验证码。详细结果见 [认证与权限验收](docs/business/auth-acceptance.md)。
 
 
 ## 验收与限制

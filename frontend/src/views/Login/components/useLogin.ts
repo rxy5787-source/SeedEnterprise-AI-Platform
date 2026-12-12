@@ -12,6 +12,20 @@ export enum LoginStateEnum {
 
 const currentState = ref(LoginStateEnum.LOGIN)
 
+export const seedProduct = import.meta.env.VITE_SEED_PRODUCT !== 'false'
+export const defaultEnterprise = seedProduct
+  ? (import.meta.env.VITE_SEED_DEFAULT_TENANT || '').trim()
+  : ''
+export const hrDemoAvailable =
+  seedProduct &&
+  import.meta.env.VITE_SEED_HR_DEMO === 'true' &&
+  ['localhost', '127.0.0.1'].includes(location.hostname)
+export const hrDemoEnterprise = '种业企业'
+
+export function tenantResolutionError(fixedEnterprise: string) {
+  return fixedEnterprise ? '当前部署的企业配置不可用，请联系管理员' : '未找到该企业，请核对企业名称后重试'
+}
+
 export function useLoginState() {
   function setLoginState(state: LoginStateEnum) {
     currentState.value = state

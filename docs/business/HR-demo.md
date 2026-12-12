@@ -6,7 +6,7 @@
 
 - 从 main 分支运行，按 README 准备 JDK、Maven、Python、Node、MySQL、Redis 和两个本地 Ollama 实例。
 - Windows 双击仓库根目录的 `start-hr-demo.bat`，等待启动器完成检查，再打开 http://127.0.0.1:45173/login。
-- 仅隔离本地演示环境提供岗位快捷选择；选择岗位自动填入账号，密码仍需按 README 输入。切换岗位前先退出当前账号。
+- 在员工登录页点击「HR 体验入口」。选择岗位后核对显示的演示账号，再输入 README 中的演示密码。切换岗位前先退出当前账号。
 - 已有演示库无需重新初始化。更新前停止旧应用，备份数据库和本地修改，确认工作区干净，再执行 `git pull --ff-only origin main` 并重新启动。
 - 启动失败先查看 runtime/launcher-*.log，保留首个错误及相关日志。不要删除数据库、强制覆盖本地修改或反复初始化。
 

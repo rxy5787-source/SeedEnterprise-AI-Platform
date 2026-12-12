@@ -16,7 +16,7 @@
         </el-form-item>
       </el-col>
       <el-col :span="24" class="px-10px">
-        <el-form-item v-if="registerData.tenantEnable === 'true'" prop="tenantName">
+        <el-form-item v-if="registerData.tenantEnable === 'true' && !fixedEnterprise" prop="tenantName">
           <el-input
             v-model="registerData.registerForm.tenantName"
             :placeholder="t('login.tenantname')"
@@ -101,14 +101,21 @@ import { useIcon } from '@/hooks/web/useIcon'
 import * as authUtil from '@/utils/auth'
 import * as LoginApi from '@/api/login'
 import { useUserStoreWithOut } from '@/store/modules/user'
-import { LoginStateEnum, resolveLoginRedirect, resolvePasswordTenant, useLoginState, useFormValid } from './useLogin'
+import {
+  defaultEnterprise as fixedEnterprise,
+  LoginStateEnum,
+  resolveLoginRedirect,
+  resolvePasswordTenant,
+  seedProduct as seedMode,
+  tenantResolutionError,
+  useLoginState,
+  useFormValid
+} from './useLogin'
 
 defineOptions({ name: 'RegisterForm' })
 
 const { t } = useI18n()
 const message = useMessage()
-const seedMode = import.meta.env.VITE_SEED_PRODUCT !== 'false'
-const hrDemo = import.meta.env.VITE_SEED_HR_DEMO === 'true' && ['localhost', '127.0.0.1'].includes(location.hostname)
 const iconHouse = useIcon({ icon: 'ep:house' })
 const iconAvatar = useIcon({ icon: 'ep:avatar' })
 const iconLock = useIcon({ icon: 'ep:lock' })
@@ -157,7 +164,7 @@ const registerData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   registerForm: {
-    tenantName: hrDemo ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
+    tenantName: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
     nickname: '',
     username: '',
     password: '',
@@ -179,9 +186,12 @@ const handleRegister = async (params: any) => {
   try {
     if (!(await validForm())) return
     const { tenantName, username, nickname, password } = registerData.registerForm
-    const tenant = await resolvePasswordTenant(registerData.tenantEnable === 'true', tenantName)
+    const tenant = await resolvePasswordTenant(
+      registerData.tenantEnable === 'true',
+      fixedEnterprise || tenantName
+    )
     if (tenant === null) {
-      message.error('未找到该企业，请核对企业名称后重试')
+      message.error(tenantResolutionError(fixedEnterprise))
       return
     }
     if (registerData.captchaEnable === 'true' && !params.captchaVerification) {
