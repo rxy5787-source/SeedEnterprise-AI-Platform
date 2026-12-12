@@ -62,7 +62,7 @@
   </el-form>
 </template>
 <script lang="ts" setup>
-import { ElLoading } from 'element-plus'
+import { ElLoading, ElMessage } from 'element-plus'
 import LoginFormTitle from './LoginFormTitle.vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
@@ -121,6 +121,10 @@ const getCode = async () => {
   } else {
     // 情况二，已开启：则展示验证码；只有完成验证码的情况，才进行登录
     // 弹出验证码
+    if (!verify.value) {
+      ElMessage.error('验证码组件未就绪，请刷新页面后重试')
+      return
+    }
     verify.value.show()
   }
 }
@@ -153,15 +157,16 @@ const handleLogin = async (params: any) => {
   loginPending = true
   loginLoading.value = true
   try {
-    await getTenantId()
-    const data = await validForm()
+    const data = await validForm().catch(() => false)
     if (!data) {
       return
     }
+    await getTenantId()
     const loginDataLoginForm = { ...loginData.loginForm }
     loginDataLoginForm.captchaVerification = params.captchaVerification
     const res = await LoginApi.login(loginDataLoginForm)
     if (!res) {
+      ElMessage.error('登录未返回有效凭证，请检查服务状态')
       return
     }
     loading.value = ElLoading.service({
@@ -185,6 +190,8 @@ const handleLogin = async (params: any) => {
       // 整串交给路由解析，原样保留 query、hash（{ path } 形式会丢弃 query 并重复编码 hash）；只接受站内绝对路径
       await push(resolveLoginRedirect(redirect.value))
     }
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '登录失败，请检查账号、密码及服务连接')
   } finally {
     loginPending = false
     loginLoading.value = false
