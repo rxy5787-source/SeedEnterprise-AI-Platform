@@ -52,3 +52,9 @@ export const deleteDept = async (id: number) => {
 export const deleteDeptList = async (ids: number[]) => {
   return await request.delete({ url: '/system/dept/delete-list', params: { ids: ids.join(',') } })
 }
+
+export const getDeptPostIds = (deptId: number): Promise<number[]> =>
+  request.get({ url: '/system/dept/post-ids', params: { deptId } })
+
+export const replaceDeptPosts = (deptId: number, postIds: number[]) =>
+  request.put({ url: '/system/dept/post-ids', params: { deptId }, data: postIds })
