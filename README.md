@@ -108,3 +108,15 @@ MySQL、Redis、两个 Ollama 实例须事先启动。应用端口固定为 4818
 超级管理员登录后，在系统管理 → 部门管理使用“补齐演示部门和岗位”，预期补齐五个部门及十个岗位；已有数据不覆盖，停用数据提示人工确认。随后在用户管理创建账号并单独分配角色。V024 新增租户级部门岗位关联；超级管理员可在部门管理配置岗位，新增人员时按部门筛选岗位。后端校验新增岗位及调岗，角色仍独立分配。已有岗位关联需人工确认，非超级管理员表单联动及真实权限仍待验收。
 若部门或岗位菜单缺失，先检查登录权限响应与 [只读诊断脚本](database/business/manual/seed_org_menu_diagnose.sql)。可选 [离线初始化脚本](database/business/manual/seed_org_init.sql) 仅在备份、停止后端并明确核对租户和总部 ID 后执行；已有库不要重新运行 bootstrap_db.py。网页初始化不是整体事务，失败可能部分成功。
 CI 基线 a056d30 的前端构建、V001–V024 隔离迁移、schema、Python、Java 规则及打包通过；人员专项测试 12 项通过（含模拟依赖测试）。全量类型检查尚未确认；bea9cd3 移除重复专项检查，保留强制全量检查。实际账号、权限、事务及业务流转尚未验收。详见 PROGRESS.md。
+
+## Windows 已有环境一键更新
+首次获取脚本前，确认当前分支为 feature/b0-business-foundation、工作区干净，执行 git pull --ff-only origin feature/b0-business-foundation。关闭旧应用，保留 MySQL、Redis、Ollama，沿用本地数据库连接配置，显式设置 SEED_MYSQL_DATABASE，并完成可恢复备份。
+
+在仓库根目录 PowerShell 执行：
+
+```powershell
+.\scripts\update_seed_platform.ps1
+```
+
+脚本检查工具、分支、工作区和应用端口，快进更新代码，检查迁移并要求备份确认，随后增量迁移、编译、安装依赖和统一启动。失败即停止。不会自动备份、重置数据库或安装外部服务。若执行策略阻止脚本，先核对源码及本机策略，不需要全局放宽策略。
+Windows CI 48955551216 的语法及命令失败拦截步骤已通过；完整 Windows 应用启动和真实数据库更新仍待实机验收。详细见 docs/business/B9-database-migration.md。
