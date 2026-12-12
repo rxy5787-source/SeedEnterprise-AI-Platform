@@ -98,3 +98,7 @@ export const updateUserStatus = (id: number, status: number) => {
   }
   return request.put({ url: '/system/user/update-status', data: data })
 }
+
+export const getUserRoleIds = (ids: number[]): Promise<Record<string, number[]>> => {
+  return request.get({ url: '/system/user/role-ids', params: { ids: ids.join(',') } })
+}
