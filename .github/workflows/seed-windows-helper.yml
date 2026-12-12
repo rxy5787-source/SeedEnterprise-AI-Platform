@@ -117,3 +117,25 @@ jobs:
             if ($case.expected -and $Since -ne $case.revision) { throw 'Wrong revision selected' }
           }
           Write-Host 'Five mocked running identity cases passed.'
+      - name: Exercise CMD entry point with isolated helper
+        shell: powershell
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'seed update test'
+          New-Item -ItemType Directory -Force (Join-Path $root 'scripts') | Out-Null
+          Copy-Item update.cmd $root
+          @'
+          param([switch]$Full, [string]$Since)
+          if (-not $Full -or $Since -ne 'test-baseline') { exit 9 }
+          if ((Get-Location).Path -ne (Split-Path -Parent $PSScriptRoot)) { exit 8 }
+          exit ([int]$env:SEED_TEST_EXIT)
+          '@ | Set-Content (Join-Path $root 'scripts/update_seed_platform.ps1')
+          Push-Location $root
+          try {
+            foreach ($code in @(0,7)) {
+              $env:SEED_TEST_EXIT = "$code"
+              'x' | cmd.exe /d /c 'update.cmd -Full -Since test-baseline'
+              if ($LASTEXITCODE -ne $code) { throw "CMD did not preserve exit code $code" }
+            }
+          } finally { Pop-Location; Remove-Item $root -Recurse -Force }
+          Write-Host 'CMD argument forwarding, working directory and exit code checks passed.'
+          exit 0
