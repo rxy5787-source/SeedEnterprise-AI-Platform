@@ -24,7 +24,8 @@
       <el-col :span="24" class="px-10px">
         <el-form-item prop="username">
           <el-input
-            v-model="loginData.loginForm.username"
+            :model-value="loginData.loginForm.username"
+            @update:model-value="updateUsername"
             :placeholder="t('login.usernamePlaceholder')"
             autocomplete="username"
             :prefix-icon="iconAvatar"
@@ -112,6 +113,13 @@ const loginData = reactive({
   }
 })
 
+
+function updateUsername(value: string) {
+  if (value.trim() !== loginData.loginForm.username.trim()) {
+    loginData.loginForm.password = ''
+  }
+  loginData.loginForm.username = value
+}
 
 // 登录进行中的同步锁：Enter 与点击、验证码 success 重复回调只触发一次登录；
 // 不复用 loginLoading，避免社交登录失败未复位 loginLoading 时阻塞账号登录

@@ -182,3 +182,9 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - 查明登录页硬编码查询「种业企业」，实际种业租户是「芋道源码」。登录表单按部署默认值或显式输入解析名称，按请求携带查询返回的租户编号，认证成功后才保存租户。使用本地芋道源码归档恢复布局、样式和现有登录交互，换用仓库的种业品牌。
 - 浏览器实测租户误配被拦截，正确租户进入 Java 密码核验。普通员工真实接口登录、岗位角色和越权拒绝通过。管理员在原运行实例有成功审计，浏览器实测系统管理菜单。数据库、权限与业务数据未改动。详见 [RUNBOOK](RUNBOOK.md) 和 [真实验收记录](docs/business/B10-acceptance.md)。
 - 修复提交 `8024c73a` 的 GitHub 检查已通过：[schema](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/49000049052)、[Java](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/49000049045)、[集成与全量 TypeScript](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/49000049071)。
+
+## B10 租户名称统一与原账号回归（2026-12-13）
+
+- 备份租户表后只改了 `seed_b0_dev` 租户 ID 1 的名称。新名称查询返回原 ID，旧名称不再匹配。只读抽查原管理员、生产账号和角色归属，以及 2 张计划、5 条任务均保留。
+- 历史生产账号 `b0qaprod` 的失败审计已匹配正确账号、租户和启用状态，错误出现在密码验证。改名后使用该账号的既有凭据登录成功，工作角色为生产人员。无法从日志确认之前输入的密码。浏览器实测更换用户名会清除旧密码，租户显示「种业企业」。
+- `admin` 和 `seedprod` 改名前有成功登录审计。改名后管理员原会话仍可打开用户管理，未用管理员密码重新登录。未创建账号、重置密码、重编后端或重启全栈。见 [RUNBOOK](RUNBOOK.md)。
