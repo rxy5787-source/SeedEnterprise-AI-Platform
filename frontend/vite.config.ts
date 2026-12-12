@@ -5,6 +5,7 @@ import { createVitePlugins } from './build/vite'
 import { exclude, include } from './build/vite/optimize'
 // 当前执行node命令时文件夹的地址(工作目录)
 const root = process.cwd()
+const localPort = { port: 45173, strictPort: true }
 
 // 路径查找
 function pathResolve(dir: string) {
@@ -32,8 +33,9 @@ export default ({ command, mode }: ConfigEnv): UserConfig => {
   return {
     base: env.VITE_BASE_PATH,
     // 服务端渲染
+    preview: localPort,
     server: {
-      port: env.VITE_PORT, // 端口号
+      ...localPort,
       host: '0.0.0.0',
       proxy: { '/d0-rag-api': 'http://127.0.0.1:48181' },
       open: env.VITE_OPEN === 'true'

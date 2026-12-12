@@ -94,6 +94,8 @@ python scripts/start_seed_platform.py --check
 python scripts/start_seed_platform.py
 ```
 
+本地启动、前端开发服务及 Vite 预览均固定使用前端端口 45173。端口冲突时启动报错，先核对占用进程并关闭重复的项目实例。登录、注册和退出使用同一站点内的路由。
+
 打开 [企业工作台](http://127.0.0.1:45173/index)。地址仅在运行项目的电脑上可用。使用初始化时设置的管理员账号和密码登录。单企业部署会自动识别企业，部门流转规则由授权调度员配置。日志位于 runtime/launcher-*.log，Ctrl+C 停止本次启动的应用。启动器不自动安装依赖、下载模型或迁移数据库。需要本地文件存储时，审核后执行 `python scripts/start_backend.py --configure-storage-only`。
 
 ## 已有环境更新
