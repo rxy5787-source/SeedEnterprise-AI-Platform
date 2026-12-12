@@ -9,7 +9,7 @@
         <span class="brand-mark">
           <img alt="" src="@/assets/imgs/logo.png" />
         </span>
-        <span class="brand-name">{{ underlineToHump(appStore.getTitle) }}</span>
+        <span class="brand-name">种业企业AI知识与业务赋能平台</span>
       </div>
       <div class="login-tools">
         <ThemeSwitch
@@ -81,8 +81,6 @@
   </main>
 </template>
 <script lang="ts" setup>
-import { underlineToHump } from '@/utils'
-
 import { useDesign } from '@/hooks/web/useDesign'
 import { useAppStore } from '@/store/modules/app'
 import { ThemeSwitch } from '@/layout/components/ThemeSwitch'
