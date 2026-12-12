@@ -91,3 +91,29 @@ jobs:
             if ($script:prompts -ne $case.prompts -or $script:writes -ne $case.writes -or $cancelled -ne $case.cancelled) { throw 'Migration gate mismatch' }
           }
           Write-Host 'Three migration confirmation cases passed (mock commands, no database writes).'
+      - name: Exercise running revision identity checks
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/update_seed_platform.ps1'), [ref]$tokens, [ref]$errors)
+          $node = $ast.Find({param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match 'OwningProcess' -and $n.Clauses[0].Item1.Extent.Text -match 'CommandLine'}, $true)
+          if (-not $node) { throw 'Missing identity guard' }
+          $guard = [scriptblock]::Create($node.Extent.Text)
+          foreach ($case in @(
+            @{cmd='python scripts/start_seed_platform.py'; owner=123; revision=('a'*40); expected=$true},
+            @{cmd='python unrelated.py'; owner=123; revision=('a'*40); expected=$false},
+            @{cmd='python scripts/start_seed_platform.py'; owner=456; revision=('a'*40); expected=$false},
+            @{cmd='python scripts/start_seed_platform.py'; owner=123; revision='invalid'; expected=$false},
+            @{cmd=''; owner=123; revision=('a'*40); expected=$false}
+          )) {
+            $launcher = if ($case.cmd) { @{CommandLine=$case.cmd} } else { $null }
+            $frontend = @([pscustomobject]@{OwningProcess=$case.owner})
+            $state = @{revision=$case.revision; services=@{frontend=123}}
+            $verifiedRunning = $false
+            $Since = $null
+            . $guard
+            if ($verifiedRunning -ne $case.expected) { throw 'Identity guard mismatch' }
+            if ($case.expected -and $Since -ne $case.revision) { throw 'Wrong revision selected' }
+          }
+          Write-Host 'Five mocked running identity cases passed.'
