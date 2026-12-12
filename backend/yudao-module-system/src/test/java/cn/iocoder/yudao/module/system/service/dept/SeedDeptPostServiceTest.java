@@ -66,4 +66,27 @@ class SeedDeptPostServiceTest {
             verifyNoMoreInteractions(jdbc);
         } finally { TenantContextHolder.clear(); }
     }
+
+    @Test
+    void validatesOnlyPostsMappedToDepartment() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        SeedDeptPostService service = new SeedDeptPostService();
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        TenantContextHolder.setTenantId(7L);
+        try {
+            when(jdbc.queryForList(startsWith("SELECT id FROM system_dept"), eq(Long.class), eq(7L), eq(9L))).thenReturn(List.of(9L));
+            when(jdbc.queryForList(startsWith("SELECT m.post_id"), eq(Long.class), eq(7L), eq(9L))).thenReturn(List.of(2L));
+            assertDoesNotThrow(() -> service.validateAssignment(9L, Set.of(2L)));
+            assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> service.validateAssignment(9L, Set.of(3L)));
+        } finally { TenantContextHolder.clear(); }
+    }
+
+    @Test
+    void allowsNoPostsButRejectsPostsWithoutDepartment() {
+        SeedDeptPostService service = new SeedDeptPostService();
+        assertDoesNotThrow(() -> service.validateAssignment(null, Set.of()));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.validateAssignment(null, Set.of(2L)));
+    }
 }
