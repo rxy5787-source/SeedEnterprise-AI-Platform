@@ -4,6 +4,8 @@ on:
     branches: [feature/b0-business-foundation]
     paths:
       - 'scripts/update_seed_platform.ps1'
+      - 'scripts/start_seed_platform.py'
+      - 'update.cmd'
       - '.github/workflows/seed-windows-helper.yml'
   workflow_dispatch:
 permissions:
@@ -32,3 +34,34 @@ jobs:
           if (-not $rejected) { throw 'Failed command was not rejected' }
           Write-Host 'Syntax and command failure guard passed.'
           exit 0
+      - name: Exercise incremental decision predicates
+        shell: powershell
+        run: |
+          $source = Get-Content scripts/update_seed_platform.ps1 -Raw
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw 'Invalid helper syntax' }
+          function Get-Predicate([string]$variable) {
+            $node = $ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $variable -and $n.Right.Extent.Text -match 'Where-Object'}, $true)
+            if (-not $node) { throw "Missing predicate $variable" }
+            return [scriptblock]::Create($node.Extent.Text)
+          }
+          $hot = Get-Predicate '$unsafe'
+          $buildCheck = Get-Predicate '$build'
+          $installCheck = Get-Predicate '$install'
+          foreach ($case in @(
+            @{files=@(); hot=$true; build=$false; install=$false},
+            @{files=@('frontend/src/views/Login/Login.vue'); hot=$true; build=$false; install=$false},
+            @{files=@('backend/pom.xml'); hot=$false; build=$true; install=$false},
+            @{files=@('frontend/pnpm-lock.yaml'); hot=$false; build=$false; install=$true},
+            @{files=@('database/business/V025__test.sql'); hot=$false; build=$true; install=$false},
+            @{files=@('scripts/start_seed_platform.py'); hot=$false; build=$true; install=$false}
+          )) {
+            $changed = $case.files
+            . $hot
+            . $buildCheck
+            . $installCheck
+            if (($unsafe.Count -eq 0) -ne $case.hot -or $build -ne $case.build -or $install -ne $case.install) { throw "Unexpected decision: $changed" }
+          }
+          Write-Host 'Six incremental decision cases passed.'
