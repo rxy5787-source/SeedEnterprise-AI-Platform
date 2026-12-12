@@ -190,8 +190,10 @@ const submitForm = async () => {
   formLoading.value = true
   try {
     const data = formData.value as unknown as UserApi.UserVO
+    let created: { id: number; username: string; nickname: string } | undefined
     if (formType.value === 'create') {
-      await UserApi.createUser(data)
+      const id = await UserApi.createUser(data)
+      created = { id, username: data.username, nickname: data.nickname }
       message.success(t('common.createSuccess'))
     } else {
       await UserApi.updateUser(data)
@@ -199,7 +201,7 @@ const submitForm = async () => {
     }
     dialogVisible.value = false
     // 发送操作成功的事件
-    emit('success')
+    emit('success', created)
   } finally {
     formLoading.value = false
   }
