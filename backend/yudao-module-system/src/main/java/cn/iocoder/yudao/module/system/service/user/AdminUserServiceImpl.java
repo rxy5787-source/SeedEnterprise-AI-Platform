@@ -148,7 +148,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     public void validateEmployeeScope(Long operatorId, Long targetId, Long deptId, Set<Long> roles) {
         Set<Long> assigned = CollUtil.emptyIfNull(roles);
-        if (roleService.getRoleList(assigned).size() != assigned.size()) {
+        if (roleService.getRoleList(assigned).stream()
+                .filter(role -> CommonStatusEnum.isEnable(role.getStatus())).count() != assigned.size()) {
             throw exception(USER_MANAGEMENT_SCOPE_DENIED);
         }
         AdminUserDO target = targetId == null ? null : validateUserExists(targetId);
