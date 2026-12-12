@@ -74,6 +74,19 @@ def main():
             version, checksum, status = line.split("\t")
             ledger[version] = (checksum,status)
     expected = {name[:4]:hashlib.sha256(data).hexdigest() for name,data in files}
+    legacy_checksums = {"00b5ff9a09788f8129cec4eb1d86c01e14fc8bdb2419ad4e0a051166c2e55b53", "fc5d4c8aff0b6a0915dd53d2660a8aa20be4f2f36f85e405b38b334ce06080d4"}
+    archived = ledger.pop("L024", None)
+    if archived and (archived[0] not in legacy_checksums or archived[1] != "APPLIED"):
+        raise SystemExit("Unexpected legacy migration archive")
+    legacy = ledger.get("V024")
+    reconcile = bool(legacy and legacy[0] in legacy_checksums and legacy[1] == "APPLIED")
+    if reconcile:
+        if archived or any(v > "V024" for v in ledger):
+            raise SystemExit("Ambiguous legacy migration history")
+        if query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='seed_dept_post' AND column_name IN ('tenant_id','dept_id','post_id','created_at');") != "4":
+            raise SystemExit("Legacy department/post table missing expected columns")
+        print("V024 legacy department/post migration detected; archive as L024 on explicit apply")
+        del ledger["V024"]
     if set(ledger)-set(expected):
         raise SystemExit("Unknown migration version")
     pending = []
@@ -99,6 +112,10 @@ def main():
            "SET @seed_guard=IF(@seed_lock=1,'SELECT 1','SELECT * FROM information_schema.seed_lock_unavailable');",
            "PREPARE seed_guard FROM @seed_guard; EXECUTE seed_guard; DEALLOCATE PREPARE seed_guard;",
            "CREATE TABLE IF NOT EXISTS seed_schema_migration (version VARCHAR(4) PRIMARY KEY,checksum CHAR(64) NOT NULL,status VARCHAR(16) NOT NULL,applied_at DATETIME(3) NULL) ENGINE=InnoDB;"]
+    if reconcile:
+        sql.append(f"UPDATE seed_schema_migration SET version='L024' WHERE version='V024' AND checksum='{legacy[0]}' AND status='APPLIED';")
+        sql.append("SET @seed_guard=IF(ROW_COUNT()=1,'SELECT 1','SELECT * FROM information_schema.seed_legacy_reconcile_failed');")
+        sql.append("PREPARE seed_guard FROM @seed_guard; EXECUTE seed_guard; DEALLOCATE PREPARE seed_guard;")
     for name,data,checksum in pending:
         version=name[:4]
         sql.append(f"INSERT INTO seed_schema_migration(version,checksum,status) VALUES('{version}','{checksum}','APPLYING');")
