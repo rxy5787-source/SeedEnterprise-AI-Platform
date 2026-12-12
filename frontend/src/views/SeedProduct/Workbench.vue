@@ -1,7 +1,9 @@
 <template>
   <SeedPage title="企业工作台" description="按岗位进入种业业务流程与AI辅助工作">
     <SeedPanel title="今日工作" description="根据当前岗位查看可办理的业务">
-      <p>当前岗位：{{ roleNames }}</p>
+      <p>当前员工：{{ user.getUser.nickname || '企业用户' }}</p>
+      <p>当前业务角色：{{ roleNames }}</p>
+      <p v-if="!user.getRoles.length" role="status">尚未分配业务角色，请联系管理员授权。</p>
       <template v-if="canTasks">
         <el-button :loading="loading" @click="refreshTasks">刷新待办</el-button>
         <div v-loading="loading" class="workspace mt-3">
@@ -71,7 +73,7 @@ const businessEntries = [
 const authorizedEntries = computed(() => businessEntries.filter(item => seedRouteAllowed(item.path,user.getRoles || [])))
 const canTasks = computed(() => seedRouteAllowed('/seed/tasks',user.getRoles || []))
 const names: Record<string,string> = {seed_rd_operator:'研发人员',seed_production_operator:'生产人员',seed_production_reviewer:'生产审核员',seed_processing_operator:'加工人员',seed_quality_operator:'质检人员',seed_quality_reviewer:'质量审核员',seed_warehouse_operator:'仓储人员',seed_warehouse_manager:'仓库管理员',seed_business_dispatcher:'业务调度员',seed_demo_viewer:'只读演示人员',seed_knowledge_admin:'知识管理员',seed_technical_admin:'技术管理员',seed_ai_product_manager:'AI产品经理',seed_department_lead:'部门负责人',seed_employee:'企业员工',super_admin:'系统管理员'}
-const roleNames = computed(() => (user.getRoles || []).map(role => names[role]).filter(Boolean).join('、') || '企业用户')
+const roleNames = computed(() => (user.getRoles || []).map(role => names[role]).filter(Boolean).join('、') || (user.getRoles.length ? '其他授权角色' : '未分配业务角色'))
 const actionNames: Record<string,string> = {'plan:review':'生产计划审批','harvest:complete':'收获登记','processing:complete':'加工登记','report:submit':'质量检验','report:review':'质量审核','exception:handle':'异常处置','exception:decide':'处置决策','receipt:confirm':'仓储入库'}
 const mine = ref<SeedTask[]>([]), available = ref<SeedTask[]>([])
 const loading = ref(false), mineError = ref(''), availableError = ref('')
@@ -93,7 +95,7 @@ async function refreshTasks(){
   finally { if(token===generation)loading.value=false }
 }
 onMounted(refreshTasks)
-watch(()=>JSON.stringify(user.getRoles || []),refreshTasks)
+watch(()=>JSON.stringify([user.getUser.id, user.getRoles || []]),refreshTasks, { flush: 'sync' })
 onBeforeUnmount(()=>{generation++})
 const entries = computed(() => [
   {path:'/d0-rag',title:'知识资产中心',icon:'ep:collection',description:'查看知识库与已索引文档；授权人员可上传资料。',action:'查看知识资产'},
