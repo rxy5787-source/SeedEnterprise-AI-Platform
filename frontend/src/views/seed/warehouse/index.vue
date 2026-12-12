@@ -96,6 +96,7 @@ async function generateReceipt(){
  finally{if(token===aiToken)aiLoading.value=false}
 }
 function applyDraft(draft:AssistantDraft){
+ if(!source.value)return
  assistantExecutionId.value='';assistantTaskId.value='';
   const notes:string[]=[];usageId.value=draft.executionId;applied={}
   for(const k of ['receiptNo','qty'] as const){const v=draft.fields?.[k];if(typeof v==='string'&&v.trim()){receipt.value[k]=v;applied[k]=v}}
