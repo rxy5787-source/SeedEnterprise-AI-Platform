@@ -72,6 +72,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except RuntimeError as exc:
+        print("Recovery stopped:", str(exc), file=sys.stderr)
+        sys.exit(1)
     except Exception as exc:
         print("Recovery stopped:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)
