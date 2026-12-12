@@ -94,7 +94,7 @@ python scripts/start_seed_platform.py --check
 python scripts/start_seed_platform.py
 ```
 
-本地启动、前端开发服务及 Vite 预览均固定使用前端端口 45173。端口冲突时启动报错，先核对占用进程并关闭重复的项目实例。登录、注册和退出使用同一站点内的路由。
+本地启动、前端开发服务及 Vite 预览均固定使用前端端口 45173。端口冲突时启动报错，先核对占用进程并关闭重复的项目实例。登录和退出使用同一站点内的路由，公开注册已关闭。
 
 打开 [企业工作台](http://127.0.0.1:45173/index)。地址仅在运行项目的电脑上可用。使用初始化时设置的管理员账号和密码登录。单企业部署会自动识别企业，部门流转规则由授权调度员配置。日志位于 runtime/launcher-*.log，Ctrl+C 停止本次启动的应用。启动器不自动安装依赖、下载模型或迁移数据库。需要本地文件存储时，审核后执行 `python scripts/start_backend.py --configure-storage-only`。
 
@@ -137,6 +137,19 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 
 本机 HR 演示使用独立的 `seed_hr_demo` 数据库。旧开发库 `seed_b0_dev` 的账号只在原数据库中可用。员工登录页更换用户名时会清除当前密码，请使用对应账号的凭据。
 
+
+### 历史账号排查与管理员恢复
+
+仅在本机操作，保持前端 45173、后端 48180 和原数据库不变。先安装工具依赖（建议使用现有 Python 虚拟环境）：
+
+```sh
+python -m pip install pymysql bcrypt
+python scripts/diagnose_hr_accounts.py --port 43306 --db-user YOUR_MYSQL_USER --database seed_hr_demo
+python scripts/recover_hr_admin.py --port 43306 --db-user YOUR_MYSQL_USER
+python -m unittest discover -s scripts -p test_recover_hr_admin.py
+```
+
+将用户名及 MySQL 端口替换为实际配置。诊断与恢复预览不写入数据库。只有确认管理员确需恢复、完成数据库备份并停止后端后，才可在恢复命令末尾加 `--apply`。交互输入新临时密码，首次登录须改密。工具不撤销已有会话，须另行撤销后再开放共享访问。不要重新初始化数据库，也不要自动复制旧库账号。上述新增工具尚未实机验收。
 
 ## 验收与限制
 
