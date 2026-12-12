@@ -1,5 +1,6 @@
 """Start a loopback-only, independently bootstrapped HR demonstration."""
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -74,6 +75,28 @@ def check_environment():
     if problems:
         raise SystemExit("启动前检查未通过：\n- " + "\n- ".join(problems))
     print("基础工具及端口检查通过；服务认证、模型及构建依赖将在后续步骤验证。", flush=True)
+
+
+def check_database_credentials():
+    """Authenticate before expensive builds, without printing or storing secrets."""
+    user = os.getenv("SEED_MYSQL_USER", "root")
+    def probe(password):
+        return subprocess.run(
+            [os.getenv("SEED_MYSQL_BIN", "mysql"), "--no-defaults", "--protocol=TCP",
+             "-h", "127.0.0.1", "-P", "43306", "-u", user, "-N", "-B", "-e", "SELECT @@port"],
+            env=dict(os.environ, MYSQL_PWD=password), capture_output=True).returncode == 0
+    password = os.getenv("SEED_MYSQL_PASSWORD", "")
+    if not probe(password):
+        if not sys.stdin.isatty():
+            raise SystemExit("MySQL authentication failed; configure local credentials.")
+        print("MySQL 43306 authentication failed. Enter the existing database credentials, not the web login.", flush=True)
+        user = input(f"MySQL user [{user}]: ").strip() or user
+        password = getpass.getpass("MySQL password: ")
+        if not probe(password):
+            raise SystemExit("MySQL authentication failed; no database changes were made.")
+    os.environ["SEED_MYSQL_USER"] = user
+    os.environ["SEED_MYSQL_PASSWORD"] = password
+    print("MySQL authentication passed.", flush=True)
 
 
 def prepare_artifacts():
@@ -239,6 +262,7 @@ def main():
     check_environment()
     if args.check:
         return
+    check_database_credentials()
     RUNTIME.mkdir(exist_ok=True)
     print("[1/4] 检查并准备应用构建产物，首次构建可能需要较长时间。", flush=True)
     prepare_artifacts()
