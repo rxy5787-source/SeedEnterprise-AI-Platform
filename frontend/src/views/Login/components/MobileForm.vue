@@ -90,7 +90,7 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 import { useIcon } from '@/hooks/web/useIcon'
 
-import { setTenantId, setToken } from '@/utils/auth'
+import { removeTenantId, setTenantId, setToken } from '@/utils/auth'
 import { getTenantIdByName, sendSmsCode, smsLogin } from '@/api/login'
 import LoginFormTitle from './LoginFormTitle.vue'
 import { LoginStateEnum, resolveLoginRedirect, useFormValid, useLoginState } from './useLogin'
@@ -142,7 +142,7 @@ const smsVO = reactive({
 const mobileCodeTimer = ref(0)
 const redirect = ref<string>('')
 const getSmsCode = async () => {
-  await getTenantId()
+  if (!(await getTenantId())) return
   smsVO.smsCode.mobile = loginData.loginForm.mobileNumber
   await sendSmsCode(smsVO.smsCode).then(async () => {
     message.success(t('login.SmsSendMsg'))
@@ -169,12 +169,18 @@ watch(
 const getTenantId = async () => {
   if (loginData.tenantEnable === 'true') {
     const res = await getTenantIdByName(loginData.loginForm.tenantName)
+    if (!res) {
+      removeTenantId()
+      message.error('未找到该企业，请核对企业名称后重试')
+      return false
+    }
     setTenantId(res)
   }
+  return true
 }
 // 登录
 const signIn = async () => {
-  await getTenantId()
+  if (!(await getTenantId())) return
   const data = await validForm()
   if (!data) return
   ElLoading.service({

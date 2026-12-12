@@ -29,12 +29,14 @@ export interface SmsLoginVO {
 }
 
 // 登录
-export const login = (data: UserLoginVO) => {
-  return request.post({
+export const login = (data: UserLoginVO, tenantId?: number) => {
+  return request.post<TokenType>({
     url: '/system/auth/login',
     data,
     headers: {
-      isEncrypt: false
+      isEncrypt: false,
+      isToken: false,
+      ...(tenantId === undefined ? {} : { 'tenant-id': tenantId })
     }
   })
 }
@@ -56,18 +58,26 @@ export const pollQrcode = (data: { qrcodeId: string; secret: string }) => {
 }
 
 // 注册
-export const register = (data: RegisterVO) => {
-  return request.post({ url: '/system/auth/register', data })
+export const register = (data: RegisterVO, tenantId?: number) => {
+  return request.post<TokenType>({
+    url: '/system/auth/register',
+    data,
+    headers: { isToken: false, ...(tenantId === undefined ? {} : { 'tenant-id': tenantId }) }
+  })
 }
 
 // 使用租户名，获得租户编号
 export const getTenantIdByName = (name: string) => {
-  return request.get({ url: '/system/tenant/get-id-by-name?name=' + name })
+  return request.get<number | null>({
+    url: '/system/tenant/get-id-by-name', params: { name }, headers: { isToken: false }
+  })
 }
 
 // 使用租户域名，获得租户信息
 export const getTenantByWebsite = (website: string) => {
-  return request.get({ url: '/system/tenant/get-by-website?website=' + website })
+  return request.get({
+    url: '/system/tenant/get-by-website', params: { website }, headers: { isToken: false }
+  })
 }
 
 // 登出

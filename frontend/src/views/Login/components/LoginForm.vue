@@ -149,7 +149,8 @@ import { useIcon } from '@/hooks/web/useIcon'
 import * as authUtil from '@/utils/auth'
 import { buildSocialRedirectUri } from '@/utils/social'
 import * as LoginApi from '@/api/login'
-import { LoginStateEnum, resolveLoginRedirect, useFormValid, useLoginState } from './useLogin'
+import { useUserStoreWithOut } from '@/store/modules/user'
+import { LoginStateEnum, resolveLoginRedirect, resolvePasswordTenant, useFormValid, useLoginState } from './useLogin'
 
 defineOptions({ name: 'LoginForm' })
 
@@ -182,7 +183,7 @@ const loginData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   loginForm: {
-    tenantName: seedMode ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
+    tenantName: hrDemo ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
     username: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_USERNAME || ''),
     password: seedMode ? '' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_PASSWORD || ''),
     captchaVerification: '',
@@ -234,6 +235,7 @@ const getTenantId = async () => {
   if (loginData.tenantEnable === 'true') {
     const res = await LoginApi.getTenantIdByName(loginData.loginForm.tenantName.trim())
     if (!res || !/^\d+$/.test(String(res)) || Number(res) <= 0) {
+      authUtil.removeTenantId()
       message.error('未找到该企业，请核对企业名称后重试')
       return false
     }
@@ -254,7 +256,7 @@ const getLoginFormCache = () => {
       ...loginData.loginForm,
       username: loginForm.username ? loginForm.username : loginData.loginForm.username,
       rememberMe: loginForm.rememberMe,
-      tenantName: seedMode ? loginData.loginForm.tenantName : (loginForm.tenantName || loginData.loginForm.tenantName)
+      tenantName: hrDemo ? loginData.loginForm.tenantName : (loginForm.tenantName || loginData.loginForm.tenantName)
     }
   }
 }
@@ -282,11 +284,23 @@ const handleLogin = async (params: any) => {
     if (!data) {
       return
     }
-    if (!(await getTenantId())) return
-    const loginDataLoginForm = { ...loginData.loginForm }
-    loginDataLoginForm.captchaVerification = params.captchaVerification
-    const res = await LoginApi.login(loginDataLoginForm)
-    if (!res) {
+    const loginDataLoginForm = { ...loginData.loginForm, username: loginData.loginForm.username.trim() }
+    const tenant = await resolvePasswordTenant(loginData.tenantEnable === 'true', loginDataLoginForm.tenantName)
+    if (tenant === null) {
+      message.error('未找到该企业，请核对企业名称后重试')
+      return
+    }
+    if (loginData.captchaEnable === 'true' && !params.captchaVerification) {
+      message.error('请完成验证码后重试')
+      return
+    }
+    const res = await LoginApi.login({
+      username: loginDataLoginForm.username,
+      password: loginDataLoginForm.password,
+      captchaVerification: params.captchaVerification
+    }, tenant)
+    if (!authUtil.hasSessionTokens(res)) {
+      message.error('登录服务未返回有效会话，请重试')
       return
     }
     loading.value = ElLoading.service({
@@ -299,17 +313,10 @@ const handleLogin = async (params: any) => {
     } else {
       authUtil.removeLoginForm()
     }
-    authUtil.setToken(res)
-    if (!redirect.value) {
-      redirect.value = '/'
-    }
-    // 判断是否为SSO登录
-    if (redirect.value.indexOf('sso') !== -1) {
-      window.location.href = window.location.href.replace('/login?redirect=', '')
-    } else {
-      // 整串交给路由解析，原样保留 query、hash（{ path } 形式会丢弃 query 并重复编码 hash）；只接受站内绝对路径
-      await push(resolveLoginRedirect(redirect.value))
-    }
+    useUserStoreWithOut().startSession(res, tenant)
+    await push(resolveLoginRedirect(redirect.value))
+  } catch {
+    // Validation and the shared request interceptor provide the error message.
   } finally {
     loginPending = false
     loginLoading.value = false
@@ -334,6 +341,10 @@ const doSocialLogin = async (type: number) => {
           const data = await message.prompt('请输入租户名称', t('common.reminder'))
           if (data?.action !== 'confirm') throw 'cancel'
           const res = await LoginApi.getTenantIdByName(data.value)
+          if (!res) {
+            message.error('未找到该企业，请核对企业名称后重试')
+            return
+          }
           authUtil.setTenantId(res)
         } catch (error) {
           if (error === 'cancel') return

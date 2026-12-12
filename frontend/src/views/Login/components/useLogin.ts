@@ -1,4 +1,5 @@
 import { Ref } from 'vue'
+import { getTenantIdByName } from '@/api/login'
 
 export enum LoginStateEnum {
   LOGIN,
@@ -33,17 +34,25 @@ export function useLoginState() {
  * 其它值（空、非字符串如路由 query 的数组、相对路径、外部地址）回到首页。返回字符串，由 router.push 按原样解析 query、hash
  */
 export function resolveLoginRedirect(redirect: unknown): string {
-  return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+  return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.includes('\\')
     ? redirect
     : '/'
+}
+
+export async function resolvePasswordTenant(enabled: boolean, name: string): Promise<number | undefined | null> {
+  if (!enabled) return undefined
+  const input = name.trim()
+  if (!input) return null
+  const id = await getTenantIdByName(input)
+  return id && /^\d+$/.test(String(id)) && Number(id) > 0 ? id : null
 }
 
 export function useFormValid<T extends Object = any>(formRef: Ref<any>) {
   async function validForm() {
     const form = unref(formRef)
     if (!form) return
-    const data = await form.validate()
-    return data as T
+    const data = await form.validate().catch(() => false)
+    return data as T | false
   }
 
   return {

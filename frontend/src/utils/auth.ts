@@ -18,6 +18,12 @@ export const getRefreshToken = () => {
   return wsCache.get(RefreshTokenKey)
 }
 
+export const hasSessionTokens = (token: unknown): token is TokenType => {
+  const value = token as Partial<TokenType> | null
+  return typeof value?.accessToken === 'string' && !!value.accessToken
+    && typeof value.refreshToken === 'string' && !!value.refreshToken
+}
+
 // 设置token
 export const setToken = (token: TokenType) => {
   wsCache.set(RefreshTokenKey, token.refreshToken)
@@ -29,6 +35,8 @@ export const removeToken = () => {
   wsCache.delete(AccessTokenKey)
   wsCache.delete(RefreshTokenKey)
 }
+
+export const removeTenantId = () => wsCache.delete(CACHE_KEY.TenantId)
 
 /** 格式化token（jwt格式） */
 export const formatToken = (token: string): string => {

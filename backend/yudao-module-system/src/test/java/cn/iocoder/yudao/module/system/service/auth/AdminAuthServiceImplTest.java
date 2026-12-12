@@ -101,6 +101,35 @@ public class AdminAuthServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testLegacyLoginFieldValidationDoesNotRelaxRegistration() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            Validator constraints = factory.getValidator();
+            String legacyUsername = "legacy_operator";
+            String legacyPassword = "historical-passphrase-123";
+            var login = AuthLoginReqVO.builder().username(legacyUsername).password(legacyPassword).build();
+            assertTrue(constraints.validate(login).isEmpty());
+            var register = new AuthRegisterReqVO();
+            register.setUsername(legacyUsername);
+            register.setNickname("岗位昵称");
+            register.setPassword(legacyPassword);
+            assertEquals(2, constraints.validate(register).size());
+            login.setUsername(" ");
+            assertFalse(constraints.validate(login).isEmpty());
+        }
+    }
+
+    @Test
+    public void testPasswordLongerThanBcryptByteLimitReturnsBadCredentials() {
+        String username = "legacy_operator";
+        String password = "密".repeat(25);
+        AdminUserDO user = randomPojo(AdminUserDO.class, o -> o.setUsername(username)
+                .setStatus(CommonStatusEnum.ENABLE.getStatus()));
+        when(userService.getUserByUsername(username)).thenReturn(user);
+        assertServiceException(() -> authService.authenticate(username, password), AUTH_LOGIN_BAD_CREDENTIALS);
+        verify(userService, never()).isPasswordMatch(any(), any());
+    }
+
+    @Test
     public void testAuthenticate_userNotFound() {
         // 准备参数
         String username = randomString();

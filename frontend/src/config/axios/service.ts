@@ -8,14 +8,14 @@ import {
   getRefreshToken,
   getTenantId,
   getVisitTenantId,
-  removeToken,
+  hasSessionTokens,
   setToken
 } from '@/utils/auth'
 import errorCode from './errorCode'
 import { isCanceledByRequestCancellation, throwIfRequestCanceled } from './requestCancellation'
 
-import router, { resetRouter } from '@/router'
-import { deleteUserCache } from '@/hooks/web/useCache'
+import router from '@/router'
+import { getSessionEpoch, isCurrentSession, useUserStoreWithOut } from '@/store/modules/user'
 import { ApiEncrypt } from '@/utils/encrypt'
 
 const tenantEnable = import.meta.env.VITE_APP_TENANT_ENABLE
@@ -41,13 +41,16 @@ export class SilentRequestError extends Error {
     this.name = 'SilentRequestError'
   }
 }
-// Axios 无感知刷新令牌，参考 https://www.dashingdog.cn/article/11 与 https://segmentfault.com/a/1190000020210980 实现
-// 请求队列
-let requestList: any[] = []
-// 是否正在刷新中
-let isRefreshToken = false
-// 请求白名单，无须 token 的接口
-const whiteList: string[] = ['/login', '/refresh-token']
+type SessionRequest = InternalAxiosRequestConfig & { authEpoch?: number; authRetried?: boolean }
+let refreshTask: { epoch: number; refresh: string; promise: Promise<void> } | undefined
+function isStaleRequest(config?: SessionRequest) {
+  return config?.authEpoch !== undefined && !isCurrentSession(config.authEpoch)
+}
+const publicAuthPaths = new Set(['/system/auth/login', '/system/auth/register', '/system/auth/refresh-token'])
+
+function isPublicAuth(config: InternalAxiosRequestConfig) {
+  return config.headers.get('isToken') === false || publicAuthPaths.has(config.url?.split('?')[0] || '')
+}
 
 // 创建axios实例
 const service: AxiosInstance = axios.create({
@@ -71,22 +74,25 @@ service.interceptors.request.use(
       // 保留 false，刷新令牌后重新发起的请求复用同一个 config，仍不设置访问租户
       config.headers.delete('visit-tenant-id')
     }
-    // 是否需要设置 token；命中白名单的接口（如 /login）不带 token
-    let isToken = (config!.headers || {}).isToken !== false
-    if (isToken && whiteList.some((v) => config.url?.includes(v))) {
-      isToken = false
+    const sessionConfig = config as SessionRequest
+    const authRequired = !isPublicAuth(config)
+    if (authRequired) {
+      sessionConfig.authEpoch ??= getSessionEpoch()
+      if (!isCurrentSession(sessionConfig.authEpoch)) throw new axios.CanceledError()
+      const access = getAccessToken()
+      if (access) config.headers.set('Authorization', 'Bearer ' + access)
+    } else {
+      config.headers.delete('Authorization')
+      config.headers.delete('visit-tenant-id')
     }
-    if (getAccessToken() && isToken) {
-      config.headers.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义 token
-    }
-    // 设置租户
-    if (tenantEnable && tenantEnable === 'true') {
-      const tenantId = getTenantId()
-      if (tenantId) config.headers['tenant-id'] = tenantId
-      // 只有登录时，才设置 visit-tenant-id 访问租户
-      const visitTenantId = getVisitTenantId()
-      if (config.headers.Authorization && visitTenantId && isVisitTenant) {
-        config.headers['visit-tenant-id'] = visitTenantId
+    if (tenantEnable === 'true') {
+      if (!config.headers.has('tenant-id')) {
+        const tenant = getTenantId()
+        if (tenant) config.headers.set('tenant-id', tenant)
+      }
+      const visitTenant = authRequired ? getVisitTenantId() : undefined
+      if (config.headers.Authorization && visitTenant && isVisitTenant) {
+        config.headers.set('visit-tenant-id', visitTenant)
       }
     }
     const method = config.method?.toUpperCase()
@@ -132,6 +138,7 @@ service.interceptors.response.use(
   async (response: AxiosResponse<any>) => {
     let { data } = response
     const config = response.config
+    if (isStaleRequest(config)) throw new axios.CanceledError()
     const { t } = useI18n()
     // 本处理函数主动抛出的错误不会进入下方的错误拦截器：与其一样提示后再抛出，被取消的请求不提示
     const withMessage = (error: Error) => {
@@ -182,6 +189,7 @@ service.interceptors.response.use(
       } catch (error) {
         throw withMessage(error as Error)
       }
+      if (isStaleRequest(config)) throw new axios.CanceledError()
       throwIfRequestCanceled(config)
     }
     const code = data.code ?? result_code
@@ -191,52 +199,26 @@ service.interceptors.response.use(
       // 如果是忽略的错误码，直接返回 msg 异常
       return Promise.reject(msg)
     } else if (code === 401) {
-      // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
-      if (!isRefreshToken) {
-        // 1. 如果获取不到刷新令牌，则只能执行登出操作。不进入刷新状态，否则之后的 401 请求会一直排队等待
-        if (!getRefreshToken()) {
-          return handleAuthorized()
-        }
-        isRefreshToken = true
-        // 2. 进行刷新访问令牌
+      if (isPublicAuth(config)) throw withMessage(new Error(msg))
+      const current = config as SessionRequest
+      const epoch = current.authEpoch ?? getSessionEpoch()
+      if (!isCurrentSession(epoch)) throw new axios.CanceledError()
+      const refresh = getRefreshToken()
+      if (!refresh || current.authRetried) return handleAuthorized(epoch)
+      current.authRetried = true
+      // A concurrent request may already have refreshed the old token.
+      if (config.headers.get('Authorization') === 'Bearer ' + getAccessToken()) {
         try {
-          const refreshTokenRes = await refreshToken()
-          // 2.1 刷新成功，则回放队列的请求 + 当前请求
-          setToken((await refreshTokenRes).data.data)
-          config.headers!.Authorization = 'Bearer ' + getAccessToken()
-          requestList.forEach((cb: any) => {
-            cb()
-          })
-          requestList = []
-          if ((config!.headers || {}).isEncrypt) {
-            ;(config!.headers || {}).isEncrypted = true
-          }
-          return service(config)
-        } catch (e) {
-          // 为什么需要 catch 异常呢？刷新失败时，请求因为 Promise.reject 触发异常。
-          // 2.2 刷新失败，只回放队列的请求
-          requestList.forEach((cb: any) => {
-            cb()
-          })
-          // 提示是否要登出。即不回放当前请求！不然会形成递归
-          return handleAuthorized()
-        } finally {
-          requestList = []
-          isRefreshToken = false
+          await refreshSession(epoch, refresh)
+        } catch {
+          if (!isCurrentSession(epoch)) throw new axios.CanceledError()
+          return handleAuthorized(epoch)
         }
-      } else {
-        // 添加到队列，等待刷新获取到新的令牌
-        return new Promise((resolve) => {
-          requestList.push(() => {
-            config.headers!.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义token 请根据实际情况自行修改
-            // 回放时请求体已是首次发送的密文，标记已加密，避免请求拦截器二次加密
-            if ((config!.headers || {}).isEncrypt) {
-              ;(config!.headers || {}).isEncrypted = true
-            }
-            resolve(service(config))
-          })
-        })
       }
+      if (!isCurrentSession(epoch)) throw new axios.CanceledError()
+      throwIfRequestCanceled(config)
+      if (config.headers.get('isEncrypt')) config.headers.set('isEncrypted', true)
+      return service(current)
     } else if (code === 500) {
       if (isSilent(config)) {
         return Promise.reject(new SilentRequestError(t('sys.api.errMsg500')))
@@ -276,10 +258,11 @@ service.interceptors.response.use(
     // request.cancelRequest / cancelAllRequest 主动取消的请求（含刷新令牌后的回放）不提示，原样拒绝；调用方自管 signal 的取消仍按原逻辑提示
     // 请求选项 silentCancel 为 true 时，调用方自管 signal 的取消同样不提示（默认 false）
     if (
+      isStaleRequest(error.config) ||
       isCanceledByRequestCancellation(error) ||
       (axios.isCancel(error) && (error.config as Recordable | undefined)?.silentCancel === true)
     ) {
-      return Promise.reject(error)
+      return Promise.reject(isStaleRequest(error.config) ? new axios.CanceledError() : error)
     }
     console.log('err' + error) // for debug
     let { message } = error
@@ -300,19 +283,26 @@ service.interceptors.response.use(
   }
 )
 
-const refreshToken = async () => {
-  // tenant-id 只随本次刷新请求发送，不写入 axios.defaults：避免遗留到之后的裸 axios 请求和新建的 axios 实例
-  // （如 createRequest 创建的通用实例会按 Axios 标准继承全局 defaults）
-  return await axios.post(
-    base_url + '/system/auth/refresh-token?refreshToken=' + getRefreshToken(),
-    undefined,
-    { headers: { 'tenant-id': getTenantId() } }
-  )
+function refreshSession(epoch: number, refresh: string) {
+  if (refreshTask?.epoch === epoch && refreshTask.refresh === refresh) return refreshTask.promise
+  const promise = axios.post(base_url + '/system/auth/refresh-token', undefined, {
+    params: { refreshToken: refresh },
+    headers: { 'tenant-id': getTenantId() },
+    timeout: request_timeout
+  }).then(({ data }) => {
+    if (!isCurrentSession(epoch) || getRefreshToken() !== refresh) throw new axios.CanceledError()
+    if (data?.code !== 0 || !hasSessionTokens(data.data)) throw new Error(data?.msg || '无法刷新登录会话')
+    setToken(data.data)
+  }).finally(() => {
+    if (refreshTask?.promise === promise) refreshTask = undefined
+  })
+  refreshTask = { epoch, refresh, promise }
+  return promise
 }
 // 登录类页面（账号登录、第三方登录回调）：未认证时不弹出重新登录提示
 const loginPagePaths = ['/login', '/social-login']
 
-const handleAuthorized = () => {
+const handleAuthorized = (epoch = getSessionEpoch()) => {
   const { t } = useI18n()
   // 按当前路由判断是否在登录页，不按地址包含 login 判断，避免 /system/login-log 等业务页被误判而不提示
   if (!isRelogin.show && !loginPagePaths.includes(router.currentRoute.value.path)) {
@@ -325,9 +315,11 @@ const handleAuthorized = () => {
       confirmButtonText: t('login.relogin'),
       type: 'warning'
     }).then(() => {
-      resetRouter() // 重置静态路由表
-      deleteUserCache() // 删除用户缓存
-      removeToken()
+      if (isCurrentSession(epoch)) useUserStoreWithOut().clearSession()
+      else {
+        isRelogin.show = false
+        return
+      }
       isRelogin.show = false
       // 干掉token后再走一次路由让它过router.beforeEach的校验
       window.location.href = window.location.href

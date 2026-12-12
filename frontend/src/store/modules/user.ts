@@ -1,6 +1,7 @@
 import { store } from '@/store'
 import { defineStore } from 'pinia'
-import { getAccessToken, removeToken } from '@/utils/auth'
+import { getAccessToken, removeTenantId, removeToken, setTenantId, setToken } from '@/utils/auth'
+import type { TokenType } from '@/api/login/types'
 import { CACHE_KEY, useCache, deleteUserCache } from '@/hooks/web/useCache'
 import { getInfo, loginOut } from '@/api/login'
 import { resetRouter } from '@/router'
@@ -60,6 +61,11 @@ export const useUserStore = defineStore('admin-user', {
     }
   },
   actions: {
+    startSession(token: TokenType, tenantId?: number) {
+      this.clearSession()
+      if (tenantId !== undefined) setTenantId(tenantId)
+      setToken(token)
+    },
     async setUserInfoAction() {
       if (!getAccessToken()) {
         this.resetState()
@@ -104,10 +110,11 @@ export const useUserStore = defineStore('admin-user', {
     },
     // 登出接口失败（如网络异常、服务不可用）时也清理本地登录态，错误仍抛给调用方
     async loginOut() {
+      const epoch = getSessionEpoch()
       try {
         await loginOut()
       } finally {
-        this.clearSession()
+        if (isCurrentSession(epoch)) this.clearSession()
       }
     },
     // 清理本地会话：token、用户缓存与状态、标签页与页面缓存、菜单状态，并重置为初始静态路由表；
@@ -115,6 +122,7 @@ export const useUserStore = defineStore('admin-user', {
     clearSession() {
       sessionEpoch++
       removeToken()
+      removeTenantId()
       deleteUserCache() // 删除用户缓存
       this.resetState()
       // 须在 resetState 之后：此时已非登录态，固定标签一并清空

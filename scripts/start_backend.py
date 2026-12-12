@@ -75,6 +75,9 @@ def main():
     }
     if redis_password := os.environ.get("SEED_REDIS_PASSWORD"):
         redis["password"] = redis_password
+    captcha = os.getenv("SEED_CAPTCHA_ENABLED", "false").lower()
+    if captcha not in ("true", "false"):
+        raise SystemExit("SEED_CAPTCHA_ENABLED must be true or false")
     config = {
         "server": {"address": "127.0.0.1", "port": int(os.environ.get("SEED_SERVER_PORT", "48180"))},
         "spring": {
@@ -83,7 +86,7 @@ def main():
             "quartz": {"auto-startup": False}, "boot": {"admin": {"client": {"enabled": False}}},
         },
         "logging": {"file": {"name": str(runtime / "backend.log")}},
-        "yudao": {"security": {"mock-enable": False}, "captcha": {"enable": False}},
+        "yudao": {"security": {"mock-enable": False}, "captcha": {"enable": captcha == "true"}},
     }
     subprocess.run(["java", "-jar", str(JAR), "--spring.profiles.active=local"], cwd=ROOT,
                    env=dict(os.environ, SPRING_APPLICATION_JSON=json.dumps(config)), check=True)

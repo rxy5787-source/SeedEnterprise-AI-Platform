@@ -235,10 +235,15 @@ const getCode = async () => {
 }
 //获取租户ID
 const getTenantId = async () => {
-  if (loginData.tenantEnable) {
+  if (loginData.tenantEnable === 'true') {
     const res = await LoginApi.getTenantIdByName(loginData.loginForm.tenantName)
+    if (!res) {
+      authUtil.removeTenantId()
+      return false
+    }
     authUtil.setTenantId(res)
   }
+  return true
 }
 // 记住我
 const getCookie = () => {
@@ -294,7 +299,10 @@ const handleLogin = async (params) => {
   loginPending = true
   loginLoading.value = true
   try {
-    await getTenantId()
+    if (!(await getTenantId())) {
+      useMessage().error('未找到该企业，请核对企业名称后重试')
+      return
+    }
     const data = await validForm()
     if (!data) {
       return

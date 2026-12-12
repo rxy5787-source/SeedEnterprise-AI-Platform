@@ -100,13 +100,15 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useIcon } from '@/hooks/web/useIcon'
 import * as authUtil from '@/utils/auth'
 import * as LoginApi from '@/api/login'
-import { LoginStateEnum, resolveLoginRedirect, useLoginState, useFormValid } from './useLogin'
+import { useUserStoreWithOut } from '@/store/modules/user'
+import { LoginStateEnum, resolveLoginRedirect, resolvePasswordTenant, useLoginState, useFormValid } from './useLogin'
 
 defineOptions({ name: 'RegisterForm' })
 
 const { t } = useI18n()
 const message = useMessage()
 const seedMode = import.meta.env.VITE_SEED_PRODUCT !== 'false'
+const hrDemo = import.meta.env.VITE_SEED_HR_DEMO === 'true' && ['localhost', '127.0.0.1'].includes(location.hostname)
 const iconHouse = useIcon({ icon: 'ep:house' })
 const iconAvatar = useIcon({ icon: 'ep:avatar' })
 const iconLock = useIcon({ icon: 'ep:lock' })
@@ -130,21 +132,19 @@ const equalToPassword = (_rule, value) => {
 
 const registerRules = {
   tenantName: [
-    { required: true, trigger: 'blur', message: '请输入您所属的租户' },
-    { min: 2, max: 20, message: '租户账号长度必须介于 2 和 20 之间', trigger: 'blur' }
+    { required: true, whitespace: true, trigger: 'blur', message: '请输入您所属的租户' }
   ],
   username: [
     { required: true, trigger: 'blur', message: '请输入您的账号' },
     { pattern: /^[a-zA-Z0-9]{4,30}$/, message: '用户账号须为4至30位字母或数字', trigger: 'blur' }
   ],
   nickname: [
-    { required: true, trigger: 'blur', message: '请输入您的昵称' },
-    { min: 0, max: 30, message: '昵称长度必须介于 0 和 30 之间', trigger: 'blur' }
+    { required: true, whitespace: true, trigger: 'blur', message: '请输入您的昵称' },
+    { max: 30, message: '昵称长度不能超过 30 位', trigger: 'blur' }
   ],
   password: [
     { required: true, trigger: 'blur', message: '请输入您的密码' },
-    { min: 4, max: 16, message: '用户密码长度必须介于 4 和 16 之间', trigger: 'blur' },
-    { pattern: /^[^<>"'|\\]+$/, message: '不能包含非法字符：< > " \' \\\ |', trigger: 'blur' }
+    { min: 4, max: 16, message: '用户密码长度必须介于 4 和 16 之间', trigger: 'blur' }
   ],
   confirmPassword: [
     { required: true, trigger: 'blur', message: '请再次输入您的密码' },
@@ -157,9 +157,8 @@ const registerData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   registerForm: {
-    tenantName: seedMode ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
+    tenantName: hrDemo ? '种业企业' : (import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT || ''),
     nickname: '',
-    tenantId: 0,
     username: '',
     password: '',
     confirmPassword: '',
@@ -179,18 +178,20 @@ const handleRegister = async (params: any) => {
   loginLoading.value = true
   try {
     if (!(await validForm())) return
-    if (registerData.tenantEnable === 'true') {
-      if (!(await getTenantId())) return
-      registerData.registerForm.tenantId = authUtil.getTenantId()
+    const { tenantName, username, nickname, password } = registerData.registerForm
+    const tenant = await resolvePasswordTenant(registerData.tenantEnable === 'true', tenantName)
+    if (tenant === null) {
+      message.error('未找到该企业，请核对企业名称后重试')
+      return
     }
-
-    if (registerData.captchaEnable === 'true') {
-      registerData.registerForm.captchaVerification = params.captchaVerification
+    if (registerData.captchaEnable === 'true' && !params.captchaVerification) {
+      message.error('请完成验证码后重试')
+      return
     }
-
-    const { username, nickname, password, captchaVerification } = registerData.registerForm
-    const res = await LoginApi.register({ ...registerData.registerForm, username, nickname, password, captchaVerification })
-    if (!res) {
+    const res = await LoginApi.register({ username, nickname: nickname.trim(), password,
+      captchaVerification: params.captchaVerification }, tenant)
+    if (!authUtil.hasSessionTokens(res)) {
+      message.error('注册服务未返回有效会话，请尝试登录')
       return
     }
     loading.value = ElLoading.service({
@@ -201,17 +202,10 @@ const handleRegister = async (params: any) => {
 
     authUtil.removeLoginForm()
 
-    authUtil.setToken(res)
-    if (!redirect.value) {
-      redirect.value = '/'
-    }
-    // 判断是否为SSO登录
-    if (redirect.value.indexOf('sso') !== -1) {
-      window.location.href = window.location.href.replace('/login?redirect=', '')
-    } else {
-      // 与账号登录一致：整串交给路由解析，原样保留 query、hash；只接受站内绝对路径
-      await push(resolveLoginRedirect(redirect.value))
-    }
+    useUserStoreWithOut().startSession(res, tenant)
+    await push(resolveLoginRedirect(redirect.value))
+  } catch {
+    // Validation and the shared request interceptor provide the error message.
   } finally {
     registerPending = false
     loginLoading.value = false
@@ -237,19 +231,6 @@ const getCode = async () => {
   }
 }
 
-// 获取租户 ID
-const getTenantId = async () => {
-  if (registerData.tenantEnable === 'true') {
-    const res = await LoginApi.getTenantIdByName(registerData.registerForm.tenantName.trim())
-    if (!res || !/^\d+$/.test(String(res)) || Number(res) <= 0) {
-      message.error('未找到该企业，请核对企业名称后重试')
-      return false
-    }
-    authUtil.setTenantId(res)
-  }
-  return true
-}
-
 // 根据域名，获得租户信息
 const getTenantByWebsite = async () => {
   if (registerData.tenantEnable === 'true') {
@@ -257,7 +238,6 @@ const getTenantByWebsite = async () => {
     const res = await LoginApi.getTenantByWebsite(website)
     if (res) {
       registerData.registerForm.tenantName = res.name
-      authUtil.setTenantId(res.id)
     }
   }
 }

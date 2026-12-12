@@ -68,7 +68,14 @@ def main():
     # Use the actual installed JS entrypoint, avoiding Windows .cmd wrappers.
     env["VITE_BASE_URL"]="http://127.0.0.1:48180"
     env["VITE_API_URL"]="/admin-api"
-    env["VITE_SEED_HR_DEMO"]="true" if (env.get("SEED_MYSQL_HOST"),env.get("SEED_MYSQL_PORT"),env.get("SEED_MYSQL_DATABASE")) == ("127.0.0.1","43306","seed_hr_demo") else "false"
+    env["VITE_SEED_HR_DEMO"]="true" if (
+        (env.get("SEED_MYSQL_HOST"),env.get("SEED_MYSQL_PORT")) == ("127.0.0.1","43306")
+        and env.get("SEED_MYSQL_DATABASE") in ("seed_hr_demo", "seed_hr_demo_verify")
+    ) else "false"
+    captcha = env.get("SEED_CAPTCHA_ENABLED", "false").lower()
+    if captcha not in ("true", "false"):
+        raise SystemExit("SEED_CAPTCHA_ENABLED must be true or false")
+    env["VITE_APP_CAPTCHA_ENABLE"] = captcha
     env.setdefault("SEED_AI_INTERNAL_TOKEN",secrets.token_hex(32))
     # Check migration ledger without applying SQL before launching services.
     subprocess.run([sys.executable,str(ROOT/"scripts/migrate_seed_business.py"),"--require-current"],cwd=ROOT,env=env,check=True)

@@ -131,6 +131,9 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 
 旧版 `seed_hr_demo` 即使已通过 V001–V029，也可能缺少 `system.user.register-enabled`。启动器会先生成 `runtime/seed_hr_demo-before-registration-*.sql`，再补全本机演示库的普通注册默认值。已有启停配置保留，重复或无效配置会停止启动并提示检查。普通注册账号无业务或管理角色。
 
+账号登录和普通注册共用租户识别。请输入完整租户名称，登录使用用户名，注册另填昵称。普通注册完成后可进入工作台，业务岗位权限由授权管理员分配。演示账号和管理账号均从统一登录页进入，所见模块由账号角色决定。已初始化的本机实例可用 `SEED_CAPTCHA_ENABLED=true` 同步开启前端和 Java 的滑块验证码。详细结果见 [认证与权限验收](docs/business/auth-acceptance.md)。
+
+
 ## 验收与限制
 
 - 历史 D0 本地知识库上传、索引、引用问答及部分权限测试有实际记录。
