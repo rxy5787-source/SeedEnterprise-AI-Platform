@@ -24,6 +24,7 @@ interface UserVO {
   avatar: string
   nickname: string
   deptId: number
+  postIds?: number[]
 }
 
 interface UserInfoVO {
@@ -86,9 +87,12 @@ export const useUserStore = defineStore('admin-user', {
       if (!isCurrentSession(epoch)) {
         throw new Error('登录会话已结束，丢弃过期的用户信息')
       }
+      if (!userInfo?.user?.id) {
+        throw new Error('登录用户身份信息无效')
+      }
       this.permissions = new Set(userInfo.permissions || []) // 兜底为 [] https://t.zsxq.com/xCJew
       this.roles = userInfo.roles || []
-      this.user = userInfo.user
+      this.user = { ...userInfo.user, postIds: userInfo.user.postIds || [] }
       this.isSetUser = true
       wsCache.set(CACHE_KEY.USER, userInfo)
       wsCache.set(CACHE_KEY.ROLE_ROUTERS, userInfo.menus)
@@ -103,10 +107,11 @@ export const useUserStore = defineStore('admin-user', {
     },
     async setUserNicknameAction(nickname: string) {
       const userInfo = wsCache.get(CACHE_KEY.USER)
-      // NOTE: 是否需要像`setUserInfoAction`一样判断`userInfo != null`
       this.user.nickname = nickname
-      userInfo.user.nickname = nickname
-      wsCache.set(CACHE_KEY.USER, userInfo)
+      if (userInfo?.user?.id === this.user.id) {
+        userInfo.user.nickname = nickname
+        wsCache.set(CACHE_KEY.USER, userInfo)
+      }
     },
     // 登出接口失败（如网络异常、服务不可用）时也清理本地登录态，错误仍抛给调用方
     async loginOut() {
