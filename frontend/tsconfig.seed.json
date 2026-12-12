@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/**/*.d.ts",
+    "types/**/*.d.ts",
+    "src/views/seed/**/*",
+    "src/views/SeedProduct/**/*",
+    "src/views/D0Rag/**/*",
+    "src/views/system/user/**/*",
+    "src/views/system/dept/**/*",
+    "src/views/system/post/**/*",
+    "src/views/system/role/**/*",
+    "src/api/seed/**/*",
+    "src/router/seed*.ts"
+  ]
+}
