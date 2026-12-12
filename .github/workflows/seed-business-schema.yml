@@ -2,6 +2,8 @@ name: Seed business schema
 on:
   push:
     branches: [feature/b0-business-foundation]
+    paths-ignore:
+      - '**/*.md'
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
