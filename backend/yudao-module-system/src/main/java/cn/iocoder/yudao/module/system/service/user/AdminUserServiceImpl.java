@@ -649,6 +649,15 @@ public class AdminUserServiceImpl implements AdminUserService {
                     return;
                 }
             }
+            // 导入不修改岗位；调部门时必须校验保留的岗位。
+            if (importUser.getDeptId() != null && !Objects.equals(existUser.getDeptId(), importUser.getDeptId())) {
+                try {
+                    seedDeptPostService.validateAssignment(importUser.getDeptId(), existUser.getPostIds());
+                } catch (ServiceException ex) {
+                    respVO.getFailureUsernames().put(importUser.getUsername(), ex.getMessage());
+                    return;
+                }
+            }
             // 2.2.4 更新用户
             AdminUserDO updateUser = BeanUtils.toBean(importUser, AdminUserDO.class);
             updateUser.setId(existUser.getId());
