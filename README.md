@@ -126,3 +126,8 @@ Windows CI 48955551216 的语法及命令失败拦截步骤已通过；完整 Wi
 部门岗位查询沿用已有用户管理权限及部门数据范围。调岗和导入更新员工时，原部门和目标部门都要在操作者的授权范围内，同部门编辑及系统内部调用遵循各自现有规则。岗位关联还必须属于当前租户，且处于启用状态。
 
 从本分支执行 `corepack pnpm build:local` 生成前端自动导入声明，再执行 `corepack pnpm ts:check`。Java 人员专项命令及执行数量检查见 [.github/workflows/seed-business-java.yml](.github/workflows/seed-business-java.yml)，实测记录见 [PROGRESS.md](PROGRESS.md)。
+
+
+### Windows 快速更新入口
+
+在仓库根目录双击 `update.cmd`，或在 CMD 执行 `update.cmd`。首次使用需先拉取包含该入口的提交。沿用本地数据库配置及已运行的外部依赖。新版启动器成功启动后记录运行版本；仅前端源码或文档变化且运行状态可识别时可跳过完整重启。存在待执行数据库迁移时才要求备份确认。其他变更仍可能需要手动停止应用并完整启动；不自动终止未知进程。`-Full` 强制完整更新。Windows 实机验收待完成。
