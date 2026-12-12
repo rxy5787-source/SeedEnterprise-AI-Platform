@@ -1,4 +1,8 @@
 <template>
+  <ContentWrap v-if="isSuperAdmin">
+    <el-alert title="演示组织架构：可补齐研发、生产、加工、质量、仓储部门及对应岗位，不覆盖已有数据。" type="info" :closable="false" />
+    <el-button class="mt-12px" type="primary" :loading="orgInitializing" @click="initializeOrganization">补齐演示部门和岗位</el-button>
+  </ContentWrap>
   <!-- 搜索工作栏 -->
   <ContentWrap>
     <el-form
@@ -121,6 +125,9 @@ import { dateFormatter } from '@/utils/formatTime'
 import { handleTree } from '@/utils/tree'
 import * as DeptApi from '@/api/system/dept'
 import DeptForm from './DeptForm.vue'
+import * as PostApi from '@/api/system/post'
+import { useUserStore } from '@/store/modules/user'
+import { ElMessageBox } from 'element-plus'
 import * as UserApi from '@/api/system/user'
 
 defineOptions({ name: 'SystemDept' })
@@ -149,6 +156,53 @@ const getList = async () => {
     list.value = handleTree(data)
   } finally {
     loading.value = false
+  }
+}
+
+const isSuperAdmin = computed(() => useUserStore().getRoles.includes('super_admin'))
+const orgInitializing = ref(false)
+const initializeOrganization = async () => {
+  if (!isSuperAdmin.value || orgInitializing.value) return
+  try {
+    await ElMessageBox.confirm('仅补齐缺少的演示部门和岗位，不修改已有人员或权限。继续吗？', '组织架构初始化')
+  } catch {
+    return
+  }
+  orgInitializing.value = true
+  let created = 0
+  try {
+    const departments: DeptApi.DeptVO[] = await DeptApi.getDeptList({})
+    const roots = departments.filter(d => d.parentId === 0 && d.status === 0)
+    if (roots.length !== 1) {
+      message.error('需要唯一启用的总部部门，请先维护组织架构')
+      return
+    }
+    const root = roots[0]
+    const posts = await PostApi.getSimplePostList()
+    const templates = [
+      ['研发部', 'RD', '研发'], ['生产部', 'PROD', '生产'],
+      ['加工部', 'PROC', '加工'], ['质量部', 'QA', '质检'], ['仓储部', 'WH', '仓储']
+    ]
+    for (const [index, [name, code, prefix]] of templates.entries()) {
+      if (!departments.some(d => d.parentId === root.id && d.name === name)) {
+        await DeptApi.createDept({ name, parentId: root.id, sort: (index + 1) * 10, status: 0 } as DeptApi.DeptVO)
+        created++
+      }
+      for (const [suffix, label] of [['STAFF', '专员'], ['LEAD', '主管']]) {
+        const postCode = 'SEED_' + code + '_' + suffix
+        const postName = prefix + label
+        if (!posts.some(p => p.code === postCode || p.name === postName)) {
+          await PostApi.createPost({ code: postCode, name: postName, sort: (index + 1) * 10, status: 0, remark: '演示岗位' })
+          created++
+        }
+      }
+    }
+    message.success('初始化完成，新增 ' + created + ' 项')
+  } catch {
+    message.error('初始化未全部完成，已新增 ' + created + ' 项。请检查已有数据及停用岗位后重试')
+  } finally {
+    orgInitializing.value = false
+    await getList()
   }
 }
 
