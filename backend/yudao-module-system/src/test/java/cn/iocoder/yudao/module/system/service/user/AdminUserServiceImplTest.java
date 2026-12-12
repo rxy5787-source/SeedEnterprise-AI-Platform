@@ -205,6 +205,53 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testSeedDepartmentTransferRejected() {
+        AdminUserDO dbUser = randomAdminUserDO(o -> {
+            o.setDeptId(10L);
+            o.setPostIds(singleton(1L));
+        });
+        userMapper.insert(dbUser);
+        userPostMapper.insert(new UserPostDO().setUserId(dbUser.getId()).setPostId(1L));
+        UserSaveReqVO req = randomPojo(UserSaveReqVO.class, o -> {
+            o.setId(dbUser.getId());
+            o.setDeptId(20L);
+            o.setPostIds(singleton(1L));
+            o.setSex(randomEle(SexEnum.values()).getSex());
+            o.setMobile(randomMobile());
+            o.setEmail(randomEmail());
+        });
+        doThrow(new ServiceException(DEPT_NOT_FOUND)).when(seedDeptPostService)
+                .validateAssignment(20L, singleton(1L));
+        assertThrows(ServiceException.class, () -> userService.updateUser(req));
+        assertEquals(10L, userMapper.selectById(dbUser.getId()).getDeptId());
+        assertEquals(singleton(1L), CollectionUtils.convertSet(
+                userPostMapper.selectListByUserId(dbUser.getId()), UserPostDO::getPostId));
+    }
+
+    @Test
+    public void testSeedImportTransferRejected() {
+        AdminUserDO dbUser = randomAdminUserDO(o -> {
+            o.setDeptId(10L);
+            o.setPostIds(singleton(1L));
+        });
+        userMapper.insert(dbUser);
+        UserImportExcelVO req = randomPojo(UserImportExcelVO.class, o -> {
+            o.setUsername(dbUser.getUsername());
+            o.setDeptId(20L);
+            o.setStatus(CommonStatusEnum.ENABLE.getStatus());
+            o.setSex(randomEle(SexEnum.values()).getSex());
+            o.setMobile(randomMobile());
+            o.setEmail(randomEmail());
+        });
+        doThrow(new ServiceException(DEPT_NOT_FOUND)).when(seedDeptPostService)
+                .validateAssignment(20L, singleton(1L));
+        UserImportRespVO result = userService.importUserList(newArrayList(req), true);
+        assertTrue(result.getUpdateUsernames().isEmpty());
+        assertEquals(DEPT_NOT_FOUND.getMsg(), result.getFailureUsernames().get(req.getUsername()));
+        assertEquals(10L, userMapper.selectById(dbUser.getId()).getDeptId());
+    }
+
+    @Test
     public void testUpdateUserLogin() {
         // mock 数据
         AdminUserDO user = randomAdminUserDO(o -> o.setLoginDate(null));
