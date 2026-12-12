@@ -135,6 +135,8 @@ git clone -c core.longpaths=true https://github.com/rxy5787-source/SeedEnterpris
 
 企业员工在 `/login` 输入账号和密码，默认企业由 `VITE_SEED_DEFAULT_TENANT` 配置，种业平台默认值为「种业企业」。在前端构建或启动前将该变量设置为实际企业名，多租户部署可设为空值以显示租户输入框。后端按账号所属租户、部门及角色检查权限。已有普通账号可以继续登录，业务岗位权限由授权管理员分配。已初始化的本机实例可用 `SEED_CAPTCHA_ENABLED=true` 同步开启前端和 Java 的滑块验证码。详细结果见 [认证与权限验收](docs/business/auth-acceptance.md)。
 
+本机 HR 演示使用独立的 `seed_hr_demo` 数据库。旧开发库 `seed_b0_dev` 的账号只在原数据库中可用。员工登录页更换用户名时会清除当前密码，请使用对应账号的凭据。
+
 
 ## 验收与限制
 

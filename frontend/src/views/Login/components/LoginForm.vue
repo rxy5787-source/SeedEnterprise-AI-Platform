@@ -42,7 +42,8 @@
       <el-col v-else :span="24" class="px-10px">
         <el-form-item prop="username" :label="seedMode ? '用户账号' : undefined">
           <el-input
-            v-model="loginData.loginForm.username"
+            :model-value="loginData.loginForm.username"
+            @update:model-value="updateEmployeeUsername"
             :placeholder="t('login.usernamePlaceholder')"
             autocomplete="username"
             :prefix-icon="iconAvatar"
@@ -223,6 +224,13 @@ const loginData = reactive({
     rememberMe: true // 默认记录我。如果不需要，可手动修改
   }
 })
+
+function updateEmployeeUsername(value: string) {
+  if (value.trim() !== loginData.loginForm.username.trim()) {
+    loginData.loginForm.password = ''
+  }
+  loginData.loginForm.username = value
+}
 
 function clearDemoPassword() {
   loginData.loginForm.password = ''
