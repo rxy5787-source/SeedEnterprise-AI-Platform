@@ -57,8 +57,27 @@ def main():
     for port in (48180,48181,48182,45173):
         if reachable(port):
             raise SystemExit(f"Application port already occupied: {port}")
-    if not (ROOT/"backend/yudao-server/target/yudao-server.jar").is_file():
+    jar = ROOT/"backend/yudao-server/target/yudao-server.jar"
+    if not jar.is_file():
         raise SystemExit("Build backend jar first")
+    # A frontend checkout can be newer than the compiled backend. Refuse
+    # to launch a stale jar instead of exposing missing business routes.
+    jar_mtime = jar.stat().st_mtime_ns
+    for source in (ROOT/"backend").rglob("*"):
+        relative = source.relative_to(ROOT/"backend")
+        if "target" in relative.parts or ".git" in relative.parts:
+            continue
+        if not source.is_file():
+            continue
+        if source.name != "pom.xml" and not (
+            "src" in relative.parts and "main" in relative.parts
+        ):
+            continue
+        if source.stat().st_mtime_ns > jar_mtime:
+            raise SystemExit(
+                f"后端源码比 JAR 更新: {relative}。请先重新打包后端："
+                "mvn -f backend/pom.xml -pl yudao-server -am -Dmaven.test.skip=true package"
+            )
     if not (ROOT/"frontend/node_modules").is_dir():
         raise SystemExit("Install locked frontend dependencies first")
     node=shutil.which("node")
