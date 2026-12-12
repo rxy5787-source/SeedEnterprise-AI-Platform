@@ -37,4 +37,33 @@ class SeedDeptPostServiceTest {
             verify(jdbc, never()).update(anyString(), any(Object[].class));
         } finally { TenantContextHolder.clear(); }
     }
+
+    @Test
+    void replacesMappingsOnlyForCurrentTenant() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        SeedDeptPostService service = new SeedDeptPostService();
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        TenantContextHolder.setTenantId(7L);
+        try {
+            when(jdbc.queryForList(anyString(), eq(Long.class), eq(7L), eq(9L))).thenReturn(List.of(9L));
+            when(jdbc.queryForList(anyString(), eq(Long.class), eq(7L), eq(2L))).thenReturn(List.of(2L));
+            service.replace(9L, Set.of(2L));
+            verify(jdbc).update("DELETE FROM seed_dept_post WHERE tenant_id=? AND dept_id=?", 7L, 9L);
+            verify(jdbc).update("INSERT INTO seed_dept_post(tenant_id,dept_id,post_id) VALUES(?,?,?)", 7L, 9L, 2L);
+        } finally { TenantContextHolder.clear(); }
+    }
+
+    @Test
+    void rejectsDepartmentOutsideCurrentTenant() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        SeedDeptPostService service = new SeedDeptPostService();
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        TenantContextHolder.setTenantId(7L);
+        try {
+            when(jdbc.queryForList(anyString(), eq(Long.class), eq(7L), eq(9L))).thenReturn(List.of());
+            assertThrows(RuntimeException.class, () -> service.getPostIds(9L));
+            verify(jdbc).queryForList("SELECT id FROM system_dept WHERE tenant_id=? AND id=? AND deleted=0 AND status=0 FOR UPDATE", Long.class, 7L, 9L);
+            verifyNoMoreInteractions(jdbc);
+        } finally { TenantContextHolder.clear(); }
+    }
 }
