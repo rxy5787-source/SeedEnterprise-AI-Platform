@@ -1,6 +1,12 @@
 package cn.iocoder.yudao.module.system.controller.admin.auth;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.system.service.tenant.TenantService;
+import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantDO;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import java.util.Objects;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
@@ -58,6 +64,17 @@ import static cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO.ID
 public class AuthController {
 
     @Resource
+    private TenantService tenantService;
+
+    private void requireSeedTenant() {
+        TenantDO tenant = tenantService.getTenantByName("种业企业");
+        if (tenant == null || !Objects.equals(tenant.getId(), TenantContextHolder.getTenantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "请使用种业企业授权账号登录");
+        }
+        tenantService.validateTenant(tenant.getId());
+    }
+
+    @Resource
     private AdminAuthService authService;
     @Resource
     private AdminAuthQrcodeService authQrcodeService;
@@ -79,6 +96,7 @@ public class AuthController {
     @PermitAll
     @Operation(summary = "使用账号密码登录")
     public CommonResult<AuthLoginRespVO> login(@RequestBody @Valid AuthLoginReqVO reqVO) {
+        requireSeedTenant();
         return success(authService.login(reqVO));
     }
 
@@ -133,6 +151,7 @@ public class AuthController {
     @PermitAll
     @Operation(summary = "注册用户")
     public CommonResult<AuthLoginRespVO> register(@RequestBody @Valid AuthRegisterReqVO registerReqVO) {
+        requireSeedTenant();
         return success(authService.register(registerReqVO));
     }
 
@@ -144,6 +163,7 @@ public class AuthController {
     // 可按需开启限流：https://github.com/YunaiV/ruoyi-vue-pro/issues/851
     // @RateLimiter(time = 60, count = 6, keyResolver = ExpressionRateLimiterKeyResolver.class, keyArg = "#reqVO.mobile")
     public CommonResult<AuthLoginRespVO> smsLogin(@RequestBody @Valid AuthSmsLoginReqVO reqVO) {
+        requireSeedTenant();
         return success(authService.smsLogin(reqVO));
     }
 
@@ -151,6 +171,7 @@ public class AuthController {
     @PermitAll
     @Operation(summary = "发送手机验证码")
     public CommonResult<Boolean> sendSmsCode(@RequestBody @Valid AuthSmsSendReqVO reqVO) {
+        requireSeedTenant();
         authService.sendSmsCode(reqVO);
         return success(true);
     }
@@ -159,6 +180,7 @@ public class AuthController {
     @PermitAll
     @Operation(summary = "重置密码")
     public CommonResult<Boolean> resetPassword(@RequestBody @Valid AuthResetPasswordReqVO reqVO) {
+        requireSeedTenant();
         authService.resetPassword(reqVO);
         return success(true);
     }
@@ -174,6 +196,7 @@ public class AuthController {
     })
     public CommonResult<String> socialAuthRedirect(@RequestParam("type") Integer type,
                                                    @RequestParam("redirectUri") String redirectUri) {
+        requireSeedTenant();
         return success(socialClientService.getAuthorizeUrl(
                 type, UserTypeEnum.ADMIN.getValue(), redirectUri));
     }
@@ -182,6 +205,7 @@ public class AuthController {
     @PermitAll
     @Operation(summary = "社交快捷登录，使用 code 授权码", description = "适合未登录的用户，但是社交账号已绑定用户")
     public CommonResult<AuthLoginRespVO> socialLogin(@RequestBody @Valid AuthSocialLoginReqVO reqVO) {
+        requireSeedTenant();
         return success(authService.socialLogin(reqVO));
     }
 
@@ -192,12 +216,14 @@ public class AuthController {
     @ApiAccessLog(requestEnable = false, responseEnable = false)
     @Operation(summary = "生成扫码登录二维码")
     public CommonResult<AuthQrcodeCreateRespVO> createAuthQrcode() {
+        requireSeedTenant();
         return success(authQrcodeService.createAuthQrcode());
     }
 
     @PostMapping("/confirm-qrcode")
     @Operation(summary = "手机确认扫码登录")
     public CommonResult<Boolean> confirmAuthQrcode(@RequestBody @Valid AuthQrcodeConfirmReqVO reqVO) {
+        requireSeedTenant();
         authQrcodeService.confirmAuthQrcode(reqVO.getQrcodeId(), getLoginUserId());
         return success(true);
     }
@@ -207,6 +233,7 @@ public class AuthController {
     @ApiAccessLog(requestEnable = false, responseEnable = false)
     @Operation(summary = "电脑轮询领取扫码登录结果")
     public CommonResult<AuthQrcodePollRespVO> qrcodeLogin(@RequestBody @Valid AuthQrcodePollReqVO reqVO) {
+        requireSeedTenant();
         return success(authService.qrcodeLogin(reqVO));
     }
 
