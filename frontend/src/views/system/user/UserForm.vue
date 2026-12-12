@@ -91,7 +91,7 @@
       </el-row>
     </el-form>
     <template #footer>
-      <el-button :disabled="formLoading" type="primary" @click="submitForm">确 定</el-button>
+      <el-button :disabled="formLoading || !optionsReady" type="primary" @click="submitForm">确 定</el-button>
       <el-button @click="dialogVisible = false">取 消</el-button>
     </template>
   </Dialog>
@@ -113,6 +113,7 @@ const message = useMessage() // 消息弹窗
 const dialogVisible = ref(false) // 弹窗的是否展示
 const dialogTitle = ref('') // 弹窗的标题
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
+const optionsReady = ref(false)
 const formType = ref('') // 表单的类型：create - 新增；update - 修改
 const formData = ref({
   nickname: '',
@@ -157,19 +158,24 @@ const open = async (type: string, id?: number) => {
   dialogTitle.value = t('action.' + type)
   formType.value = type
   resetForm()
-  // 修改时，设置数据
-  if (id) {
-    formLoading.value = true
-    try {
-      formData.value = await UserApi.getUser(id)
-    } finally {
-      formLoading.value = false
-    }
+  optionsReady.value = false
+  deptList.value = []
+  postList.value = []
+  formLoading.value = true
+  try {
+    const [departments, posts] = await Promise.all([
+      DeptApi.getSimpleDeptList(),
+      PostApi.getSimplePostList()
+    ])
+    if (id) formData.value = await UserApi.getUser(id)
+    deptList.value = handleTree(departments)
+    postList.value = posts
+    optionsReady.value = true
+  } catch {
+    message.error('人员表单数据加载失败，请关闭后重新打开')
+  } finally {
+    formLoading.value = false
   }
-  // 加载部门树
-  deptList.value = handleTree(await DeptApi.getSimpleDeptList())
-  // 加载岗位列表
-  postList.value = await PostApi.getSimplePostList()
 }
 defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 
@@ -177,7 +183,7 @@ defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
 const submitForm = async () => {
   // 校验表单
-  if (!formRef.value) return
+  if (!formRef.value || formLoading.value || !optionsReady.value) return
   const valid = await formRef.value.validate()
   if (!valid) return
   // 提交请求
