@@ -65,3 +65,29 @@ jobs:
             if (($unsafe.Count -eq 0) -ne $case.hot -or $build -ne $case.build -or $install -ne $case.install) { throw "Unexpected decision: $changed" }
           }
           Write-Host 'Six incremental decision cases passed.'
+      - name: Exercise migration confirmation branch
+        shell: powershell
+        run: |
+          $source = Get-Content scripts/update_seed_platform.ps1 -Raw
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+          $node = $ast.Find({param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match 'PENDING'}, $true)
+          if (-not $node) { throw 'Missing migration gate' }
+          $gate = [scriptblock]::Create($node.Extent.Text)
+          function Read-Host { $script:prompts++; return $script:answer }
+          function Invoke-Checked { param($Program,$Arguments) if ($Program -ne 'python' -or $Arguments -notcontains '--apply') { throw 'Unexpected command' }; $script:writes++ }
+          foreach ($case in @(
+            @{plan=@('V024 APPLIED'); answer=''; prompts=0; writes=0; cancelled=$false},
+            @{plan=@('V024 APPLIED','V025 PENDING test.sql'); answer='BACKUP'; prompts=1; writes=1; cancelled=$false},
+            @{plan=@('V025 PENDING test.sql'); answer='NO'; prompts=1; writes=0; cancelled=$true}
+          )) {
+            $plan = $case.plan
+            $script:answer = $case.answer
+            $script:prompts = 0
+            $script:writes = 0
+            $cancelled = $false
+            try { . $gate } catch { if ($_.Exception.Message -ne 'Cancelled.') { throw }; $cancelled = $true }
+            if ($script:prompts -ne $case.prompts -or $script:writes -ne $case.writes -or $cancelled -ne $case.cancelled) { throw 'Migration gate mismatch' }
+          }
+          Write-Host 'Three migration confirmation cases passed (mock commands, no database writes).'
