@@ -19,6 +19,8 @@
               v-model="formData.deptId"
               :data="deptList"
               :props="defaultProps"
+              @change="handleDepartmentChange"
+              :disabled="formLoading"
               check-strictly
               node-key="id"
               placeholder="请选择归属部门"
@@ -71,7 +73,7 @@
         </el-col>
         <el-col :span="12">
           <el-form-item label="岗位">
-            <el-select v-model="formData.postIds" multiple filterable placeholder="请选择岗位" no-data-text="暂无启用岗位，请先在系统管理 → 岗位管理中新增">
+            <el-select v-model="formData.postIds" multiple filterable :disabled="!optionsReady || formLoading" placeholder="请选择岗位" no-data-text="该部门暂无可选岗位，请联系管理员配置">
               <el-option
                 v-for="item in postList"
                 :key="item.id"
@@ -103,6 +105,7 @@ import { defaultProps, handleTree } from '@/utils/tree'
 import * as PostApi from '@/api/system/post'
 import * as DeptApi from '@/api/system/dept'
 import * as UserApi from '@/api/system/user'
+import { useUserStore } from '@/store/modules/user'
 import { FormRules } from 'element-plus'
 
 defineOptions({ name: 'SystemUserForm' })
@@ -124,7 +127,7 @@ const formData = ref({
   username: '',
   password: '',
   sex: undefined,
-  postIds: [],
+  postIds: [] as number[],
   remark: '',
   status: CommonStatusEnum.ENABLE,
   roleIds: []
@@ -152,6 +155,35 @@ const formRef = ref() // 表单 Ref
 const deptList = ref<Tree[]>([]) // 树形结构
 const postList = ref([] as PostApi.PostVO[]) // 岗位列表
 
+const allPosts = ref<PostApi.PostVO[]>([])
+const isSuperAdmin = computed(() => useUserStore().getRoles.includes('super_admin'))
+const loadDepartmentPosts = async (preserve: boolean) => {
+  if (!isSuperAdmin.value) {
+    postList.value = allPosts.value
+    return
+  }
+  const deptId = Number(formData.value.deptId)
+  const ids = deptId ? await DeptApi.getDeptPostIds(deptId) : []
+  const selected = preserve ? formData.value.postIds || [] : []
+  postList.value = allPosts.value.filter(p => p.id !== undefined && (ids.includes(p.id) || selected.includes(p.id)))
+  if (!preserve) formData.value.postIds = []
+}
+const handleDepartmentChange = async () => {
+  if (!isSuperAdmin.value || formLoading.value) return
+  optionsReady.value = false
+  formLoading.value = true
+  postList.value = []
+  formData.value.postIds = []
+  try {
+    await loadDepartmentPosts(false)
+    optionsReady.value = true
+  } catch {
+    message.error('部门岗位加载失败，请重新选择部门')
+  } finally {
+    formLoading.value = false
+  }
+}
+
 /** 打开弹窗 */
 const open = async (type: string, id?: number) => {
   dialogVisible.value = true
@@ -169,7 +201,8 @@ const open = async (type: string, id?: number) => {
     ])
     if (id) formData.value = await UserApi.getUser(id)
     deptList.value = handleTree(departments)
-    postList.value = posts
+    allPosts.value = posts
+    await loadDepartmentPosts(true)
     optionsReady.value = true
   } catch {
     message.error('人员表单数据加载失败，请关闭后重新打开')
@@ -218,7 +251,7 @@ const resetForm = () => {
     username: '',
     password: '',
     sex: undefined,
-    postIds: [],
+    postIds: [] as number[],
     remark: '',
     status: CommonStatusEnum.ENABLE,
     roleIds: []
