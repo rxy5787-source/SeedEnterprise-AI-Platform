@@ -89,4 +89,31 @@ class SeedDeptPostServiceTest {
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.validateAssignment(null, Set.of(2L)));
     }
+
+    @Test
+    void caughtValidationErrorDoesNotRollbackOuterTransaction() {
+        org.springframework.jdbc.datasource.DriverManagerDataSource ds =
+                new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                        "jdbc:h2:mem:seed_assignment_tx;DB_CLOSE_DELAY=-1", "sa", "");
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        jdbc.execute("CREATE TABLE IF NOT EXISTS seed_import_probe (id BIGINT PRIMARY KEY)");
+        jdbc.update("DELETE FROM seed_import_probe");
+        var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds);
+        var target = new SeedDeptPostService();
+        var interceptor = new org.springframework.transaction.interceptor.TransactionInterceptor(
+                manager, new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource());
+        var factory = new org.springframework.aop.framework.ProxyFactory(target);
+        factory.setProxyTargetClass(true);
+        factory.addAdvice(interceptor);
+        var service = (SeedDeptPostService) factory.getProxy();
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(manager);
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("INSERT INTO seed_import_probe VALUES (1)");
+            assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> service.validateAssignment(null, Set.of(2L)));
+            assertFalse(status.isRollbackOnly());
+            jdbc.update("INSERT INTO seed_import_probe VALUES (2)");
+        });
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM seed_import_probe", Integer.class));
+    }
 }
