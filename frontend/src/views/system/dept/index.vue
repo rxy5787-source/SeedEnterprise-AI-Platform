@@ -93,8 +93,9 @@
         width="180"
         :formatter="dateFormatter"
       />
-      <el-table-column label="操作" align="center">
+      <el-table-column label="操作" align="center" min-width="200">
         <template #default="scope">
+          <el-button v-if="isSuperAdmin && scope.row.status === 0" link type="primary" @click="openPostConfig(scope.row)">配置岗位</el-button>
           <el-button
             link
             type="primary"
@@ -118,6 +119,19 @@
 
   <!-- 表单弹窗：添加/修改 -->
   <DeptForm ref="formRef" @success="getList" />
+  <el-dialog v-model="postConfigVisible" title="配置部门岗位" width="520px" :close-on-click-modal="false" :close-on-press-escape="!postConfigBusy" :show-close="!postConfigBusy">
+    <div v-loading="postConfigBusy">
+      <p>所属部门：{{ postConfigDept?.name }}</p>
+      <el-select v-model="selectedPostIds" multiple filterable style="width: 100%" placeholder="请选择关联岗位" :disabled="!postConfigReady || postConfigBusy">
+        <el-option v-for="post in postOptions" :key="post.id" :label="post.name" :value="post.id" />
+      </el-select>
+      <p>岗位关联不会自动改变员工角色权限。清空后保存将移除该部门全部岗位关联。</p>
+    </div>
+    <template #footer>
+      <el-button :disabled="postConfigBusy" @click="postConfigVisible = false">取消</el-button>
+      <el-button type="primary" :loading="postConfigBusy" :disabled="!postConfigReady" @click="savePostConfig">保存配置</el-button>
+    </template>
+  </el-dialog>
 </template>
 <script lang="ts" setup>
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
@@ -160,6 +174,44 @@ const getList = async () => {
 }
 
 const isSuperAdmin = computed(() => useUserStore().getRoles.includes('super_admin'))
+const postConfigVisible = ref(false)
+const postConfigBusy = ref(false)
+const postConfigReady = ref(false)
+const postConfigDept = ref<DeptApi.DeptVO>()
+const postOptions = ref<PostApi.PostVO[]>([])
+const selectedPostIds = ref<number[]>([])
+const openPostConfig = async (dept: DeptApi.DeptVO) => {
+  if (!isSuperAdmin.value || postConfigBusy.value) return
+  postConfigDept.value = dept
+  postConfigReady.value = false
+  postOptions.value = []
+  selectedPostIds.value = []
+  postConfigVisible.value = true
+  postConfigBusy.value = true
+  try {
+    const [posts, ids] = await Promise.all([PostApi.getSimplePostList(), DeptApi.getDeptPostIds(dept.id)])
+    postOptions.value = posts
+    selectedPostIds.value = ids
+    postConfigReady.value = true
+  } catch {
+    message.error('岗位配置加载失败，请关闭后重试')
+  } finally {
+    postConfigBusy.value = false
+  }
+}
+const savePostConfig = async () => {
+  if (!isSuperAdmin.value || !postConfigReady.value || postConfigBusy.value || !postConfigDept.value) return
+  postConfigBusy.value = true
+  try {
+    await DeptApi.replaceDeptPosts(postConfigDept.value.id, selectedPostIds.value)
+    message.success('岗位配置已保存')
+    postConfigVisible.value = false
+  } catch {
+    message.error('保存失败，请检查岗位状态后重试')
+  } finally {
+    postConfigBusy.value = false
+  }
+}
 const orgInitializing = ref(false)
 const initializeOrganization = async () => {
   if (!isSuperAdmin.value || orgInitializing.value) return
