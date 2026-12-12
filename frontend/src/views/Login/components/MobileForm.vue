@@ -169,6 +169,7 @@ watch(
 const getTenantId = async () => {
   if (loginData.tenantEnable === 'true') {
     const res = await getTenantIdByName(loginData.loginForm.tenantName)
+    if (res == null) throw new Error(t('login.invalidTenantName'))
     setTenantId(res)
   }
 }

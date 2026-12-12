@@ -237,6 +237,7 @@ const getCode = async () => {
 const getTenantId = async () => {
   if (loginData.tenantEnable) {
     const res = await LoginApi.getTenantIdByName(loginData.loginForm.tenantName)
+    if (res == null) throw new Error(t('login.invalidTenantName'))
     authUtil.setTenantId(res)
   }
 }

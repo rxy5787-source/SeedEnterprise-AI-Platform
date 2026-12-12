@@ -7,7 +7,7 @@
     <header class="login-header">
       <div class="brand">
         <span class="brand-mark">
-          <img alt="" src="@/assets/imgs/logo.png" />
+          <img alt="" :src="brandLogo" />
         </span>
         <span class="brand-name">种业企业AI知识与业务赋能平台</span>
       </div>
@@ -24,9 +24,9 @@
     <!-- 左边的欢迎语 + 装饰场景（装饰节点不进入读屏） -->
     <section class="login-visual">
       <div class="visual-copy">
-        <div class="visual-kicker" aria-hidden="true"><span></span>SEED ENTERPRISE · AI WORKSPACE</div>
-        <h1>让种业知识与业务协同</h1>
-        <p>连接育种研发、生产加工、质量检测与仓储追溯，让企业知识服务于每一个业务环节。</p>
+        <div class="visual-kicker" aria-hidden="true"><span></span>WORKSPACE</div>
+        <h1>{{ t('login.welcome') }}</h1>
+        <p>{{ t('login.message') }}</p>
       </div>
 
       <div class="workspace-scene" aria-hidden="true">
@@ -102,6 +102,8 @@ defineOptions({ name: 'Login' })
 // SSO 授权页由 SSOLogin 子组件在其后切换为 SSO 状态
 useLoginState().setLoginState(LoginStateEnum.LOGIN)
 
+const { t } = useI18n()
+const brandLogo = import.meta.env.BASE_URL + 'seed-brand.svg'
 const appStore = useAppStore()
 const { getPrefixCls } = useDesign()
 const prefixCls = getPrefixCls('login')

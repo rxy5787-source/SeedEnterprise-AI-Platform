@@ -29,12 +29,13 @@ export interface SmsLoginVO {
 }
 
 // 登录
-export const login = (data: UserLoginVO) => {
+export const login = (data: UserLoginVO, tenantId?: number) => {
   return request.post({
     url: '/system/auth/login',
     data,
     headers: {
-      isEncrypt: false
+      isEncrypt: false,
+      ...(tenantId === undefined ? {} : { 'tenant-id': tenantId })
     }
   })
 }
@@ -62,7 +63,7 @@ export const register = (data: RegisterVO) => {
 
 // 使用租户名，获得租户编号
 export const getTenantIdByName = (name: string) => {
-  return request.get({ url: '/system/tenant/get-id-by-name?name=' + name })
+  return request.get<number | null>({ url: '/system/tenant/get-id-by-name', params: { name }, headers: { isToken: false } })
 }
 
 // 使用租户域名，获得租户信息

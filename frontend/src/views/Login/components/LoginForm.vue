@@ -15,7 +15,12 @@
           <LoginFormTitle class="w-full" />
         </el-form-item>
       </el-col>
-      <p class="text-center text-14px text-gray-500 mb-4">种业企业 · 统一账号登录</p>
+      <el-col v-if="loginData.tenantEnable === 'true'" :span="24" class="px-10px">
+        <el-form-item prop="tenantName">
+          <el-input v-model="loginData.loginForm.tenantName"
+            :placeholder="t('login.tenantNamePlaceholder')" :prefix-icon="iconHouse" />
+        </el-form-item>
+      </el-col>
       <el-col :span="24" class="px-10px">
         <el-form-item prop="username">
           <el-input
@@ -57,7 +62,6 @@
         mode="pop"
         @success="handleLogin"
       />
-      <p class="text-center text-12px text-gray-500">企业业务工作台 · 请使用授权账号登录</p>
     </el-row>
   </el-form>
 </template>
@@ -75,6 +79,7 @@ import { LoginStateEnum, resolveLoginRedirect, useFormValid, useLoginState } fro
 defineOptions({ name: 'LoginForm' })
 
 const { t } = useI18n()
+const iconHouse = useIcon({ icon: 'ep:house' })
 const iconAvatar = useIcon({ icon: 'ep:avatar' })
 const iconLock = useIcon({ icon: 'ep:lock' })
 const formLogin = ref()
@@ -84,6 +89,7 @@ const { currentRoute, push } = useRouter()
 const redirect = ref<string>('')
 const loginLoading = ref(false)
 const verify = ref()
+const configuredTenantName = import.meta.env.VITE_APP_DEFAULT_LOGIN_TENANT?.trim() || ''
 const captchaType = ref('blockPuzzle') // blockPuzzle 滑块 clickWord 点击文字 pictureWord 文字验证码
 
 const getShow = computed(() => unref(getLoginState) === LoginStateEnum.LOGIN)
@@ -98,9 +104,9 @@ const loginData = reactive({
   captchaEnable: import.meta.env.VITE_APP_CAPTCHA_ENABLE,
   tenantEnable: import.meta.env.VITE_APP_TENANT_ENABLE,
   loginForm: {
-    tenantName: '种业企业',
+    tenantName: configuredTenantName,
     username: import.meta.env.VITE_APP_DEFAULT_LOGIN_USERNAME || '',
-    password: import.meta.env.VITE_APP_DEFAULT_LOGIN_PASSWORD || '',
+    password: '',
     captchaVerification: '',
     rememberMe: true // 默认记录我。如果不需要，可手动修改
   }
@@ -129,11 +135,11 @@ const getCode = async () => {
   }
 }
 // 获取租户 ID
-const getTenantId = async () => {
+const getTenantId = async (name: string) => {
   if (loginData.tenantEnable === 'true') {
-    const res = await LoginApi.getTenantIdByName('种业企业')
-    if (!res) throw new Error('种业企业租户未配置，请联系管理员')
-    authUtil.setTenantId(res)
+    const id = await LoginApi.getTenantIdByName(name)
+    if (id == null) throw new Error('未找到该企业，请核对租户名称')
+    return id
   }
 }
 // 记住我
@@ -144,7 +150,7 @@ const getLoginFormCache = () => {
       ...loginData.loginForm,
       username: loginForm.username ? loginForm.username : loginData.loginForm.username,
       rememberMe: loginForm.rememberMe,
-      tenantName: '种业企业'
+      tenantName: configuredTenantName || loginForm.tenantName || ''
     }
   }
 }
@@ -161,10 +167,10 @@ const handleLogin = async (params: any) => {
     if (!data) {
       return
     }
-    await getTenantId()
     const loginDataLoginForm = { ...loginData.loginForm }
+    const tenantId = await getTenantId(loginDataLoginForm.tenantName.trim())
     loginDataLoginForm.captchaVerification = params.captchaVerification
-    const res = await LoginApi.login(loginDataLoginForm)
+    const res = await LoginApi.login(loginDataLoginForm, tenantId)
     if (!res) {
       ElMessage.error('登录未返回有效凭证，请检查服务状态')
       return
@@ -179,6 +185,7 @@ const handleLogin = async (params: any) => {
     } else {
       authUtil.removeLoginForm()
     }
+    if (tenantId !== undefined) authUtil.setTenantId(tenantId)
     authUtil.setToken(res)
     if (!redirect.value) {
       redirect.value = '/'

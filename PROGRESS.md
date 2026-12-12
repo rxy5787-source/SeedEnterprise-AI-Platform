@@ -175,3 +175,9 @@ Initial code committed for five draft scenarios, local document extraction, scop
 - 过滤缺少数字 ID 的岗位选项。人员更新与导入使用现有部门数据范围，限制越权人员修改和越权调岗。补充部门岗位查询、跨部门拒绝、使用 H2 实际 SQL 隔离两租户及调岗两端权限的测试。
 - 本地 Java 专项 17 项全部通过（原 13、新增 4），无失败、错误或跳过；前端生产构建通过。全量 TypeScript 检查通过（退出码 0，无类型错误）。本机 Node 24.10.0 低于项目声明的最低版本，pnpm 发出版本警告。没有执行真实浏览器或真实业务数据库验收。
 - 修复提交 `7df127f3` 的 GitHub Actions 均已完成并通过：[schema](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/48958877906)、[Java](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/48958877877)、[集成（含前端全量类型检查）](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/48958877872)。
+
+## B10 合并后租户登录回归（2026-12-13）
+
+- 本地 `b10-acceptance` 从 `72770f8e` 快进至远端 B0 基线 `3c85e99a`，保留了已有提交。Java 继续使用原 `seed_b0_dev`，Vue 通过 45173 原实例热更新。
+- 查明登录页硬编码查询「种业企业」，实际种业租户是「芋道源码」。登录表单按部署默认值或显式输入解析名称，按请求携带查询返回的租户编号，认证成功后才保存租户。使用本地芋道源码归档恢复布局、样式和现有登录交互，换用仓库的种业品牌。
+- 浏览器实测租户误配被拦截，正确租户进入 Java 密码核验。普通员工真实接口登录、岗位角色和越权拒绝通过。管理员在原运行实例有成功审计，浏览器实测系统管理菜单。数据库、权限与业务数据未改动。详见 [RUNBOOK](RUNBOOK.md) 和 [真实验收记录](docs/business/B10-acceptance.md)。
