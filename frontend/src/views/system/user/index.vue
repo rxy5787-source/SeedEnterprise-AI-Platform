@@ -202,7 +202,7 @@
   </el-row>
 
   <!-- 添加或修改用户对话框 -->
-  <UserForm ref="formRef" @success="getList" />
+  <UserForm ref="formRef" @success="handleUserSaved" />
   <!-- 用户导入对话框 -->
   <UserImportForm ref="importFormRef" @success="getList" />
   <!-- 分配角色 -->
@@ -389,6 +389,14 @@ const handleResetPwd = async (row: UserApi.UserVO) => {
 
 /** 分配角色 */
 const assignRoleFormRef = ref()
+const handleUserSaved = async (created?: Pick<UserApi.UserVO, 'id' | 'username' | 'nickname'>) => {
+  void getList()
+  if (!created || !checkPermi(['system:permission:assign-user-role'])) return
+  try {
+    await message.confirm('人员账号已创建，是否现在分配业务角色？取消不会删除账号。')
+    assignRoleFormRef.value.open(created)
+  } catch { /* 管理员可稍后分配 */ }
+}
 const handleRole = (row: UserApi.UserVO) => {
   assignRoleFormRef.value.open(row)
 }
