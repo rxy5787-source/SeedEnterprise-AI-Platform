@@ -288,7 +288,7 @@ const getList = async () => {
       roleLoading.value = true
       try {
         const ids = list.value.map(row => row.id)
-        const batches = []
+        const batches: Promise<Record<string, number[]>>[] = []
         for (let i = 0; i < ids.length; i += 100) batches.push(UserApi.getUserRoleIds(ids.slice(i, i + 100)))
         const [roles, ...maps] = await Promise.all([RoleApi.getSimpleRoleList(), ...batches] as const)
         if (version !== listVersion) return
