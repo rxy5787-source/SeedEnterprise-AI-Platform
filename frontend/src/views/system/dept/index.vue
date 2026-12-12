@@ -178,26 +178,41 @@ const initializeOrganization = async () => {
       return
     }
     const root = roots[0]
-    const posts = await PostApi.getSimplePostList()
+    const posts: PostApi.PostVO[] = []
+    for (let pageNo = 1; ; pageNo++) {
+      const page = await PostApi.getPostPage({ pageNo, pageSize: 100 })
+      posts.push(...page.list)
+      if (posts.length >= page.total) break
+      if (!page.list.length) throw new Error('岗位分页数据不完整')
+    }
+    const inactive: string[] = []
     const templates = [
       ['研发部', 'RD', '研发'], ['生产部', 'PROD', '生产'],
       ['加工部', 'PROC', '加工'], ['质量部', 'QA', '质检'], ['仓储部', 'WH', '仓储']
     ]
     for (const [index, [name, code, prefix]] of templates.entries()) {
-      if (!departments.some(d => d.parentId === root.id && d.name === name)) {
+      const existingDept = departments.find(d => d.parentId === root.id && d.name === name)
+      if (existingDept && existingDept.status !== 0) inactive.push(name)
+      if (!existingDept) {
         await DeptApi.createDept({ name, parentId: root.id, sort: (index + 1) * 10, status: 0 } as DeptApi.DeptVO)
         created++
       }
       for (const [suffix, label] of [['STAFF', '专员'], ['LEAD', '主管']]) {
         const postCode = 'SEED_' + code + '_' + suffix
         const postName = prefix + label
-        if (!posts.some(p => p.code === postCode || p.name === postName)) {
+        const existingPost = posts.find(p => p.code === postCode || p.name === postName)
+        if (existingPost && existingPost.status !== 0) inactive.push(postName)
+        if (!existingPost) {
           await PostApi.createPost({ code: postCode, name: postName, sort: (index + 1) * 10, status: 0, remark: '演示岗位' })
           created++
         }
       }
     }
-    message.success('初始化完成，新增 ' + created + ' 项')
+    if (inactive.length) {
+      message.warning('新增 ' + created + ' 项；以下已有记录停用，请人工确认：' + inactive.join('、'))
+    } else {
+      message.success('初始化完成，新增 ' + created + ' 项')
+    }
   } catch {
     message.error('初始化未全部完成，已新增 ' + created + ' 项。请检查已有数据及停用岗位后重试')
   } finally {
