@@ -21,7 +21,7 @@ def main():
             cur.execute("START TRANSACTION READ ONLY")
             print("Database:", args.database)
             for account in args.accounts:
-                cur.execute("""SELECT id, username, tenant_id, status, deleted, dept_id,
+                cur.execute("""SELECT id, username, tenant_id, status, CAST(deleted AS UNSIGNED) AS deleted, dept_id,
                     CASE WHEN password LIKE %s THEN 1 ELSE 0 END AS initial_password
                     FROM system_users WHERE username=%s""", ("{initial}%", account))
                 users = cur.fetchall()
