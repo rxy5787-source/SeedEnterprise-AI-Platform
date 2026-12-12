@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSaveReqV
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptSimpleRespVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.service.dept.SeedDeptPostService;
+import java.util.Set;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,6 +33,25 @@ public class DeptController {
 
     @Resource
     private DeptService deptService;
+
+    @Resource
+    private SeedDeptPostService seedDeptPostService;
+
+    @GetMapping("/post-ids")
+    @Operation(summary = "查询部门关联的有效岗位")
+    @PreAuthorize("@ss.hasRole('super_admin')")
+    public CommonResult<List<Long>> getDeptPostIds(@RequestParam("deptId") Long deptId) {
+        return success(seedDeptPostService.getPostIds(deptId));
+    }
+
+    @PutMapping("/post-ids")
+    @Operation(summary = "保存部门岗位关联")
+    @PreAuthorize("@ss.hasRole('super_admin')")
+    public CommonResult<Boolean> replaceDeptPosts(@RequestParam("deptId") Long deptId,
+                                                  @RequestBody Set<Long> postIds) {
+        seedDeptPostService.replace(deptId, postIds);
+        return success(true);
+    }
 
     @PostMapping("create")
     @Operation(summary = "创建部门")
