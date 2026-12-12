@@ -91,6 +91,31 @@ class SeedDeptPostServiceTest {
     }
 
     @Test
+    void queryReturnsOnlyEnabledPostsFromCurrentTenant() {
+        var datasource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:dept_post_query;DB_CLOSE_DELAY=-1", "sa", "");
+        JdbcTemplate jdbc = new JdbcTemplate(datasource);
+        jdbc.execute("CREATE TABLE system_dept (id BIGINT, tenant_id BIGINT, deleted INT, status INT)");
+        jdbc.execute("CREATE TABLE system_post (id BIGINT, tenant_id BIGINT, deleted INT, status INT)");
+        jdbc.execute("CREATE TABLE seed_dept_post (tenant_id BIGINT, dept_id BIGINT, post_id BIGINT)");
+        jdbc.update("INSERT INTO system_dept VALUES (9, 7, 0, 0), (19, 8, 0, 0)");
+        jdbc.update("INSERT INTO system_post VALUES (2, 7, 0, 0), (3, 7, 0, 1), (4, 7, 1, 0), (2, 8, 0, 0), (5, 8, 0, 0)");
+        jdbc.update("INSERT INTO seed_dept_post VALUES (7, 9, 2), (7, 9, 3), (7, 9, 4), (7, 9, 5), (8, 19, 5)");
+        SeedDeptPostService service = new SeedDeptPostService();
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        try {
+            TenantContextHolder.setTenantId(7L);
+            assertEquals(List.of(2L), service.getPostIds(9L));
+            assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.getPostIds(19L));
+            TenantContextHolder.setTenantId(8L);
+            assertEquals(List.of(5L), service.getPostIds(19L));
+            assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.getPostIds(9L));
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
     void caughtValidationErrorDoesNotRollbackOuterTransaction() {
         org.springframework.jdbc.datasource.DriverManagerDataSource ds =
                 new org.springframework.jdbc.datasource.DriverManagerDataSource(

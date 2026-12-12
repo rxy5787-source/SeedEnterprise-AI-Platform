@@ -56,6 +56,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.*;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static cn.iocoder.yudao.module.system.enums.LogRecordConstants.*;
 
 /**
@@ -167,6 +168,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         AdminUserDO oldUser = validateUserForCreateOrUpdate(updateReqVO.getId(), updateReqVO.getUsername(),
                 updateReqVO.getMobile(), updateReqVO.getEmail(), updateReqVO.getDeptId(), updateReqVO.getPostIds());
 
+        validatePersonnelDepartmentAccess(oldUser, updateReqVO.getDeptId());
         Set<Long> requestedPosts = new HashSet<>(CollUtil.emptyIfNull(updateReqVO.getPostIds()));
         if (Objects.equals(oldUser.getDeptId(), updateReqVO.getDeptId())) {
             requestedPosts.removeAll(CollUtil.emptyIfNull(oldUser.getPostIds()));
@@ -629,6 +631,12 @@ public class AdminUserServiceImpl implements AdminUserService {
 
             // 2.2.1 判断如果不存在，在进行插入
             AdminUserDO existUser = userMapper.selectByUsername(importUser.getUsername());
+            try {
+                validatePersonnelDepartmentAccess(existUser, importUser.getDeptId());
+            } catch (ServiceException ex) {
+                respVO.getFailureUsernames().put(importUser.getUsername(), ex.getMessage());
+                return;
+            }
             if (existUser == null) {
                 userMapper.insert(BeanUtils.toBean(importUser, AdminUserDO.class)
                         .setPassword(encodePassword(initPassword)).setPostIds(new HashSet<>())); // 设置默认密码及空岗位编号数组
@@ -670,6 +678,28 @@ public class AdminUserServiceImpl implements AdminUserService {
         // 3. 导入后被禁用的用户，移除其令牌
         oauth2TokenService.removeAdminUserTokens(disabledUserIds);
         return respVO;
+    }
+
+    private void validatePersonnelDepartmentAccess(AdminUserDO current, Long requestedDept) {
+        Long actor = getLoginUserId();
+        if (actor == null || permissionService.hasAnyRoles(actor, "super_admin")) {
+            return;
+        }
+        var scope = permissionService.getDeptDataPermission(actor);
+        if (Boolean.TRUE.equals(scope.getAll())) {
+            return;
+        }
+        Set<Long> departments = CollUtil.emptyIfNull(scope.getDeptIds());
+        Long source = current == null ? null : current.getDeptId();
+        boolean transfers = requestedDept != null && !Objects.equals(source, requestedDept);
+        boolean canEditSelf = current != null && actor.equals(current.getId())
+                && Boolean.TRUE.equals(scope.getSelf()) && !transfers;
+        if (current != null && !canEditSelf && (source == null || !departments.contains(source))) {
+            throw exception(DEPT_NOT_IN_SCOPE, source);
+        }
+        if ((current == null || transfers) && (requestedDept == null || !departments.contains(requestedDept))) {
+            throw exception(DEPT_NOT_IN_SCOPE, requestedDept);
+        }
     }
 
     @Override

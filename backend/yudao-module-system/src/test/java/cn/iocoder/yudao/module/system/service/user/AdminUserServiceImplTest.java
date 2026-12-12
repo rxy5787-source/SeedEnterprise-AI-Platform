@@ -252,6 +252,35 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testSeedTransferRequiresBothDepartmentsInScope() {
+        AdminUserDO employee = randomAdminUserDO(o -> o.setDeptId(10L));
+        userMapper.insert(employee);
+        UserSaveReqVO request = randomPojo(UserSaveReqVO.class, o -> {
+            o.setId(employee.getId()).setDeptId(20L).setPostIds(java.util.Set.of());
+            o.setSex(randomEle(SexEnum.values()).getSex());
+            o.setMobile(randomMobile()).setEmail(randomEmail());
+        });
+        var scope = new cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO();
+        when(permissionService.getDeptDataPermission(991L)).thenReturn(scope);
+        var actor = new cn.iocoder.yudao.framework.security.core.LoginUser().setId(991L);
+        cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.setLoginUser(
+                actor, new org.springframework.mock.web.MockHttpServletRequest());
+        try {
+            scope.setDeptIds(java.util.Set.of(20L));
+            assertThrows(ServiceException.class, () -> userService.updateUser(request));
+            assertEquals(10L, userMapper.selectById(employee.getId()).getDeptId());
+            scope.setDeptIds(java.util.Set.of(10L));
+            assertThrows(ServiceException.class, () -> userService.updateUser(request));
+            assertEquals(10L, userMapper.selectById(employee.getId()).getDeptId());
+            scope.setDeptIds(java.util.Set.of(10L, 20L));
+            userService.updateUser(request);
+            assertEquals(20L, userMapper.selectById(employee.getId()).getDeptId());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     public void testUpdateUserLogin() {
         // mock 数据
         AdminUserDO user = randomAdminUserDO(o -> o.setLoginDate(null));

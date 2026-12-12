@@ -178,7 +178,8 @@ const postConfigVisible = ref(false)
 const postConfigBusy = ref(false)
 const postConfigReady = ref(false)
 const postConfigDept = ref<DeptApi.DeptVO>()
-const postOptions = ref<PostApi.PostVO[]>([])
+type DeptPostOption = PostApi.PostVO & { id: number }
+const postOptions = ref<DeptPostOption[]>([])
 const selectedPostIds = ref<number[]>([])
 const openPostConfig = async (dept: DeptApi.DeptVO) => {
   if (!isSuperAdmin.value || postConfigBusy.value) return
@@ -190,7 +191,7 @@ const openPostConfig = async (dept: DeptApi.DeptVO) => {
   postConfigBusy.value = true
   try {
     const [posts, ids] = await Promise.all([PostApi.getSimplePostList(), DeptApi.getDeptPostIds(dept.id)])
-    postOptions.value = posts
+    postOptions.value = posts.filter((post): post is DeptPostOption => typeof post.id === 'number')
     selectedPostIds.value = ids
     postConfigReady.value = true
   } catch {

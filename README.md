@@ -120,3 +120,9 @@ CI 基线 a056d30 的前端构建、V001–V024 隔离迁移、schema、Python�
 
 脚本检查工具、分支、工作区和应用端口，快进更新代码，检查迁移并要求备份确认，随后增量迁移、编译、安装依赖和统一启动。失败即停止。不会自动备份、重置数据库或安装外部服务。若执行策略阻止脚本，先核对源码及本机策略，不需要全局放宽策略。
 Windows CI 48955551216 的语法及命令失败拦截步骤已通过；完整 Windows 应用启动和真实数据库更新仍待实机验收。详细见 docs/business/B9-database-migration.md。
+
+### B0 人员管理回归
+
+部门岗位查询沿用已有用户管理权限及部门数据范围。调岗和导入更新员工时，原部门和目标部门都要在操作者的授权范围内，同部门编辑及系统内部调用遵循各自现有规则。岗位关联还必须属于当前租户，且处于启用状态。
+
+从本分支执行 `corepack pnpm build:local` 生成前端自动导入声明，再执行 `corepack pnpm ts:check`。Java 人员专项命令及执行数量检查见 [.github/workflows/seed-business-java.yml](.github/workflows/seed-business-java.yml)，实测记录见 [PROGRESS.md](PROGRESS.md)。
