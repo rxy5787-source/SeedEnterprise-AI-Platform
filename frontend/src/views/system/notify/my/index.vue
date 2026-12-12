@@ -1,7 +1,11 @@
 <template>
-  <ContentWrap>
-    <h2 class="text-xl font-semibold">消息中心</h2>
-    <p class="text-gray-500">个人通知与业务待办 · 未读消息 {{ unreadCount }} 条</p>
+  <ContentWrap class="message-center">
+    <h2 class="center-title">消息中心</h2>
+    <dl class="center-summary" aria-label="消息与待办统计">
+      <div><dt>未读消息</dt><dd>{{ unreadCount ?? '—' }}</dd></div>
+      <div v-if="canTasks"><dt>我的待办</dt><dd>{{ taskCounts.mine }}</dd></div>
+      <div v-if="canTasks"><dt>可领取任务</dt><dd>{{ taskCounts.available }}</dd></div>
+    </dl>
     <el-tabs v-model="tab">
       <el-tab-pane label="个人消息" name="messages" />
       <el-tab-pane v-if="canTasks" label="业务待办提醒" name="tasks" />
@@ -19,23 +23,32 @@
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <div v-loading="loading">
         <el-empty v-if="!loading && !error && !list.length" description="暂无消息" />
-        <div v-for="item in list" :key="item.id" class="border rounded-lg p-4 mb-3">
-          <div class="flex items-center gap-2">
-            <Icon icon="ep:message" />
-            <strong>{{ item.templateNickname || '系统通知' }}</strong>
-            <el-tag v-if="!item.readStatus" type="danger" size="small">未读</el-tag>
-            <span class="ml-auto text-gray-500 text-sm">{{ formatDate(item.createTime) }}</span>
-          </div>
-          <p class="whitespace-pre-wrap break-words">{{ item.templateContent }}</p>
-          <el-button v-if="taskLink(item) && activeLinks[item.id] !== 'done' && activeLinks[item.id] !== 'unavailable'" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
-          <el-tag v-if="activeLinks[item.id] === 'done'" type="success">已完成</el-tag>
-          <el-tag v-if="activeLinks[item.id] === 'unavailable'" type="info">当前不可办理</el-tag>
-          <el-button v-if="inventoryLink(item)" :disabled="busy" type="primary" @click="openInventory(item)">查看库存批次</el-button>
-          <el-button v-if="approvalException(item)" :disabled="busy" type="primary" @click="openException(item)">查看质量异常</el-button>
-          <el-button v-if="approvalReport(item)" :disabled="busy" type="primary" @click="openReport(item)">查看质量报告</el-button>
-          <el-button v-if="approvalPlan(item)" :disabled="busy" type="primary" @click="openApproval(item)">查看生产计划</el-button>
-          <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
-        </div>
+        <MessageCard
+          v-for="item in list" :key="item.id"
+          :icon="noticeIcon(item.templateCode)"
+          :title="item.templateNickname || '系统通知'"
+          :time="formatDate(item.createTime)"
+          :unread="!item.readStatus"
+        >
+          <template #status>
+            <el-tag v-if="!item.readStatus" type="danger" size="small" effect="light">未读</el-tag>
+            <el-tag v-else type="info" size="small" effect="plain">已读</el-tag>
+            <el-tag v-if="activeLinks[item.id] === 'done'" type="success" size="small">已完成</el-tag>
+            <el-tag v-if="activeLinks[item.id] === 'unavailable'" type="info" size="small">当前不可办理</el-tag>
+            <el-tag v-if="activeLinks[item.id] === 'mine'" type="primary" size="small">处理中</el-tag>
+            <el-tag v-if="activeLinks[item.id] === 'available'" type="warning" size="small">待领取</el-tag>
+          </template>
+          <p>{{ item.templateContent }}</p>
+          <template v-if="taskLink(item)" #reference>任务编号：{{ taskLink(item)?.taskId }}</template>
+          <template #actions>
+            <el-button v-if="taskLink(item) && activeLinks[item.id] !== 'done' && activeLinks[item.id] !== 'unavailable'" :disabled="busy || loading" type="primary" @click="openNoticeTask(item)">{{ activeLinks[item.id] ? '立即处理' : '核实任务状态' }}</el-button>
+            <el-button v-if="inventoryLink(item)" :disabled="busy" type="primary" @click="openInventory(item)">查看库存批次</el-button>
+            <el-button v-if="approvalException(item)" :disabled="busy" type="primary" @click="openException(item)">查看质量异常</el-button>
+            <el-button v-if="approvalReport(item)" :disabled="busy" type="primary" @click="openReport(item)">查看质量报告</el-button>
+            <el-button v-if="approvalPlan(item)" :disabled="busy" type="primary" @click="openApproval(item)">查看生产计划</el-button>
+            <el-button v-if="!item.readStatus" link type="primary" :disabled="busy" @click="markOne(item.id)">标记已读</el-button>
+          </template>
+        </MessageCard>
       </div>
       <Pagination :total="total" v-model:page="pageNo" v-model:limit="pageSize" @pagination="loadMessages" />
     </template>
@@ -45,20 +58,27 @@
         <el-radio-button value="mine">我的待办</el-radio-button>
         <el-radio-button value="available">可领取任务</el-radio-button>
       </el-radio-group>
-      <el-button class="ml-2" :disabled="taskLoading" @click="loadTasks(false)">刷新</el-button>
+      <el-button class="ml-2" :disabled="taskLoading" @click="refreshTasks">刷新</el-button>
       <el-alert v-if="taskError" :title="taskError" type="error" :closable="false" class="mt-3" />
       <div v-loading="taskLoading" class="mt-4">
         <el-empty v-if="!taskLoading && !taskError && !tasks.length" description="暂无待办任务" />
-        <div v-for="task in tasks" :key="task.id" class="border rounded-lg p-4 mb-3">
-          <div class="flex items-center gap-2">
-            <Icon icon="ep:clipboard" />
-            <strong>{{ labels[task.action] || task.action }}提醒</strong>
-            <el-tag size="small">{{ task.status === 'OPEN' ? '待领取' : '处理中' }}</el-tag>
-          </div>
-          <p>您有一项{{ labels[task.action] || '业务' }}任务，请及时处理。</p>
-          <p class="text-gray-500 text-sm">任务编号：{{ task.id }} · {{ formatDate(task.create_time) }}</p>
-          <el-button type="primary" :disabled="taskLoading" @click="openTask(task)">{{ task.status === 'OPEN' ? '查看并领取' : '立即处理' }}</el-button>
-        </div>
+        <MessageCard
+          v-for="task in tasks" :key="task.id"
+          icon="ep:list"
+          :title="labels[task.action] || task.action"
+          :time="formatDate(task.create_time)"
+        >
+          <template #status>
+            <el-tag :type="task.status === 'OPEN' ? 'warning' : 'primary'" size="small">
+              {{ task.status === 'OPEN' ? '待领取' : '处理中' }}
+            </el-tag>
+          </template>
+          <p v-if="task.business_no">关联业务：{{ task.business_no }}</p>
+          <template #reference>任务编号：{{ task.id }}</template>
+          <template #actions>
+            <el-button type="primary" :disabled="taskLoading" @click="openTask(task)">{{ task.status === 'OPEN' ? '查看并领取' : '立即处理' }}</el-button>
+          </template>
+        </MessageCard>
       </div>
       <el-button v-if="cursor" :disabled="taskLoading" @click="loadTasks(true)">加载更多</el-button>
     </template>
@@ -67,6 +87,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import MessageCard from './MessageCard.vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/modules/user'
 import { seedProductEnabled, seedRouteAllowed } from '@/router/seedProduct'
@@ -79,7 +100,10 @@ const router = useRouter()
 const canTasks = computed(() => seedProductEnabled && seedRouteAllowed('/seed/tasks', user.getRoles))
 const tab = ref('messages')
 const filter = ref('all')
-const pageNo = ref(1), pageSize = ref(10), total = ref(0), unreadCount = ref(0)
+const pageNo = ref(1), pageSize = ref(10), total = ref(0)
+const unreadCount = ref<number | null>(null)
+const taskCounts = ref({ mine: '—', available: '—' })
+let summaryGeneration = 0
 const list = ref<Notify.NotifyMessageVO[]>([])
 const activeLinks = ref<Record<number, TaskScope | 'unavailable'>>({})
 const loading = ref(false), busy = ref(false), error = ref('')
@@ -117,12 +141,50 @@ async function loadMessages() {
         for (const result of results) if (result) activeLinks.value[result.id] = result.state
       } catch { /* Unknown state: never advertise a verified actionable task. */ }
     }
-    const count = await Notify.getUnreadNotifyMessageCount()
-    if (version === generation) unreadCount.value = Number(count) || 0
   } catch { if (version === generation) error.value = '消息查询失败，请刷新重试。' }
   finally { if (version === generation) loading.value = false }
 }
-function reload() { pageNo.value = 1; void loadMessages() }
+function noticeIcon(code: string): string {
+  if (code === 'seed_task_notice') return 'ep:list'
+  if (code === 'seed_inventory_alert') return 'ep:warning'
+  if (code === 'seed_approval_notice') return 'ep:document-checked'
+  return 'ep:message'
+}
+async function countTasks(target: 'mine' | 'available', version: number) {
+  let next: string | undefined
+  let count = 0
+  // Cursor pagination has no total. Bound background requests for large queues.
+  for (let page = 0; page < 5; page++) {
+    const result = await taskPage(target, next)
+    if (version !== summaryGeneration) return '—'
+    count += result.items.length
+    if (!result.nextCursor) return String(count)
+    next = result.nextCursor
+  }
+  return `${count}+`
+}
+async function loadSummary() {
+  const version = ++summaryGeneration
+  const authorized = canTasks.value
+  const readCount = Notify.getUnreadNotifyMessageCount()
+    .then(count => Number(count))
+    .catch(() => null)
+  const taskCount = async (target: 'mine' | 'available') =>
+    authorized ? countTasks(target, version).catch(() => '—') : '—'
+  const [unread, mine, available] = await Promise.all([readCount, taskCount('mine'), taskCount('available')])
+  if (version !== summaryGeneration) return
+  unreadCount.value = unread !== null && Number.isFinite(unread) ? unread : null
+  taskCounts.value = { mine, available }
+}
+function reload() {
+  pageNo.value = 1
+  void loadMessages()
+  void loadSummary()
+}
+function refreshTasks() {
+  void loadTasks(false)
+  void loadSummary()
+}
 async function mark(ids?: number[]) {
   if (busy.value) return
   const version = session
@@ -256,14 +318,15 @@ async function openTask(task: SeedTask) {
 }
 watch(tab, value => { if (value === 'tasks') void loadTasks(); else reload() })
 watch(() => [user.user.id, canTasks.value], () => {
-  ++session; ++generation; ++taskGeneration
-  activeLinks.value = {}; list.value = []; tasks.value = []; unreadCount.value = 0; total.value = 0; cursor.value = null
+  ++session; ++generation; ++taskGeneration; ++summaryGeneration
+  activeLinks.value = {}; list.value = []; tasks.value = []; unreadCount.value = null; taskCounts.value = { mine: '—', available: '—' }; total.value = 0; cursor.value = null
   busy.value = false; loading.value = false; taskLoading.value = false; tab.value = 'messages'
   if (user.user.id) reload()
 })
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 function refreshVisible() {
   if (document.visibilityState !== 'visible' || !user.user.id || busy.value) return
+  void loadSummary()
   if (tab.value === 'messages' && !loading.value) void loadMessages()
   else if (tab.value === 'tasks' && !taskLoading.value && !tasks.value.length) void loadTasks()
 }
@@ -273,8 +336,16 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshVisible)
 })
 onBeforeUnmount(() => {
-  ++session; ++generation; ++taskGeneration
+  ++session; ++generation; ++taskGeneration; ++summaryGeneration
   clearInterval(refreshTimer)
   document.removeEventListener('visibilitychange', refreshVisible)
 })
 </script>
+
+<style scoped>
+.center-title { margin: 0 0 20px; color: var(--el-text-color-primary); font-size: 24px; font-weight: 650; }
+.center-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 12px; margin: 0 0 12px; }
+.center-summary div { border: 1px solid var(--el-border-color-light); border-radius: 12px; background: var(--el-fill-color-lighter); padding: 12px 16px; }
+.center-summary dt { color: var(--el-text-color-regular); font-size: 13px; }
+.center-summary dd { margin: 4px 0 0; color: var(--el-color-primary); font-size: 25px; font-weight: 650; font-variant-numeric: tabular-nums; }
+</style>
