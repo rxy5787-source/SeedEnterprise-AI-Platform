@@ -173,4 +173,5 @@ Initial code committed for five draft scenarios, local document extraction, scop
 
 - 以 GitHub B0 分支 `449a6557` 为基线。schema 及 Java CI 成功，Java 作业日志实计 13 项全部通过。集成 CI 的 Python、迁移通过，前端失败于部门岗位选项的可空 ID（TS2322）。
 - 过滤缺少数字 ID 的岗位选项。人员更新与导入使用现有部门数据范围，限制越权人员修改和越权调岗。补充部门岗位查询、跨部门拒绝、使用 H2 实际 SQL 隔离两租户及调岗两端权限的测试。
-- 本地 Java 专项 17 项全部通过（原 13、新增 4），无失败、错误或跳过；前端生产构建通过。全量 TypeScript 检查已启动，结果后补。没有执行真实浏览器或真实业务数据库验收。
+- 本地 Java 专项 17 项全部通过（原 13、新增 4），无失败、错误或跳过；前端生产构建通过。全量 TypeScript 检查通过（退出码 0，无类型错误）。本机 Node 24.10.0 低于项目声明的最低版本，pnpm 发出版本警告。没有执行真实浏览器或真实业务数据库验收。
+- 修复提交 `7df127f3` 的 GitHub Actions 均已完成并通过：[schema](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/48958877906)、[Java](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/48958877877)、[集成（含前端全量类型检查）](https://github.com/rxy5787-source/SeedEnterprise-AI-Platform/actions/runs/48958877872)。
