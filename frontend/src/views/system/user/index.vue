@@ -19,10 +19,10 @@
           :inline="true"
           label-width="68px"
         >
-          <el-form-item label="用户名称" prop="username">
+          <el-form-item label="登录账号" prop="username">
             <el-input
               v-model="queryParams.username"
-              placeholder="请输入用户名称"
+              placeholder="请输入登录账号"
               clearable
               @keyup.enter="handleQuery"
               class="!w-240px"
@@ -107,7 +107,7 @@
           <el-table-column type="selection" width="55" />
           <el-table-column label="用户编号" align="center" key="id" prop="id" />
           <el-table-column
-            label="用户名称"
+            label="登录账号"
             align="center"
             prop="username"
             :show-overflow-tooltip="true"
@@ -125,6 +125,9 @@
             prop="deptName"
             :show-overflow-tooltip="true"
           />
+          <el-table-column label="岗位" min-width="120" :show-overflow-tooltip="true">
+            <template #default="{ row }">{{ formatPosts(row) }}</template>
+          </el-table-column>
           <el-table-column label="手机号码" align="center" prop="mobile" width="120" />
           <el-table-column label="状态" key="status">
             <template #default="scope">
@@ -216,6 +219,7 @@ import { dateFormatter } from '@/utils/formatTime'
 import download from '@/utils/download'
 import { CommonStatusEnum } from '@/utils/constants'
 import * as UserApi from '@/api/system/user'
+import * as PostApi from '@/api/system/post'
 import UserForm from './UserForm.vue'
 import UserImportForm from './UserImportForm.vue'
 import UserAssignRoleForm from './UserAssignRoleForm.vue'
@@ -238,6 +242,17 @@ const queryParams = reactive({
   deptId: undefined as number | undefined,
   createTime: []
 })
+const postNames = ref<Record<string, string>>({})
+const loadPostNames = async () => {
+  try {
+    const posts = await PostApi.getSimplePostList()
+    postNames.value = Object.fromEntries(posts.filter(p => p.id != null).map(p => [String(p.id), p.name]))
+  } catch {
+    postNames.value = {}
+  }
+}
+const formatPosts = (row: UserApi.UserVO) =>
+  row.postIds?.length ? row.postIds.map(id => postNames.value[String(id)] || '岗位 #' + id).join('、') : '未分配'
 const queryFormRef = ref() // 搜索的表单
 
 /** 查询列表 */
@@ -403,6 +418,7 @@ const handleRole = (row: UserApi.UserVO) => {
 
 /** 初始化 */
 onMounted(() => {
+  void loadPostNames()
   getList()
 })
 </script>
