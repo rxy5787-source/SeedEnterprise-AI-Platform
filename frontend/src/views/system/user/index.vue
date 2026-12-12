@@ -128,6 +128,13 @@
           <el-table-column label="岗位" min-width="120" :show-overflow-tooltip="true">
             <template #default="{ row }">{{ formatPosts(row) }}</template>
           </el-table-column>
+          <el-table-column v-if="checkPermi(['system:permission:assign-user-role'])" label="业务角色" min-width="160">
+            <template #default="{ row }">
+              <span v-if="roleIds[String(row.id)]?.length === 0">未分配角色</span>
+              <span v-else>{{ formatRoles(row.id) }}</span>
+              <el-button link type="primary" @click="handleRole(row)">分配</el-button>
+            </template>
+          </el-table-column>
           <el-table-column label="手机号码" align="center" prop="mobile" width="120" />
           <el-table-column label="状态" key="status">
             <template #default="scope">
@@ -220,6 +227,7 @@ import download from '@/utils/download'
 import { CommonStatusEnum } from '@/utils/constants'
 import * as UserApi from '@/api/system/user'
 import * as PostApi from '@/api/system/post'
+import * as RoleApi from '@/api/system/role'
 import UserForm from './UserForm.vue'
 import UserImportForm from './UserImportForm.vue'
 import UserAssignRoleForm from './UserAssignRoleForm.vue'
@@ -253,17 +261,47 @@ const loadPostNames = async () => {
 }
 const formatPosts = (row: UserApi.UserVO) =>
   row.postIds?.length ? row.postIds.map(id => postNames.value[String(id)] || '岗位 #' + id).join('、') : '未分配'
+const roleIds = ref<Record<string, number[]>>({})
+const roleNames = ref<Record<string, string>>({})
+const roleLoading = ref(false)
+const formatRoles = (id: number) => {
+  if (roleLoading.value) return '加载中'
+  const ids = roleIds.value[String(id)]
+  return ids ? ids.map(role => roleNames.value[String(role)] || '角色 #' + role).join('、') : '未获取'
+}
+let listVersion = 0
 const queryFormRef = ref() // 搜索的表单
 
 /** 查询列表 */
 const getList = async () => {
+  const version = ++listVersion
   loading.value = true
+  roleIds.value = {}
+  roleNames.value = {}
+  roleLoading.value = false
   try {
     const data = await UserApi.getUserPage(queryParams)
+    if (version !== listVersion) return
     list.value = data.list
     total.value = data.total
+    if (list.value.length && checkPermi(['system:permission:assign-user-role'])) {
+      roleLoading.value = true
+      try {
+        const ids = list.value.map(row => row.id)
+        const batches = []
+        for (let i = 0; i < ids.length; i += 100) batches.push(UserApi.getUserRoleIds(ids.slice(i, i + 100)))
+        const [roles, ...maps] = await Promise.all([RoleApi.getSimpleRoleList(), ...batches] as const)
+        if (version !== listVersion) return
+        roleNames.value = Object.fromEntries(roles.map(role => [String(role.id), role.name]))
+        roleIds.value = Object.assign({}, ...maps)
+      } catch {
+        if (version === listVersion) roleIds.value = {}
+      } finally {
+        if (version === listVersion) roleLoading.value = false
+      }
+    }
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
