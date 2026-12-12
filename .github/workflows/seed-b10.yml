@@ -79,7 +79,7 @@ jobs:
           printf 'seed_b10_ci\n' | python scripts/migrate_seed_business.py --apply
           python scripts/migrate_seed_business.py --require-current
           python scripts/migrate_seed_business.py --apply </dev/null
-          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 23
+          test "$(mysql -h127.0.0.1 -uroot seed_b10_ci -Nse "SELECT COUNT(*) FROM seed_schema_migration WHERE status='APPLIED'")" = 24
       - name: Reject changed migration checksum
         run: |
           set -euo pipefail
