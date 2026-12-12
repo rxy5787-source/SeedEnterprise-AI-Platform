@@ -48,4 +48,12 @@ public class SeedDeptPostService {
         for (Long postId : postIds)
             jdbc.update("INSERT INTO seed_dept_post(tenant_id,dept_id,post_id) VALUES(?,?,?)", tenant, deptId, postId);
     }
+
+    /** Validate newly assigned posts, retaining unchanged legacy assignments. */
+    @Transactional
+    public void validateAssignment(Long deptId, Set<Long> postIds) {
+        if (postIds == null || postIds.isEmpty()) return;
+        if (deptId == null) throw exception(BAD_REQUEST);
+        if (!getPostIds(deptId).containsAll(postIds)) throw exception(BAD_REQUEST);
+    }
 }
