@@ -11,6 +11,9 @@ import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import cn.iocoder.yudao.module.system.service.dept.SeedDeptPostService;
 import java.util.Set;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DEPT_NOT_IN_SCOPE;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,10 +40,21 @@ public class DeptController {
     @Resource
     private SeedDeptPostService seedDeptPostService;
 
+    @Resource
+    private PermissionService permissionService;
+
     @GetMapping("/post-ids")
     @Operation(summary = "查询部门关联的有效岗位")
-    @PreAuthorize("@ss.hasRole('super_admin')")
+    @PreAuthorize("@ss.hasRole('super_admin') or @ss.hasPermission('system:user:create') or @ss.hasPermission('system:user:update')")
     public CommonResult<List<Long>> getDeptPostIds(@RequestParam("deptId") Long deptId) {
+        Long userId = getLoginUserId();
+        if (!permissionService.hasAnyRoles(userId, "super_admin")) {
+            var scope = permissionService.getDeptDataPermission(userId);
+            if (!Boolean.TRUE.equals(scope.getAll()) &&
+                    (scope.getDeptIds() == null || !scope.getDeptIds().contains(deptId))) {
+                throw exception(DEPT_NOT_IN_SCOPE, deptId);
+            }
+        }
         return success(seedDeptPostService.getPostIds(deptId));
     }
 
